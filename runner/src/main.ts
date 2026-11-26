@@ -617,7 +617,7 @@ async function main(): Promise<void> {
     },
     poolHost: { pool: (id) => runner.smallModelPool(id), ranDry: (id, message) => runner.noteRanDry(id, message), signedOut: (id, message) => runner.noteSignedOut(id, message) },
   });
-  const projects = new Projects({ home: cfg.home, clock: realClock, log });
+  const projects = new Projects({ home: cfg.home, clock: realClock, log, linkTitles: linkTitles() });
   // Project tasks (experiments/projectTasks.md): Convex's once sync is made, below.
   let tasksSource: () => TasksSource | undefined = () => undefined;
   const taskStore = new ProjectTaskStore({
