@@ -175,6 +175,7 @@ import { ciRunsPart, type CiRunsPart, type CiShell } from './runner/ci-runs.ts';
 import { prWatchPart, type PrWatchPart } from './runner/pr-watch.ts';
 import type { Looked, PrWatchState } from './pr-watch.ts';
 import type { Gh } from './land-gate.ts';
+import type { LinkTitleLookup } from './link-titles.ts';
 import { titlesPart, type TitlesPart } from './runner/titles.ts';
 import { commandsPart, type CommandsPart } from './runner/commands.ts';
 import { contextUsagePart, type ContextUsageAnswer, type ContextUsagePart } from './runner/context-usage.ts';
@@ -970,6 +971,9 @@ export type RunnerDeps = {
   models?: Pick<Models, 'generate'> & { isPrivateFolder?(cwd: string): boolean };
   // Cross-thread sharing (cross-thread.ts).
   crossThreadOn?: () => boolean;
+  // Looks up the real title of a link or PR in Highlights (link-titles.ts).
+  // Absent in tests, which then keep the title made from the address.
+  linkTitles?: LinkTitleLookup;
   // Projects (projects.ts): their folders' patches, the brief a session
   // starts with, and the summary's `projects`. Started by start().
   projects?: Projects;
@@ -1121,6 +1125,7 @@ export class Runner {
   secrets: SecretStore;
   models?: Pick<Models, 'generate'> & { isPrivateFolder?(cwd: string): boolean };
   crossThreadOn?: () => boolean;
+  linkTitles?: LinkTitleLookup;
   projects?: Projects;
   taskNews?: (threadId: string) => string | undefined;
   standingInstructions?: () => string;
@@ -1292,6 +1297,7 @@ export class Runner {
     this.secrets = new SecretStore(paths.secrets(deps.config.home), () => this.clock.now());
     this.models = deps.models;
     this.crossThreadOn = deps.crossThreadOn;
+    this.linkTitles = deps.linkTitles;
     this.projects = deps.projects;
     this.taskNews = deps.taskNews;
     this.standingInstructions = deps.standingInstructions;
