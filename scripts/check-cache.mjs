@@ -730,10 +730,14 @@ export function makeReader(root, tree) {
     }
     for (const [first, segs, statOnly] of joins(text)) {
       const s = segs.join('/');
-      if (HERE.test(first.replace(/\s+/g, '')) && relative(s)) continue;
+      const isHere = HERE.test(first.replace(/\s+/g, ''));
+      if (isHere && relative(s)) continue;
       // In app code, statSync/existsSync(path.join(...)) inspects a path and
       // never imports or runs it (restart.ts checking <home>/runner/current/bin/tb).
-      byPath(path.posix.normalize(s), testSide || !statOnly);
+      // Likewise, a join rooted outside import.meta.dirname / __dirname (such as
+      // release.ts joining under an installed release folder) is a file path, not
+      // a local module start.
+      byPath(path.posix.normalize(s), testSide || (!statOnly && isHere));
     }
     if (testSide || !MODULE.test(file)) {
       // A path after a variable, "${ROOT}/scripts/x.sh" or `${dir}/a/b.json`
