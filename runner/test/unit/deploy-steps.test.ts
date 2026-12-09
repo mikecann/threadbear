@@ -269,6 +269,58 @@ test('nodeBeforeLaunch: the Node a LaunchAgent or unit starts launch.mjs with', 
   assert.equal(steps.nodeBeforeLaunch([node, '/private/x/launch.mjs'], '/x/launch.mjs', (a: string, b: string) => a.replace('/private', '') === b), node);
 });
 
+// An npm ci cut off partway (the runner restarting under it, 11 Nov) leaves
+// node_modules with the packages but no .bin or .package-lock.json, and the
+// typecheck then failed with "tsc: command not found" on every try.
+test('packagesInstalled: only a finished npm install counts', () => {
+  const dir = tmpDir('tb-deploy-pkgs-');
+  try {
+    assert.equal(steps.packagesInstalled(dir), false);
+    fs.mkdirSync(path.join(dir, 'node_modules', 'typescript'), { recursive: true });
+    assert.equal(steps.packagesInstalled(dir), false);
+    fs.writeFileSync(path.join(dir, 'node_modules', '.package-lock.json'), '{}\n');
+    assert.equal(steps.packagesInstalled(dir), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('unlinkPackages: takes away a node_modules link and only the link', () => {
+  const dir = tmpDir('tb-deploy-link-');
+  const shared = tmpDir('tb-deploy-shared-');
+  try {
+    fs.mkdirSync(path.join(shared, 'node_modules', 'typescript'), { recursive: true });
+    fs.symlinkSync(path.join(shared, 'node_modules'), path.join(dir, 'node_modules'));
+    steps.unlinkPackages(dir);
+    assert.equal(fs.existsSync(path.join(dir, 'node_modules')), false);
+    assert.ok(fs.existsSync(path.join(shared, 'node_modules', 'typescript')), "the main checkout's packages stay");
+    // A real folder is left for npm ci to replace.
+    fs.mkdirSync(path.join(dir, 'node_modules', 'x'), { recursive: true });
+    steps.unlinkPackages(dir);
+    assert.ok(fs.existsSync(path.join(dir, 'node_modules', 'x')));
+    steps.unlinkPackages(tmpDir('tb-deploy-none-'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(shared, { recursive: true, force: true });
+  }
+});
+
+// What decides whether to install, everywhere a checkout's packages are
+// installed before use: a finished install, not a folder that's there. Each
+// of these once took a cut-off install for a whole one.
+test('every install check goes by a finished install, and none installs through a link', () => {
+  const repo = path.resolve(import.meta.dirname, '..', '..', '..');
+  const deploy = fs.readFileSync(path.join(repo, 'runner', 'scripts', 'deploy.mjs'), 'utf8');
+  assert.doesNotMatch(deploy, /existsSync\(path\.join\([^)]*'node_modules'\)\)/);
+  assert.match(deploy, /unlinkPackages\(c\.runnerDir\);\s*step\('Installing the checkout/);
+  for (const f of ['check.sh', 'runner/scripts/dev-runner.sh', 'runner/scripts/install-runner.sh']) {
+    const text = fs.readFileSync(path.join(repo, f), 'utf8');
+    assert.doesNotMatch(text, /\[ ! -d "[^"]*node_modules[^"]*" \]/, f);
+    assert.match(text, /node_modules\/\.package-lock\.json/, f);
+    assert.match(text, /if \[ -L "[^"]*node_modules" \]; then rm "[^"]*node_modules"; fi/, f);
+  }
+});
+
 // The backend deploy's steps (deploy-backend.mjs) go again when the network
 // dropped under them. A fork's website upload lost its connection to
 // Convex's storage once on 9 Nov 2026 (UND_ERR_CONNECT_TIMEOUT), which failed
