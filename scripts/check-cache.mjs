@@ -1061,7 +1061,12 @@ export function sameCodeAs(root) {
       try {
         const js = stripTypeScriptTypes(src, { mode: 'strip' });
         const toks = [];
+        let end = 0;
         for (const t of acorn.tokenizer(js, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true })) {
+          // A line break between two tokens (in a comment too) is kept:
+          // semicolon insertion reads it, so `return 1` and `return\n1` differ.
+          if (/[\n\r\u2028\u2029]/.test(js.slice(end, t.start))) toks.push('NL');
+          end = t.end;
           const v = t.value && typeof t.value === 'object' ? `/${t.value.pattern}/${t.value.flags}` : String(t.value ?? '');
           toks.push(`${t.type.label} ${v}`);
         }

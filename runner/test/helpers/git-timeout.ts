@@ -36,7 +36,7 @@ const realExecSync = childProcess.execSync;
 childProcess.execFileSync = wrapFileCall(childProcess.execFileSync);
 childProcess.spawnSync = wrapFileCall(childProcess.spawnSync);
 childProcess.execSync = function (command: string, options?: Options) {
-  return /^\s*git\s/.test(command) ? realExecSync(command, withTimeout(options) as never) : realExecSync(command, options as never);
+  return /^\s*git(?:\s|$)/.test(command) ? realExecSync(command, withTimeout(options) as never) : realExecSync(command, options as never);
 } as typeof childProcess.execSync;
 // `import { execFileSync } from 'node:child_process'` reads these bindings.
 syncBuiltinESMExports();

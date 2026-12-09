@@ -25,9 +25,27 @@ export function unlinkPackages(dir) {
   const modules = path.join(dir, 'node_modules');
   try {
     if (fs.lstatSync(modules).isSymbolicLink()) fs.unlinkSync(modules);
-  } catch {
-    // not there
+  } catch (error) {
+    // Not there is fine; a link that stays would have npm ci empty its target.
+    if (error?.code !== 'ENOENT') throw error;
   }
+}
+
+// Takes away <dir>/node_modules if it links to a checkout whose
+// package-lock.json isn't this one's: its packages are for other versions.
+export function unlinkStalePackages(dir) {
+  const modules = path.join(dir, 'node_modules');
+  let target;
+  try {
+    if (!fs.lstatSync(modules).isSymbolicLink()) return;
+    target = fs.realpathSync(modules);
+  } catch {
+    unlinkPackages(dir); // a dangling link
+    return;
+  }
+  const lock = (d) => { try { return fs.readFileSync(path.join(d, 'package-lock.json'), 'utf8'); } catch { return undefined; } };
+  const mine = lock(dir);
+  if (mine === undefined || mine !== lock(path.dirname(target))) unlinkPackages(dir);
 }
 
 // A step that didn't exit 0, with where its output went.

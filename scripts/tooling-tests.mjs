@@ -46,6 +46,11 @@ function importsOf(file) {
   for (const m of text.matchAll(/(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
     out.push(path.relative(ROOT, path.resolve(path.dirname(path.join(ROOT, file)), m[1])));
   }
+  // And code a test names by its path from the top, to load or run in a
+  // child (perf-lock.test.ts: features/tools/perf-lock.ts).
+  for (const m of text.matchAll(/['"]((?:features|runner|desktop)\/[\w./-]+\.(?:ts|mts|mjs|js))['"]/g)) {
+    if (fs.existsSync(path.join(ROOT, m[1]))) out.push(m[1]);
+  }
   return out;
 }
 

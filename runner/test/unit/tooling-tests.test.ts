@@ -15,8 +15,13 @@ test('every tooling test named is a file here', () => {
 
 test('a change outside what they import leaves them all out; one they import keeps those that use it', () => {
   assert.deepEqual(leaveOut(['desktop/gpui/src/highlights.rs', 'docs/protocol.md']), TOOLING_TESTS);
-  const kept = (TOOLING_TESTS as string[]).filter((t) => !leaveOut(['runner/src/upstream.ts']).includes(t));
+  const out = leaveOut(['runner/src/upstream.ts']);
+  const kept = (TOOLING_TESTS as string[]).filter((t) => !out.includes(t));
   assert.ok(kept.includes('test/unit/upstream-releases.test.ts'), kept.join(' '));
+  // ...and still leaves out the ones that don't import it.
+  assert.ok(out.includes('test/unit/perf-lock.test.ts'), out.join(' '));
+  // Code a test names by path, not by import, keeps it too.
+  assert.ok(!leaveOut(['features/tools/perf-lock.ts']).includes('test/unit/perf-lock.test.ts'));
   assert.ok(closure('runner/test/unit/upstream-releases.test.ts').has('runner/src/upstream.ts'));
   // A test file itself changing runs it.
   assert.ok(!leaveOut(['runner/test/unit/perf-lock.test.ts']).includes('test/unit/perf-lock.test.ts'));
