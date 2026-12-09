@@ -151,6 +151,36 @@ test("a test file's key follows its imports and the files it names, and the test
   }
 });
 
+// swift-freeze.sh names swift-app-paths.test.ts, which names
+// shared-cases.test.ts, which reads all of desktop/core: following that
+// reran about 60 tooling tests for any desktop edit (Ville, 25 Nov 2026).
+test("another test file a script names counts, but not what that test reads", () => {
+  const root = tmp('named');
+  try {
+    const put = writer(root);
+    put('runner/test/unit/land.test.ts', "const s = path.join(ROOT, 'scripts', 'freeze.sh');\n");
+    put('scripts/freeze.sh', 'node --test runner/test/unit/cases.test.ts\n');
+    put('runner/test/unit/cases.test.ts', "const roots = ['desktop/core'];\n");
+    put('desktop/core/src/terminal.rs', 'fn a() {}\n');
+    put('runner/test/helpers/clean-env.ts', '');
+    put('check.sh', '');
+    const files = ['test/unit/land.test.ts', 'test/unit/cases.test.ts'];
+    const keys = () => testKeys(root, treeOf(root), files) as Map<string, string>;
+    const before = keys();
+    const changed = (rel: string, text: string) => {
+      const old = fs.readFileSync(path.join(root, rel), 'utf8');
+      put(rel, text);
+      const after = keys();
+      put(rel, old);
+      return files.filter((f) => after.get(f) !== before.get(f));
+    };
+    assert.deepEqual(changed('desktop/core/src/terminal.rs', 'fn b() {}\n'), ['test/unit/cases.test.ts'], 'only the test that reads it');
+    assert.deepEqual(changed('runner/test/unit/cases.test.ts', '// x\n'), files, 'the named test itself still counts');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a type-only import isn't read: Node strips it before the test runs", () => {
   const root = tmp('types');
   try {
@@ -167,6 +197,30 @@ test("a type-only import isn't read: Node strips it before the test runs", () =>
     const after = testKeys(root, treeOf(root), files) as Map<string, string>;
     assert.equal(after.get('test/unit/t.test.ts'), before.get('test/unit/t.test.ts'));
     assert.notEqual(after.get('test/unit/v.test.ts'), before.get('test/unit/v.test.ts'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a runner module joined to another folder is that copy's: read, not followed into its imports", () => {
+  const root = tmp('elsewhere');
+  try {
+    const put = writer(root);
+    put('runner/src/main.ts', "import { big } from './big.ts';\nexport const main = big;\n");
+    put('runner/src/big.ts', 'export const big = 1;\n');
+    // release.ts's check that a release is unpacked (mikecann/threadbear#138).
+    put('runner/src/release.ts', "import path from 'node:path';\nexport const unpacked = (home: string, id: string) => path.join(home, 'runner', 'releases', id, 'src', 'main.ts');\n");
+    // A script the app starts from the checkout is still followed.
+    put('runner/src/update.ts', "import path from 'node:path';\nexport const deploy = (dir: string) => path.join(dir, 'runner', 'scripts', 'deploy.mjs');\n");
+    put('runner/scripts/deploy.mjs', "import { big } from '../src/big.ts';\nexport default big;\n");
+    put('runner/test/unit/r.test.ts', "import { unpacked } from '../../src/release.ts';\n");
+    put('runner/test/unit/u.test.ts', "import { deploy } from '../../src/update.ts';\n");
+    const files = ['test/unit/r.test.ts', 'test/unit/u.test.ts'];
+    const before = testKeys(root, treeOf(root), files) as Map<string, string>;
+    put('runner/src/big.ts', 'export const big = 2;\n');
+    const after = testKeys(root, treeOf(root), files) as Map<string, string>;
+    assert.equal(after.get('test/unit/r.test.ts'), before.get('test/unit/r.test.ts'));
+    assert.notEqual(after.get('test/unit/u.test.ts'), before.get('test/unit/u.test.ts'));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -234,6 +288,53 @@ test("in a fork, a test file that reads just what Mike's newest release has is s
   }
 });
 
+test("in a fork, a comment or type edit to code a test only imports still skips it as passed in Mike's release", () => {
+  const root = tmp('release-types');
+  const commit = (msg: string) => {
+    git(root, 'add', '-A');
+    git(root, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-qm', msg);
+  };
+  try {
+    const put = writer(root);
+    git(root, 'init', '-q');
+    git(root, 'remote', 'add', 'origin', 'git@github.com:ville/threadbear.git');
+    put('.gitignore', 'node_modules\n');
+    // The tokenizer the check compares code with, from the root's packages.
+    fs.mkdirSync(path.join(root, 'node_modules'));
+    fs.symlinkSync(path.join(repo, 'node_modules', 'acorn'), path.join(root, 'node_modules', 'acorn'));
+    put('runner/src/mike.ts', 'export type Shape = { a: number };\nexport const mike = 1;\n');
+    put('runner/test/unit/imports.test.ts', "import { mike } from '../../src/mike.ts';\n");
+    put('runner/test/unit/reads.test.ts', "import fs from 'node:fs';\nimport path from 'node:path';\nfs.readFileSync(path.join(import.meta.dirname, '../../src/mike.ts'), 'utf8');\n");
+    put('runner/test/helpers/clean-env.ts', '');
+    put('check.sh', '');
+    commit('release');
+    git(root, 'update-ref', 'refs/threadbear/upstream/2026-12-09', 'HEAD');
+    const records = path.join(root, '.records');
+    const tree = path.join(root, '.tree');
+    const cli = () => {
+      assert.equal(spawnSync(process.execPath, [path.join(repo, 'scripts/check-cache.mjs'), 'tree', root, tree]).status, 0);
+      const r = spawnSync(process.execPath, [path.join(repo, 'scripts/check-cache.mjs'), 'tests', tree, root, records, 'test/unit/imports.test.ts', 'test/unit/reads.test.ts'],
+        { cwd: path.join(root, 'runner'), encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim().split('\n').map((l) => l.split(' ').slice(0, 2).join(' '));
+    };
+    // A comment and a field on a type: the test that imports it runs the
+    // same code; the one that reads its text sees the change.
+    put('runner/src/mike.ts', '// The fork says why.\nexport type Shape = {\n  a: number;\n  b?: string;\n};\nexport const mike = 1;\n');
+    commit('fork types');
+    assert.deepEqual(cli(), ['skip test/unit/imports.test.ts', 'run test/unit/reads.test.ts']);
+    // Not committed yet counts the same.
+    put('runner/src/mike.ts', '/* the fork */ export type Shape = { a: number; c: boolean };\nexport const mike = 1;\n');
+    assert.deepEqual(cli(), ['skip test/unit/imports.test.ts', 'run test/unit/reads.test.ts']);
+    // A change to what runs runs them both.
+    put('runner/src/mike.ts', 'export type Shape = { a: number };\nexport const mike = 2;\n');
+    commit('fork code');
+    assert.deepEqual(cli(), ['run test/unit/imports.test.ts', 'run test/unit/reads.test.ts']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // Misses found by running every runner test file under strace on Linux and
 // comparing what each opened with its key (22 Nov 2026): each of these let
 // a change skip a test that reads it.
@@ -252,6 +353,10 @@ test("a test file's key holds what the app's code reads at run time, and what a 
     put('runner/src/patch-child.ts', "import { x } from './child-dep.ts';\n");
     put('runner/src/child-dep.ts', 'export const x = 1;\n');
     put('runner/test/unit/app.test.ts', "import '../../src/experiments.ts';\nimport '../../src/guide.ts';\nimport '../../src/patches.ts';\n");
+    // threadbear-mcp.ts only builds the guide's path and checks it's there:
+    // its text isn't in the key of every test that imports it.
+    put('runner/src/threadbear-mcp.ts', "export const guidePath = () => path.join(repo, 'docs', 'guide.md');\n");
+    put('runner/test/unit/mcp.test.ts', "import '../../src/threadbear-mcp.ts';\n");
     // Folders a test goes through by name, and the one it joins a made-up
     // name to.
     put('runner/test/unit/walk.test.ts', "for (const dir of ['convex', 'relay/convex']) readdirSync(join(root, dir));\nfor (const c of ['core']) walk(path.join(root, 'desktop', c));\n");
@@ -280,7 +385,7 @@ test("a test file's key holds what the app's code reads at run time, and what a 
     put('convex/_generated/server.js', 'export {};\n');
     put('runner/test/helpers/clean-env.ts', '');
     put('check.sh', '');
-    const files = ['test/unit/app.test.ts', 'test/unit/walk.test.ts', 'test/unit/guard.test.ts', 'test/unit/names.test.ts', 'test/unit/grep.test.ts', 'test/unit/hand.test.ts', 'test/unit/bundle.test.ts'];
+    const files = ['test/unit/mcp.test.ts', 'test/unit/app.test.ts', 'test/unit/walk.test.ts', 'test/unit/guard.test.ts', 'test/unit/names.test.ts', 'test/unit/grep.test.ts', 'test/unit/hand.test.ts', 'test/unit/bundle.test.ts'];
     const keys = () => testKeys(root, treeOf(root), files) as Map<string, string>;
     const before = keys();
     const changed = (rel: string, text: string) => {
@@ -292,9 +397,12 @@ test("a test file's key holds what the app's code reads at run time, and what a 
     };
     // (Both of these read everything.)
     const grep = ['test/unit/grep.test.ts', 'test/unit/hand.test.ts'];
-    assert.deepEqual(changed('runner/src/experiments/a.md', 'b\n'), ['test/unit/app.test.ts', ...grep], 'a folder beside the code');
-    assert.deepEqual(changed('runner/src/experiments/new.md', 'n\n'), ['test/unit/app.test.ts', ...grep], 'a new file in it');
-    assert.deepEqual(changed('docs/guide.md', '# new\n'), ['test/unit/app.test.ts', ...grep], 'a path the code joins');
+    // (Docs aside: what a doc says counts only for a test that names it or
+    // code that reads its folder.)
+    assert.deepEqual(changed('runner/src/experiments/a.md', 'b\n'), ['test/unit/app.test.ts'], 'a folder beside the code');
+    assert.deepEqual(changed('runner/src/experiments/new.md', 'n\n'), ['test/unit/app.test.ts'], 'a new file in it');
+    assert.deepEqual(changed('docs/guide.md', '# new\n'), [], "a doc the app's code names by path counts for no test that doesn't name it");
+    assert.deepEqual(changed('runner/src/x.txt', 'x\n'), grep, 'a file that is not a doc still counts for the whole-checkout tests');
     assert.deepEqual(changed('runner/src/child-dep.ts', 'export const x = 2;\n'), ['test/unit/app.test.ts', ...grep], "a script it starts, and that script's imports");
     assert.deepEqual(changed('relay/convex/b.ts', 'x\n'), ['test/unit/walk.test.ts', 'test/unit/names.test.ts', ...grep], 'a folder named in a list');
     assert.deepEqual(changed('convex/c.ts', 'x\n'), ['test/unit/walk.test.ts', ...grep], 'a new file in a folder named bare in a list');

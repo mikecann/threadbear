@@ -120,7 +120,16 @@ if [ -z "$CLONE_FROM" ] && [ ! -e "$DATA_HOME/copy-of-real.json" ] && [ -d "$DAT
   fi
 fi
 
-if [ ! -d "$RUNNER_DIR/node_modules/@anthropic-ai/claude-agent-sdk" ] || [ ! -d "$RUNNER_DIR/node_modules/ws" ]; then
+# A finished install only (npm writes node_modules/.package-lock.json
+# last). A link, as a thread's worktree has, is replaced, never
+# installed through: npm ci would empty the main checkout's.
+# A link to a checkout with another lock is replaced too: its packages are
+# for other versions.
+if [ -L "$RUNNER_DIR/node_modules" ] && ! cmp -s "$RUNNER_DIR/package-lock.json" "$(cd "$RUNNER_DIR/node_modules/.." 2>/dev/null && pwd -P)/package-lock.json"; then
+  rm "$RUNNER_DIR/node_modules"
+fi
+if [ ! -f "$RUNNER_DIR/node_modules/.package-lock.json" ]; then
+  if [ -L "$RUNNER_DIR/node_modules" ]; then rm "$RUNNER_DIR/node_modules"; fi
   echo "Installing the runner's packages..."
   (cd "$RUNNER_DIR" && PATH="$(dirname "$NODE"):$PATH" npm ci)
 fi

@@ -8,6 +8,8 @@ import './private-home.ts';
 // stopped setup (David, 8 Nov 2026). The installed runner, a LaunchAgent,
 // never has them, so the tests run as it does: without them. They go back
 // as they were when the test process exits.
+import './git-timeout.ts';
+
 const SESSION_VAR = /^(CLAUDECODE$|CLAUDE_|ANTHROPIC_)/;
 
 const saved: Record<string, string> = {};

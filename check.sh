@@ -607,10 +607,27 @@ runner_unit_tests() {
       return
     fi
   fi
+  # --quick (tb land's check) leaves out the slow tests of Threadbear's own
+  # tooling (landing, worktrees, check hosts, releases) when nothing they
+  # import or run changed (scripts/tooling-tests.mjs). The full check, --all
+  # and --only still run them. Each is minutes on a Mac with no check host.
+  local tooling_note=""
+  if [ "$QUICK" = 1 ] && [ "$ALL" = 0 ] && [ "$asked" = "${asked#*=}" ] && [ -n "$CHANGED" ] && [ -f "$ROOT/scripts/tooling-tests.mjs" ]; then
+    local skipping=() all_files=() t
+    printf '%s\n' "$CHANGED" >"$LOGS/changed-files.txt"
+    while IFS= read -r t; do [ -n "$t" ] && skipping+=("$t"); done < <("$NODE" "$ROOT/scripts/tooling-tests.mjs" "$LOGS/changed-files.txt" 2>/dev/null)
+    if [ "${#skipping[@]}" -gt 0 ]; then
+      while IFS= read -r t; do
+        case " ${skipping[*]} " in *" $t "*) ;; *) all_files+=("$t") ;; esac
+      done < <(cd "$dir" && find test/unit -name '*.test.ts' -type f | LC_ALL=C sort)
+      targets=("${all_files[@]}")
+      tooling_note="  (left out ${#skipping[@]} tooling test files: nothing they test changed)"
+    fi
+  fi
   # Test files that passed before with what they read now (their imports
   # and the files they and the scripts they run name, scripts/check-cache.mjs)
   # are left out, and the ones that run are recorded as they pass.
-  local keys="$LOGS/runner-unit-tests.keys" passed="$LOGS/runner-unit-tests.passed" note="" record=()
+  local keys="$LOGS/runner-unit-tests.keys" passed="$LOGS/runner-unit-tests.passed" note="$tooling_note" record=()
   if [ -n "$PASSES" ]; then
     local listed=() ran=() verdict key skipped=0
     if [ "${targets[0]}" = "test/unit/**/*.test.ts" ]; then
@@ -637,7 +654,7 @@ runner_unit_tests() {
       targets=("${ran[@]}")
       record=(--test-reporter=./test/helpers/passed-files-reporter.mjs --test-reporter-destination="$passed")
       if [ "$skipped" -gt 0 ]; then
-        note="  (skipped $skipped test files that passed with what they read now)"
+        note="$note  (skipped $skipped test files that passed with what they read now)"
         # Which ran, when that's few enough to read.
         [ "${#ran[@]}" -gt 20 ] || note="$note
         ran: ${ran[*]}"
@@ -816,12 +833,22 @@ for dir in . runner mock-runner features; do
     rm "$link"
   fi
 done
-if [ ! -d "$ROOT/runner/node_modules" ]; then
+# A finished install only: npm writes node_modules/.package-lock.json last,
+# so one cut off partway (no .bin) is installed again. A link (a thread's
+# worktree shares the main checkout's) is replaced, never installed through:
+# npm ci empties the folder first, under every thread that links to it.
+packages_ready() {
+  [ -f "$1/node_modules/.package-lock.json" ] && return 0
+  if [ -L "$1/node_modules" ]; then rm "$1/node_modules"; fi
+  return 1
+}
+
+if ! packages_ready "$ROOT/runner"; then
   step "runner packages" "$ROOT/runner" npm ci --no-audit --no-fund
 fi
 # The runner's tests load convex/server and the state machines library from
 # the root's packages (test/helpers/convex-memory.ts), --runner too.
-if [ "$RUNNER_ONLY" = 1 ] && [ ! -d "$ROOT/node_modules" ]; then
+if [ "$RUNNER_ONLY" = 1 ] && ! packages_ready "$ROOT"; then
   step "convex packages" "$ROOT" npm ci --no-audit --no-fund
 fi
 step "runner typecheck" "$ROOT/runner" npm run typecheck
@@ -830,7 +857,7 @@ if [ "$RUNNER_ONLY" = 0 ]; then
   # parse. A quote slip in a tool went unnoticed until it was next run (2 Nov).
   step "mock runner parse" "$ROOT" bash -c 'for f in mock-runner/*.mjs; do node --check "$f" || exit 1; done'
   # The Convex functions (convex/), against the generated types in git.
-  if [ ! -d "$ROOT/node_modules" ]; then
+  if ! packages_ready "$ROOT"; then
     step "convex packages" "$ROOT" npm ci --no-audit --no-fund
   fi
   step "convex typecheck" "$ROOT" npm run convex:typecheck
@@ -907,7 +934,7 @@ if [ "$RUNNER_ONLY" = 0 ]; then
   # error in one showed up only when the Desktop workflow ran that spec
   # (features/tsconfig.json). A few seconds.
   if needed '^features/|^desktop/scripts/own-folder\.ts$'; then
-    if [ ! -d "$ROOT/features/node_modules" ]; then
+    if ! packages_ready "$ROOT/features"; then
       step "features packages" "$ROOT/features" npm ci --no-audit --no-fund
     fi
     step "features typecheck" "$ROOT/features" npm run typecheck
@@ -916,6 +943,17 @@ if [ "$RUNNER_ONLY" = 0 ]; then
   fi
 fi
 runner_unit_tests
+# The tests that check what the docs say (runner/test/docs: AGENTS.md's
+# size, protocol citations, the generated docs, the forking list, the
+# site's search). A step of their own, so a doc edit runs these few and
+# no unit test that only names a doc (Ville, 26 Nov 2026). They read
+# docs and the code that writes them: a few seconds.
+if needed '\.md$|^runner/|^scripts/|^site/|^convex/'; then
+  step "docs checks" "$ROOT/runner" node --import=./test/helpers/clean-env.ts --test --test-reporter=spec \
+    --test-timeout=300000 --test-force-exit "test/docs/**/*.test.ts"
+else
+  skip "docs checks" "no doc or code they check changed"
+fi
 if [ "$RUNNER_ONLY" = 0 ] && in_part "runner deploy tests"; then
   if [ "$(uname -s)" != Darwin ]; then
     printf 'skip  %-20s (%s)\n' "runner deploy tests" "macOS only: uses plutil and codesign"
@@ -1039,10 +1077,22 @@ pick_cargo() {
       [ -z "$r" ] || r="$(realpath "$r" 2>/dev/null || echo "$r")"
       if [ -n "$r" ] && [ -x "${r%/*}/cargo" ]; then r="${r%/*}/cargo"; else r=""; fi
     fi
+    # rustup's cargo is a proxy, and rustup 1.28 and later no longer puts the
+    # toolchain first on the PATH: `cargo clippy` then ran Homebrew's newer
+    # cargo-clippy (Ville, 25 Nov). So the pinned toolchain's own cargo, which
+    # toolchain_first puts first on the PATH.
+    local t=""
+    [ -z "$r" ] || [ ! -x "${r%/*}/rustup" ] || t="$(cd "$ROOT" && "${r%/*}/rustup" which cargo 2>/dev/null || true)"
+    if [ -n "$t" ] && [ -x "$t" ]; then echo "$t"; return; fi
     if [ -n "$r" ]; then echo "$r"; return; fi
     printf 'note  %s is cargo %s, not the %s rust-toolchain.toml pins, and there is no rustup: rustup.rs installs it\n' "$c" "$v" "$pin" >&2
   fi
   echo "$c"
+}
+# A rustup toolchain's cargo (pick_cargo) finds its clippy and rustfmt on the
+# PATH: its own folder goes first. It holds only Rust's tools, no node.
+toolchain_first() {
+  case "$1" in */toolchains/*/bin/cargo) PATH="${1%/*}:$PATH"; export PATH ;; esac
 }
 # desktop/'s Rust as cargo fmt writes it (desktop/rustfmt.toml, with the
 # rustfmt of rust-toolchain.toml), --quick included: no build, a few seconds,
@@ -1050,6 +1100,7 @@ pick_cargo() {
 if [ "$RUNNER_ONLY" = 0 ] && in_part "desktop format"; then
   if needed '^desktop/|^rust-toolchain\.toml$'; then
     FMT_CARGO="$(pick_cargo)"
+    toolchain_first "$FMT_CARGO"
     if [ -n "$FMT_CARGO" ]; then
       step "desktop format" "$ROOT/desktop" bash -c '"$1" fmt --all -- --check && exit 0
         printf "\ndesktop/ is not formatted as cargo fmt writes it (the diff is above).\nFix: cd desktop && cargo fmt --all, then commit what it changed.\n"
@@ -1093,6 +1144,7 @@ if [ "$RUNNER_ONLY" = 0 ]; then
     fi
   else
     CARGO="$(pick_cargo)"
+    toolchain_first "$CARGO"
     # On a Mac with no check host (anyone else's copy), each worktree built
     # desktop/ from cold in a target of its own: minutes a check and gigabytes
     # a worktree (Ville, 21 Nov). So these go through the shared targets a
@@ -1111,7 +1163,7 @@ if [ "$RUNNER_ONLY" = 0 ]; then
       CARGO="$ROOT/desktop/scripts/shared-cargo/cargo"
     fi
     # The client's tests start the mock runner, which needs its packages.
-    if [ -n "$CARGO" ] && [ ! -d "$ROOT/mock-runner/node_modules" ]; then
+    if [ -n "$CARGO" ] && ! packages_ready "$ROOT/mock-runner"; then
       step "mock runner packages" "$ROOT/mock-runner" npm ci --no-audit --no-fund
     fi
     cargo_step "desktop core tests" test --locked --no-fail-fast -p threadbear-core -p threadbear-client
