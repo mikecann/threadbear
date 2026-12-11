@@ -196,7 +196,10 @@ function exactlyInside(p: string, dir: string): boolean {
 // 11 Dec 2026).
 function linksOnTheWay(p: string): { links: string[]; end: string } {
   const links: string[] = [];
-  let rest = path.resolve(p).split(path.sep).filter(Boolean);
+  // The parts after the root: on Windows the root is C:\ and the drive
+  // isn't a part (C:\C:\Users when joined back, CI 11 Dec 2026).
+  const parts = (q: string) => q.slice(path.parse(q).root.length).split(path.sep).filter(Boolean);
+  let rest = parts(path.resolve(p));
   let at = path.parse(path.resolve(p)).root;
   for (let hops = 0; rest.length && hops < 400; ) {
     const next = path.join(at, rest[0]);
@@ -214,7 +217,7 @@ function linksOnTheWay(p: string): { links: string[]; end: string } {
     hops++;
     links.push(next);
     const target = path.resolve(at, to);
-    rest = [...target.split(path.sep).filter(Boolean), ...rest.slice(1)];
+    rest = [...parts(target), ...rest.slice(1)];
     at = path.parse(target).root;
   }
   // Links that go round in a circle lead nowhere: the path as written, and
