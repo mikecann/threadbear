@@ -684,6 +684,8 @@ async function main(): Promise<void> {
     // usage.json (docs/protocol/updates.md, "Handovers").
     usage: {
       record: (accountId, reading) => (draining ? runner.publish({ method: 'drain.usage', params: { accountId, reading } }) : usage.record(accountId, reading)),
+      blockedUntil: (accountId) => usage.blockedUntil(accountId),
+      spendLimitHeld: (accountId) => usage.spendLimitHeld(accountId),
       onChange: (fn) => usage.onChange(fn),
     },
     signIn,

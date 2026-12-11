@@ -294,20 +294,23 @@ export class UsageStore {
       if (i >= 0) next.windows[i] = lw;
       else next.windows.push(lw);
     }
-    if (reading.blocked !== undefined) {
+    // A spend limit's hold still on (markRanDry's, for the same email). No
+    // reading ends it or cuts it short: they measure the plan's windows,
+    // which that cap isn't one of, so "allowed" from another session, or a
+    // window resetting sooner, says nothing about it. Its own end does.
+    const held = !switched && have?.spendLimit && have.blocked && have.blockedUntil !== undefined && have.blockedUntil > now ? have.blockedUntil : undefined;
+    if (reading.blocked !== undefined && !(held !== undefined && !reading.blocked)) {
       if (reading.spendLimit) next.spendLimit = true;
-      else if (!reading.blocked || !have?.blockedUntil || have.blockedUntil <= now) delete next.spendLimit;
+      else if (held === undefined) delete next.spendLimit;
       next.blocked = reading.blocked;
       delete next.blockedUntil;
       if (reading.blocked) {
         // The windows at their limit say when the block ends. Without one,
         // the block holds until a reading says otherwise.
         const ends = decidingWindows(reading).filter((w) => w.remainingPercent < 1 && w.resetsAt).map((w) => Date.parse(w.resetsAt!));
-        const given = reading.blockedUntil !== undefined && Number.isFinite(reading.blockedUntil) ? reading.blockedUntil : undefined;
-        // Under a spend limit no window measures the cap: one resetting
-        // sooner doesn't cut the wait the runner gave short.
-        if (ends.length) next.blockedUntil = next.spendLimit && given !== undefined ? Math.max(given, ...ends) : Math.max(...ends);
-        else if (given !== undefined) next.blockedUntil = given;
+        if (ends.length) next.blockedUntil = Math.max(...ends);
+        else if (reading.blockedUntil !== undefined && Number.isFinite(reading.blockedUntil)) next.blockedUntil = reading.blockedUntil;
+        if (held !== undefined) next.blockedUntil = Math.max(held, next.blockedUntil ?? 0);
       } else delete next.blocked;
     }
     const identityChanged = Boolean(

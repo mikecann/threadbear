@@ -1499,6 +1499,8 @@ test('a Claude spend limit takes the whole login out, even with the turn\'s mode
     s.result('failed', undefined, "You've hit your individual spend limit", { errorKind: 'usageLimit' });
     await tick();
     assert.equal(h.runner.dryUntil(on), START + 30 * MIN, pooled ? 'pool thread' : 'pinned thread');
+    // A pool thread still moves on to the login with room.
+    assert.equal(h.runner.get(thread.id).accountId, pooled ? 'second' : 'first');
   }
 });
 
