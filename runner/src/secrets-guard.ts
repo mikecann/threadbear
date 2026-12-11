@@ -531,7 +531,10 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
       // own PATH, which the command runs with): that file, and its name in
       // each folder before it on PATH, where one made later would run instead.
       if (program && !/[\\/]/.test(program) && !/^[A-Za-z_]\w*=/.test(program) && !BUILTINS.has(program) && program.length < 256) {
-        const where = onPath(program, part.searchPath === undefined ? envPath : part.searchPath.replace(/\$PATH/g, envPath ?? ''), part.base);
+        // (A PATH the command sets to nothing is its own folder, as a
+        // shell has it: Codex's fifth review.)
+        const own = part.searchPath === undefined ? undefined : part.searchPath.replace(/\$PATH/g, envPath ?? '') || '.';
+        const where = onPath(program, own ?? envPath, part.base);
         for (const dir of where.before) {
           const shadow = path.join(dir, program);
           // Whatever's there now (nothing, a file that can't run, a link to
@@ -544,7 +547,7 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
           for (const l of way.links) if (!inData(l) && swappable(l)) links.add(l);
           // A PATH folder that's a link: the name where it leads too, and
           // the first folder there that's missing (Gemini's fourth review).
-          if (way.end !== shadow && !inData(way.end)) {
+          if (way.end !== shadow && !inData(way.end) && !tooWide(way.end)) {
             let gone = way.end;
             while (path.dirname(gone) !== gone && !exists(path.dirname(gone))) gone = path.dirname(gone);
             if (exists(path.dirname(way.end))) trees.add(way.end);

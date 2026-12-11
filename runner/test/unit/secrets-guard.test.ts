@@ -625,6 +625,15 @@ test("a mail command's script is found after a cd, on PATH, in sh -c and behind 
   got = mailScriptProtection(data, userHome, [path.join(other, 'linked-bin'), bin].join(path.delimiter));
   assert.ok(got.trees.includes(path.join(fs.realpathSync.native(dots), 'fetch-mail')), got.trees.join(' '));
   assert.ok(got.links.includes(path.join(other, 'linked-bin')), got.links.join(' '));
+  // A PATH set to nothing is the command's own folder; a shadow that's a link to the home folder never denies it whole.
+  set({ command: "PATH='' fetch-mail" });
+  got = mailScriptProtection(data, userHome, bin);
+  assert.ok(got.trees.includes(path.join(userHome, 'fetch-mail')), got.trees.join(' '));
+  fs.symlinkSync(userHome, path.join(early, 'fetch-mail-home'));
+  fs.writeFileSync(path.join(bin, 'fetch-mail-home'), '#!/bin/sh\n', { mode: 0o755 });
+  set({ command: 'fetch-mail-home' });
+  got = mailScriptProtection(data, userHome, [early, bin].join(path.delimiter));
+  assert.ok(!got.trees.some((t) => t === userHome || t === fs.realpathSync.native(userHome)), got.trees.join(' '));
   // A PATH entry that can't run now (not executable) is a name that's protected too.
   fs.writeFileSync(path.join(early, 'fetch-mail'), 'not yet\n', { mode: 0o644 });
   set({ command: 'PATH=$HOME/nothing:$PATH fetch-mail' });

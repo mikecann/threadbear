@@ -2282,3 +2282,19 @@ test("mail pins: the memory vault removing a decisions file is its own change; a
   assert.match(why, /settings\.conf/);
   assert.doesNotMatch(why, /seen\.json/);
 });
+
+test("mail pins: the vault's removal vouches once; a later one isn't its own", () => {
+  const p = pinned({ decisions: '- archive receipts\n' });
+  p.pins.decisions([p.decisions]);
+  p.below();
+  fs.rmSync(p.decisions);
+  p.pins.vouch(p.decisions, null);
+  assert.deepEqual(p.pins.decisions([p.decisions]), [undefined]);
+  pause();
+  fs.writeFileSync(p.decisions, '- archive receipts\n');
+  p.pins.vouch(p.decisions, '- archive receipts\n');
+  assert.deepEqual(p.pins.decisions([p.decisions]), ['- archive receipts\n']);
+  pause();
+  fs.rmSync(p.decisions);
+  assert.deepEqual(p.pins.decisions([p.decisions]), ['- archive receipts\n']);
+});

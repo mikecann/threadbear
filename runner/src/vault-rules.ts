@@ -1021,20 +1021,23 @@ export class VaultRules {
     if (!this.parentsReal(entry)) return;
     const prev = this.state.written[rel]!;
     const seen = look(entry);
+    // Where it really is, for the email watcher, which may read it as
+    // standing decisions: the removal is the vault's own (mail-pins.ts).
+    const real = realOr(entry);
     if (seen.state !== 'missing' && seen.link) {
       fs.unlinkSync(entry);
+      mailPins()?.vouch(real, null);
       pass.removed.push(entry);
     } else if (seen.state === 'text' || seen.state === 'big') {
       if (seen.state === 'text' && seen.hash !== prev.hash && !this.propose(rel, entry, seen.text, '', pass)) return;
       if (!same(seen, look(entry))) return;
       if (seen.state === 'big' && !this.keep(rel, entry, { file: seen.real }, pass, `was over ${MAX_MEMORY_FILE} bytes`)) return;
-      // The email watcher may read it as standing decisions: its own
-      // removal (said while it's there, so by where it really is).
-      mailPins()?.vouch(entry, null);
       fs.rmSync(entry, { force: true });
+      mailPins()?.vouch(real, null);
       pass.removed.push(entry);
     } else if (seen.state === 'odd') {
       if (!this.keep(rel, entry, { file: entry }, pass, 'was not a text file it could read')) return;
+      mailPins()?.vouch(real, null);
       pass.removed.push(entry);
     }
     this.forget(() => {
