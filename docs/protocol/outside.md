@@ -223,7 +223,11 @@ written as it runs, so it isn't. A command is read as the
 simple commands it runs (`mailCommandParts`): after `;`, `&&`, a pipe or a
 new line, past a wrapper in front (`env`, `exec`, `nice`, `timeout`,
 `nohup`...; the wrapper is a program too), into a shell's `-c` string,
-three deep, and with a `cd` in a `( )` or `{ }` group ending with it. A
+three deep, with a `cd` in a `( )` group ending with it (one in a `{ }`
+group holds after it, as in a shell), and a file fed in with `<` counted
+(`sh < fetch.sh` runs it). A shell's builtins (`set`, `exec`) aren't
+looked for on PATH, and a relative PATH entry is from where the command
+runs. A
 program named without a folder is the one PATH finds (the runner's, or one
 the command sets in front of it or exports), protected as if named by its
 full path, and its name in each folder before that on PATH is denied
@@ -276,16 +280,26 @@ access's:
 
 A compiled copy (`__pycache__`, `.pyc`) that can't be vouched for is
 deleted rather than held, so Python compiles the source again: one planted
-with a header that matches its source would otherwise run in its place. A
-folder itself is never held; what's in it is judged.
+with a header that matches its source would otherwise run in its place
+(only one in a `__pycache__` really in the scripts' folder, beside its
+source; Python's half-written `.pyc.<n>` too). A folder of scripts itself
+is never held; what's in it is judged. Only a script's own folder is
+walked: never through a link on the way (where it leads is its change),
+nor a folder pinned only so it isn't made. A decisions file, or a file a
+folder now stands in for, is held like any other change.
 
 When a change was made is its ctime, which only the kernel sets (a rename
 sets it too, on APFS and ext4), or its folder's when it's gone; and when a
 file is now reached another way (a folder renamed and another made or
 moved in its place, a link swapped), each part of the way that's new
-since. A change that can't be vouched for is held, with the ctime it first
-had, so a later touch outside the windows doesn't launder it (one from a
-Full access thread's call does). Held, the watcher doesn't run its
+since, and its folder's. Every one of those times that falls in a window
+has to be vouched for, not just the latest (a Full access save beside a
+file planted before it vouches only for its own). A change that can't be
+vouched for is held, with the ctime it first had, so a later touch outside
+the windows doesn't launder it; a change to the file itself during a Full
+access thread's call that names it does. A decisions list read before
+runner.json changed, and a runner.json read while it's being written, pin
+nothing anew. Held, the watcher doesn't run its
 commands, the doorbell included (its status and log name the file and say
 to have a Full access thread touch it), and reads the decisions as last
 pinned. Nothing asks in normal use: Mike's and Full access threads'

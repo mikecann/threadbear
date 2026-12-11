@@ -71,7 +71,9 @@ type Pin = {
 // decisions' list). While that's unchanged the roots only grow: one that
 // turns up later (a program found earlier on PATH, a folder no longer
 // counted whole) is judged as a change, never taken on first sight.
-type FileShape = { version: 1; scripts: string[]; decisions: string[]; files: Record<string, Pin>; configs?: { scripts?: string; decisions?: string } };
+// `walk`: the roots that are a script's folder, whose files are all
+// fingerprinted (never a link, nor a folder pinned only so it isn't made).
+type FileShape = { version: 1; scripts: string[]; decisions: string[]; walk?: string[]; files: Record<string, Pin>; configs?: { scripts?: string; decisions?: string } };
 
 type Seen = { sha: string | null; real?: string; way: Record<string, string>; sig?: string; ctime: number; text?: string; buf?: Buffer };
 
@@ -264,16 +266,19 @@ function under(dir: string): { files: string[]; cut: boolean } {
 // Python's compiled copies, which it reads in place of the source when
 // their header matches it.
 function inCache(p: string): boolean {
-  return p.split(path.sep).includes('__pycache__') || /\.py[co]$/i.test(p);
+  return p.split(path.sep).includes('__pycache__') || /\.py[co](?:\.\d+)?$/i.test(p);
 }
 
 // One Python made and makes again: a plain `.pyc` file in a `__pycache__`
 // folder really inside the scripts' folder (never through a link to
 // elsewhere, never a sourceless `.pyc` beside the source), safe to delete.
+// (`x.cpython-312.pyc.<n>` too: the copy as Python writes it, before it
+// renames it into place.) Only beside a source it's a copy of.
 function compiledCopyIn(p: string, root: string): boolean {
-  if (!/\.py[co]$/i.test(p) || path.basename(path.dirname(p)) !== '__pycache__') return false;
+  if (!/\.py[co](?:\.\d+)?$/i.test(p) || path.basename(path.dirname(p)) !== '__pycache__') return false;
   try {
     if (!fs.lstatSync(p).isFile()) return false;
+    if (!fs.statSync(path.join(path.dirname(path.dirname(p)), `${path.basename(p).split('.')[0]}.py`)).isFile()) return false;
     const real = fs.realpathSync.native(p);
     const top = fs.realpathSync.native(root);
     return real === path.join(top, path.relative(root, p)) && real.startsWith(top + path.sep);
@@ -324,6 +329,7 @@ export class MailPins {
       version: 1,
       scripts: Array.isArray(raw?.scripts) ? raw.scripts.filter((x) => typeof x === 'string') : [],
       decisions: Array.isArray(raw?.decisions) ? raw.decisions.filter((x) => typeof x === 'string') : [],
+      walk: Array.isArray(raw?.walk) ? raw.walk.filter((x) => typeof x === 'string') : [],
       files: raw?.files && typeof raw.files === 'object' ? raw.files : {},
       ...(raw?.configs && typeof raw.configs === 'object' ? { configs: raw.configs } : {}),
     };
@@ -333,16 +339,18 @@ export class MailPins {
   scripts(): string | undefined {
     // And each link on the way to one, by its own name: repointed, what
     // it leads to is a change (Codex's second review).
-    const named = mailScriptProtection(this.o.home, this.userHome, this.o.envPath);
-    const roots = [...named.trees, ...named.links].filter(changeable);
-    let config = '';
+    this.reload();
+    let config: string;
     try {
       const mw = peekRunnerJson(this.o.home).mailWatch;
       config = JSON.stringify([mw?.command, mw?.watchCommand, mw?.markCommand]);
     } catch {
-      // Unreadable: as no commands.
+      // Unreadable for a moment (being written): what's pinned, as it is.
+      config = this.state.configs?.scripts ?? '';
     }
-    const held = this.check('scripts', roots, config);
+    const named = mailScriptProtection(this.o.home, this.userHome, this.o.envPath);
+    const roots = [...named.trees, ...named.links].filter(changeable);
+    const held = this.check('scripts', roots, config, named.folders);
     if (!held.length) return undefined;
     return `The email watcher's script ${held[0]} changed while a thread without Full access was running, so the watcher doesn't run its commands until that change is vouched for. If it's a change you meant, have a Full access thread look at it and touch that file.`;
   }
@@ -351,7 +359,18 @@ export class MailPins {
   decisions(files: string[]): (string | undefined)[] {
     const each = decisionPaths(files, this.userHome);
     const paths = each.filter((p): p is string => p !== undefined);
-    this.check('decisions', paths, JSON.stringify(paths));
+    // Only for the list runner.json has now: one read before it changed
+    // (or while it can't be read) pins nothing anew (Codex's third review).
+    let now: string | undefined;
+    try {
+      const mw = peekRunnerJson(this.o.home).mailWatch;
+      now = JSON.stringify(decisionPaths(mw && typeof mw === 'object' && Array.isArray(mw.decisions) ? mw.decisions : [], this.userHome).filter((p): p is string => p !== undefined));
+    } catch {
+      // Unreadable: as pinned.
+    }
+    this.reload();
+    if (now === JSON.stringify(paths)) this.check('decisions', paths, now);
+    else if (this.state.configs?.decisions !== JSON.stringify(paths)) return each.map(() => undefined);
     return each.map((p) => {
       const pin = p === undefined ? undefined : this.state.files[`decisions:${p}`];
       return pin && pin.sha !== null ? pin.text : undefined;
@@ -479,7 +498,7 @@ export class MailPins {
 
   // Looks at each root (a file, or a folder and everything under it) and
   // takes what changed that it can vouch for. The files held back.
-  private check(kind: 'scripts' | 'decisions', roots: string[], config: string): string[] {
+  private check(kind: 'scripts' | 'decisions', roots: string[], config: string, walk: string[] = []): string[] {
     this.reload();
     const held: string[] = [];
     let dirty = false;
@@ -488,21 +507,42 @@ export class MailPins {
     const fresh = this.state.configs?.[kind] !== config;
     if (fresh) {
       this.state[kind] = [];
+      if (kind === 'scripts') this.state.walk = [];
       for (const key of Object.keys(this.state.files)) if (key.startsWith(`${kind}:`)) delete this.state.files[key];
       this.state.configs = { ...this.state.configs, [kind]: config };
       dirty = true;
     }
     const known = new Set(this.state[kind]);
-    for (const root of [...new Set([...roots, ...this.state[kind]])]) {
+    const walking = new Set(this.state.walk);
+    for (const w of walk) {
+      if (!walking.has(w)) {
+        walking.add(w);
+        this.state.walk = [...walking];
+        dirty = true;
+      }
+    }
+    const allRoots = new Set([...roots, ...this.state[kind]]);
+    for (const root of allRoots) {
       const first = fresh && !known.has(root);
       if (!known.has(root)) {
         this.state[kind].push(root);
         known.add(root);
         dirty = true;
       }
+      // The way to it as pinned, before this look moves it on: a file in it
+      // is judged by what changed since then (Codex's third review).
+      const rootWay = this.state.files[`${kind}:${root}`]?.way ?? {};
       const seen = look(root, this.state.files[`${kind}:${root}`], kind === 'decisions');
       let paths = [root];
-      if (kind === 'scripts' && seen.sha?.startsWith('dir:')) {
+      let isLink = false;
+      try {
+        isLink = fs.lstatSync(root).isSymbolicLink();
+      } catch {
+        // Not there.
+      }
+      // Only a script's own folder: never through a link root (where it
+      // leads is its change), nor a folder pinned so it isn't made.
+      if (kind === 'scripts' && seen.sha?.startsWith('dir:') && !isLink && walking.has(root)) {
         const got = under(root);
         if (got.cut && !this.cutWarned.has(root)) {
           this.cutWarned.add(root);
@@ -547,15 +587,19 @@ export class MailPins {
         // each part of its way under the folder that's new (a file or a
         // folder moved in keeps its old ctime; the rename that put it there
         // sets its folder's), and the folder it's in.
-        const before = pin?.way ?? this.state.files[`${kind}:${root}`]?.way ?? {};
+        const before = pin?.way ?? rootWay;
         const times = [now.ctime];
+        let moved = false;
         for (const [q, id] of Object.entries(now.way)) {
           if (before[q] !== id) {
+            moved = true;
             const t = ctimeOf(q);
             if (t !== undefined) times.push(t);
           }
         }
-        if (!pin) {
+        // New, or reached another way (one renamed over it): the folder it's
+        // in changed then too (Gemini's third review).
+        if (!pin || moved) {
           const t = ctimeOf(path.dirname(p), true);
           if (t !== undefined) times.push(t);
         }
@@ -568,8 +612,10 @@ export class MailPins {
         const vouched = now.sha !== null && now.real !== undefined && Boolean(this.vouched.get(now.real)?.has(now.sha));
         const cache = kind === 'scripts' && inCache(p);
         // A folder runs nothing itself: what's in it is judged (and a folder
-        // put in another's place shows in each file's way).
-        let folder = now.sha?.startsWith('dir:') === true;
+        // put in another's place shows in each file's way). Not one put
+        // where a file was, nor a decisions file's place (Gemini's third
+        // review).
+        let folder = kind === 'scripts' && now.sha?.startsWith('dir:') === true && !(pin?.sha && !pin.sha.startsWith('dir:'));
         // Never a link to a folder: where it leads is the change.
         try {
           if (folder && fs.lstatSync(p).isSymbolicLink()) folder = false;
@@ -578,7 +624,12 @@ export class MailPins {
         }
         // The watcher's own run vouches only for a data file it found in a
         // folder, never one a command names (a config it sources).
-        const ok = folder || vouched || this.fullCovers(kind, p, root, t) || !covered.length || (kind === 'scripts' && !cache && p !== root && this.ownCovers(t) && isData(p, now.buf));
+        // Each covered time vouched for by one call or run, not just the
+        // latest (a Full access save beside a file new before it: both
+        // third reviews). One held is vouched for by a change to the file
+        // itself made since (a touch), never its folder's.
+        const each = (f: (x: number) => boolean) => (pin?.held && pin.held.sha === now.sha ? now.ctime > pin.held.at + this.slack && f(now.ctime) : covered.every(f));
+        const ok = folder || vouched || !covered.length || each((x) => this.fullCovers(kind, p, root, x)) || (kind === 'scripts' && !cache && !allRoots.has(p) && each((x) => this.ownCovers(x)) && isData(p, now.buf));
         if (ok) {
           if (pin?.held) this.o.log?.info('email watch: a held change is vouched for now', { file: p });
           this.state.files[key] = keep();
@@ -632,6 +683,7 @@ export class MailPins {
       version: 1,
       scripts: Array.isArray(raw.scripts) ? raw.scripts.filter((x) => typeof x === 'string') : [],
       decisions: Array.isArray(raw.decisions) ? raw.decisions.filter((x) => typeof x === 'string') : [],
+      walk: Array.isArray(raw.walk) ? raw.walk.filter((x) => typeof x === 'string') : [],
       files: raw.files,
       ...(raw.configs && typeof raw.configs === 'object' ? { configs: raw.configs } : {}),
     };

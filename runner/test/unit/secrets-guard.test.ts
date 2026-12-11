@@ -537,6 +537,12 @@ test("a mail script named from the user's home, by a bare name, through links, o
   got = mailScriptProtection(data, userHome);
   assert.deepEqual(got.links, [path.join(userHome, 'hops', 'in.py')]);
   assert.deepEqual(got.trees, [path.join(userHome, 'hops')]);
+  // Up from where a link leads (`linked/../x.py` is beside `real`), and the link counts too.
+  fs.writeFileSync(path.join(other, 'up.py'), '# up\n');
+  set({ command: `python3 ${userHome}/linked/../up.py` });
+  got = mailScriptProtection(data, userHome);
+  assert.ok(got.trees.includes(path.join(fs.realpathSync.native(other), 'up.py')), got.trees.join(' '));
+  assert.deepEqual(got.links, [path.join(userHome, 'linked')]);
 });
 
 test("a mail command no script is found in is said to be unknown", () => {
@@ -596,8 +602,19 @@ test("a mail command's script is found after a cd, on PATH, in sh -c and behind 
   set({ command: `sh -C -eo pipefail -c 'python3 ${path.join(mail, 'fetch.py')}' 2>&1`, watchCommand: `{ cd ${mail}; python3 bell.py; }; python3 two.py`, markCommand: `env -C${mail} python3 later.py` });
   got = mailScriptProtection(data, userHome, '');
   assert.deepEqual(got.unknown, []);
-  for (const f of [path.join(mail, 'fetch.py'), path.join(mail, 'bell.py'), path.join(userHome, 'two.py'), path.join(mail, 'later.py')]) assert.ok(got.trees.includes(f), f);
-  assert.ok(!got.trees.includes(path.join(mail, 'two.py')), "the brace group's cd ends with it");
+  for (const f of [path.join(mail, 'fetch.py'), path.join(mail, 'bell.py'), path.join(mail, 'two.py'), path.join(mail, 'later.py')]) assert.ok(got.trees.includes(f), f);
+  assert.ok(!got.trees.includes(path.join(userHome, 'two.py')), "a brace group's cd holds after it, as in a shell");
+  // Input from a file runs it; output to one doesn't.
+  set({ command: `/bin/sh < ${path.join(mail, 'fetch.sh')} > ${path.join(userHome, 'out.log')}` });
+  fs.writeFileSync(path.join(mail, 'fetch.sh'), 'echo hi\n');
+  got = mailScriptProtection(data, userHome, '');
+  assert.ok(got.trees.includes(path.join(mail, 'fetch.sh')) && !got.trees.includes(path.join(userHome, 'out.log')), got.trees.join(' '));
+  fs.rmSync(path.join(mail, 'fetch.sh'));
+  // A builtin isn't looked for on PATH; a relative PATH entry is from where the command runs.
+  set({ command: `set -e; cd ${mail} && PATH=./bin:$PATH fetch-mail` });
+  got = mailScriptProtection(data, userHome, path.join(userHome, 'nothing-here'));
+  assert.ok(!got.trees.some((t) => path.basename(t) === 'set'), got.trees.join(' '));
+  assert.ok(got.trees.includes(path.join(mail, 'bin', 'fetch-mail')), got.trees.join(' '));
   // A PATH entry that can't run now (not executable) is a name that's protected too.
   fs.writeFileSync(path.join(early, 'fetch-mail'), 'not yet\n', { mode: 0o644 });
   set({ command: 'PATH=$HOME/nothing:$PATH fetch-mail' });

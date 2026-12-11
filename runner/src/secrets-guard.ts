@@ -141,8 +141,9 @@ function shellCommands(command: string): string[][] {
   let has = false;
   let quote = '';
   const text = path.sep === '/' ? command.replace(/\\\r?\n/g, '') : command;
-  // The word after `>`, `>>`, `<`, `>&`...: where output goes, not
-  // something the command runs (a log the doorbell writes as it goes).
+  // The word after `>`, `>>`, `>&`...: where output goes, not something
+  // the command runs (a log the doorbell writes as it goes). One after `<`
+  // is kept: `sh < fetch.sh` runs it (Codex's third review).
   let redirect = false;
   const end = () => {
     if ((has || word) && !redirect) out[out.length - 1].push(word);
@@ -172,7 +173,7 @@ function shellCommands(command: string): string[][] {
       if (/^\d+$/.test(word)) word = '';
       end();
       while (i + 1 < text.length && /[<>&|]/.test(text[i + 1])) i++;
-      redirect = true;
+      redirect = c === '>';
     } else if (/\s/.test(c)) {
       end();
     } else {
@@ -200,6 +201,31 @@ const WRAPPERS: Record<string, string[]> = {
   stdbuf: ['-i', '-o', '-e'],
 };
 const SHELLS = /^(?:sh|bash|zsh|dash|ksh|mksh|fish)$/;
+// What a shell runs itself, never a program PATH finds (Gemini's third
+// review: `set -e` would otherwise deny a `set` in every PATH folder).
+const BUILTINS = new Set(['.', ':', '[', 'alias', 'bg', 'break', 'builtin', 'cd', 'command', 'continue', 'declare', 'echo', 'eval', 'exec', 'exit', 'export', 'false', 'fg', 'getopts', 'hash', 'jobs', 'kill', 'let', 'local', 'popd', 'printf', 'pushd', 'pwd', 'read', 'readonly', 'return', 'set', 'shift', 'shopt', 'source', 'test', 'trap', 'true', 'type', 'typeset', 'ulimit', 'umask', 'unalias', 'unset', 'wait']);
+
+// Where a path with `..` in it leads as a shell takes it (up from where a
+// link leads, not from where it is), and each link met on the way, the
+// ones before a `..` too (Gemini's third review).
+function physicalWay(base: string, word: string): { end: string; links: string[] } {
+  const links: string[] = [];
+  let at = path.isAbsolute(word) ? path.parse(word).root : base;
+  for (const seg of word.split(/[\\/]/).filter((x) => x && x !== '.')) {
+    if (seg !== '..') {
+      at = path.join(at, seg);
+      continue;
+    }
+    links.push(...linksOnTheWay(at).links);
+    try {
+      // (Not path.join, which would go up from the link's own name.)
+      at = fs.realpathSync.native(`${at}${path.sep}..`);
+    } catch {
+      at = path.dirname(at);
+    }
+  }
+  return { end: at, links: [...new Set([...links, ...linksOnTheWay(at).links])] };
+}
 
 // The simple commands a mail command runs, each with the folder its
 // relative paths are from: the user's home, or where a `cd` (or `pushd`,
@@ -226,16 +252,13 @@ function mailCommandParts(command: string, userHome: string, base = userHome, de
       continue;
     }
     let words = all;
-    // `{ cd x; ...; }`: a group too.
+    // `{ cd x; ...; }` runs in the same shell: a `cd` in it holds after it
+    // (Codex's third review).
     if (words[0] === '{') {
-      bases.push(base);
       words = words.slice(1);
       if (!words.length) continue;
     }
-    if (words.length === 1 && words[0] === '}') {
-      base = bases.pop() ?? base;
-      continue;
-    }
+    if (words.length === 1 && words[0] === '}') continue;
     let i = 0;
     // `env -C` changes folder for its own command only, as does a PATH set
     // in front of it.
@@ -315,10 +338,13 @@ function mailCommandParts(command: string, userHome: string, base = userHome, de
 // Where a shell finds a program named without a folder: the first
 // executable file of that name on PATH, and the folders before it on PATH,
 // where one of that name made later would run instead.
-function onPath(name: string, envPath: string | undefined = process.env.PATH): { found?: string; before: string[] } {
+// A relative folder on it (`PATH=./bin:$PATH`) is from where the command
+// runs (`base`).
+function onPath(name: string, envPath: string | undefined, base: string): { found?: string; before: string[] } {
   const before: string[] = [];
-  for (const dir of (envPath ?? '').split(path.delimiter)) {
-    if (!dir || !path.isAbsolute(dir)) continue;
+  for (const entry of (envPath ?? '').split(path.delimiter)) {
+    if (!entry) continue;
+    const dir = path.resolve(base, entry);
     const file = path.join(dir, name);
     try {
       if (fs.statSync(file).isFile()) {
@@ -441,12 +467,13 @@ export type Outside = { trees: string[]; links: string[] };
 // change by a side route isn't run. What a script loads from elsewhere
 // (installed packages, a virtual environment) isn't covered by either
 // (docs/protocol/outside.md).
-export function mailScriptProtection(home: string, userHome: string = os.homedir(), envPath: string | undefined = process.env.PATH): Outside & { shared: string[]; unknown: string[] } {
+export function mailScriptProtection(home: string, userHome: string = os.homedir(), envPath: string | undefined = process.env.PATH): Outside & { shared: string[]; unknown: string[]; folders: string[] } {
   const trees = new Set<string>();
   const links = new Set<string>();
   const shared = new Set<string>();
+  const folderSet = new Set<string>();
   const unknown: string[] = [];
-  const done = () => ({ trees: [...trees], links: [...links], shared: [...shared], unknown });
+  const done = () => ({ trees: [...trees], links: [...links], shared: [...shared], unknown, folders: [...folderSet] });
   let json: ReturnType<typeof peekRunnerJson>;
   try {
     json = peekRunnerJson(home);
@@ -498,8 +525,8 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
       // A program named without a folder is the one PATH finds (the runner's
       // own PATH, which the command runs with): that file, and its name in
       // each folder before it on PATH, where one made later would run instead.
-      if (program && !/[\\/]/.test(program) && !/^[A-Za-z_]\w*=/.test(program) && program.length < 256) {
-        const where = onPath(program, part.searchPath === undefined ? envPath : part.searchPath.replace(/\$PATH/g, envPath ?? ''));
+      if (program && !/[\\/]/.test(program) && !/^[A-Za-z_]\w*=/.test(program) && !BUILTINS.has(program) && program.length < 256) {
+        const where = onPath(program, part.searchPath === undefined ? envPath : part.searchPath.replace(/\$PATH/g, envPath ?? ''), part.base);
         for (const dir of where.before) {
           const shadow = path.join(dir, program);
           // Whatever's there now (nothing, a file that can't run, a link to
@@ -534,14 +561,14 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
         // `current/../x.py` through a link: the shell goes up from where
         // the link leads, not from where it is.
         let written = path.resolve(part.base, word);
+        const before: string[] = [];
         if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(word)) {
-          try {
-            written = fs.realpathSync.native(path.isAbsolute(word) ? word : `${part.base}${path.sep}${word}`);
-          } catch {
-            // Not there: as written.
-          }
+          const phys = physicalWay(part.base, word);
+          written = phys.end;
+          before.push(...phys.links);
         }
         const way = linksOnTheWay(written);
+        way.links = [...new Set([...before, ...way.links])];
         const real = resolved(written);
         const add = (p: string) => {
           if (!inData(p) && !tooWide(p)) trees.add(p);
@@ -554,7 +581,10 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
           for (const dir of new Set([path.dirname(file), resolved(path.dirname(written))])) {
             if (inData(dir)) continue;
             if (isShared(dir)) shared.add(file);
-            else trees.add(dir);
+            else {
+              trees.add(dir);
+              folderSet.add(dir);
+            }
           }
         };
         const kind = fileKind(written);
