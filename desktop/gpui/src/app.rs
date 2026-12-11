@@ -3293,10 +3293,18 @@ impl Render for Threadbear {
                 .collect();
             crate::media_view::sweeper(window, crate::media_view::Cover { everything, menus })
         };
+        // The picture viewer is the side pane's, but drawn here over the
+        // whole window: drawn by a section of the pane, it came up only with
+        // a thread open and the pane showing, so a thumbnail clicked in a new
+        // thread's box opened nothing you could see (Mike, 11 Dec).
+        let viewer = self
+            .side
+            .update(cx, |side, cx| side.viewer_overlay(window, cx));
         // Last: every press in the window, for the activity log (tips.rs).
         let anything = self.render_open_anything();
         self.render_shell(window, cx)
             .children(open_menu)
+            .children(viewer)
             .children(anything)
             .child(pages)
             .child(media)

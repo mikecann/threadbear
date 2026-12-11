@@ -3302,11 +3302,6 @@ impl SidePane {
         } else {
             None
         };
-        let viewer = if hosts {
-            self.viewer_overlay(window, cx)
-        } else {
-            None
-        };
         // The section's width as drawn, for the folder list's columns (the
         // column hides under a width, FolderPaneView's layout).
         let measure = {
@@ -3355,7 +3350,6 @@ impl SidePane {
                 )
             })
             .when_some(popover, |s, card| s.child(card))
-            .when_some(viewer, |s, v| s.child(v))
             .into_any_element()
     }
 }
