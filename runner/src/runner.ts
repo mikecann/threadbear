@@ -3413,7 +3413,8 @@ export class Runner {
     rt.ranWith = undefined;
     if (msg.byOwner) rt.turn.byOwner = true;
     if (msg.outside) rt.turn.outside = msg.outside;
-    if (msg.outside || rec.outside) rt.turn.hadOutside = msg.outside ?? rec.outside!.source;
+    // Holds switched off: nothing this turn passes on is held (runner/outside.ts).
+    if ((msg.outside || rec.outside) && this.outsideHoldOn()) rt.turn.hadOutside = msg.outside ?? rec.outside!.source;
     rt.turn.skipIdleCompaction = /^\/(compact|clear)(?:\s|$)/i.test(msg.text.trimStart());
     rt.turn.inputs = new Map([[msg.turnId, messageSeq]]);
     if (!isCarryOn(msg)) rt.turn.newWork = true;
@@ -5626,7 +5627,7 @@ export class Runner {
     noted?: boolean;
     // Why, for that line, when the caller knows and hasn't said it.
     why?: string;
-  }, internal?: { thenPark?: PlaceEvent[] }): { thread: ThreadSummary; parked?: boolean } {
+  }, internal?: { thenPark?: PlaceEvent[]; liftNote?: string }): { thread: ThreadSummary; parked?: boolean } {
     const st = this.mustGet(params.threadId);
     this.checkControlCeiling(params.threadId, params.controlCeiling);
     const { rec, rt } = st;
@@ -5837,7 +5838,7 @@ export class Runner {
       // Emit the lift note before mutating in-memory state so a failed log
       // append leaves `rec.outside` and `rec.permissionMode` intact.
       if (liftsOutside) {
-        this.emit(st, { type: 'system.note', text: OUTSIDE_LIFTED_BY_MODE, outside: true }, rt.turn?.turnId);
+        this.emit(st, { type: 'system.note', text: internal?.liftNote ?? OUTSIDE_LIFTED_BY_MODE, outside: true }, rt.turn?.turnId);
         delete rec.outside;
       }
       // What approving a plan goes back to.

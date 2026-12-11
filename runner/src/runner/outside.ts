@@ -83,7 +83,7 @@ export const outsidePart = {
   // isn't started (Codex's and Gemini's reviews, 3 Dec 2026). Mike's own
   // message, which lifts the hold, always goes.
   outsideOnCodex(this: Runner, st: ThreadState, msg: QueuedSend): boolean {
-    return st.rec.provider !== 'claude' && Boolean(st.rec.outside || msg.outside) && !msg.byOwner && this.outsideHoldOn();
+    return st.rec.provider !== 'claude' && Boolean(st.rec.outside || msg.outside) && !msg.byOwner;
   },
 
   // Such a message, kept for Mike instead: outside content goes to its agent
@@ -123,7 +123,7 @@ export const outsidePart = {
   // turn he didn't start (Codex's and Gemini's reviews, 3 Dec 2026). Till
   // then they wait.
   mailMayGo(this: Runner, st: ThreadState, byOwner: boolean | undefined): boolean {
-    return Boolean(byOwner) || (st.rec.provider === 'claude' && Boolean(st.rec.outside)) || !this.outsideHoldOn();
+    return Boolean(byOwner) || (st.rec.provider === 'claude' && Boolean(st.rec.outside));
   },
 
   // As heldAtDispatch (runner/ceiling.ts), the last look before a message
@@ -243,16 +243,56 @@ export const outsidePart = {
   },
 
   // Mike switched holds off: every thread held now gets its own access back,
-  // said in each (OUTSIDE_LIFTED_BY_SETTING).
+  // said in each (OUTSIDE_LIFTED_BY_SETTING). Also as the runner starts and
+  // as it adopts a thread, for one held before.
   dropOutsideHolds(this: Runner): void {
     if (this.outsideHoldOn()) return;
-    for (const st of this.threads.values()) {
-      if (!st.rec.outside || st.rt.deleted) continue;
-      delete st.rec.outside;
-      if (st.rt.turn) delete st.rt.turn.holdPasses;
-      this.markDirty(st);
-      this.emit(st, { type: 'system.note', text: OUTSIDE_LIFTED_BY_SETTING, outside: true }, st.rt.turn?.turnId);
+    for (const st of [...this.threads.values()]) {
+      // One thread's failure (its log) leaves it held, not the rest.
+      try {
+        this.dropOutsideHold(st);
+      } catch (e) {
+        this.log.warn('kept a hold the setting would drop', { threadId: st.rec.id, error: String(e) });
+      }
+    }
+  },
+
+  // One thread's hold, dropped as Mike's switch says. A thread whose own pick
+  // is Full goes as his Full pick would (Runner.update): the cards only the
+  // hold asked are allowed, and its agent hears it's on Full with his next
+  // message. Below Full it goes as his message would lift it, the cards left
+  // for him. Either way nothing it passes on from now is held
+  // (turn.hadOutside, finished.outside).
+  dropOutsideHold(this: Runner, st: ThreadState): void {
+    const { rec, rt } = st;
+    if (rt.deleted || this.outsideHoldOn()) return;
+    if (rec.outside && rec.permissionMode === 'full') {
+      try {
+        this.update({ threadId: rec.id, permissionMode: 'full', liftOutsideSince: rec.outsideAt || rec.outside.since || '' }, { liftNote: OUTSIDE_LIFTED_BY_SETTING });
+      } catch (e) {
+        // A helper on its coordinator's words (checkRaiseOverCeiling) can't
+        // go to Full mid-task: held till Mike writes there, or the runner
+        // next starts.
+        this.log.warn('kept a hold the setting would drop', { threadId: rec.id, error: String(e) });
+        return;
+      }
+    } else if (rec.outside) {
+      // Below Full the hold changes nothing it may do (heldMode), so no raise.
+      this.emit(st, { type: 'system.note', text: OUTSIDE_LIFTED_BY_SETTING, outside: true }, rt.turn?.turnId);
+      delete rec.outside;
+      if (rt.turn) delete rt.turn.holdPasses;
+      try {
+        this.store.save(rec);
+      } catch {
+        // markDirty below retries on the next save tick.
+      }
       this.applyHeldMode(st);
+    }
+    if (rec.outside) return;
+    if (rt.turn?.hadOutside) delete rt.turn.hadOutside;
+    if (rec.finished?.outside) {
+      delete rec.finished.outside;
+      this.markDirty(st);
     }
   },
 
