@@ -249,6 +249,12 @@ schedule check's approval, and these stay open:
   written through its other name (Claude's sandbox refuses making one
   after: tried on a Mac, 11 Dec 2026);
 - a zsh script's `~/.zshenv`, which zsh reads before any script;
+- anything made before the protection was there: a file or a `.git`
+  planted in the folder before the watcher was set up (so set it up in a
+  new folder), and a background process a thread started earlier, whose
+  sandbox keeps the list it started with;
+- a script not recognised as one (no code extension and no `#!`, or a
+  program with files beside it): its file is protected, its folder isn't;
 - another server's MCP tool that writes files, and the card reviewer
   answering an edit's card on an ordinary Auto thread (as for the data
   folder; a held thread's cards are never the reviewer's);

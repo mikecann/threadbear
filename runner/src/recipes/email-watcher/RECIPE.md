@@ -64,7 +64,9 @@ their new emails, so this setup is mostly making that command.
    times (default 9:00 and 16:00).
 2. Write the command in `scripts/` inside this folder, with nothing else in
    it (Threadbear keeps threads that aren't on Full access from changing
-   anything in a mail script's folder): a small script that prints a JSON list of
+   anything in a mail script's folder). Make `scripts/` yourself: if it's
+   already there with anything in it, hidden files included, stop and ask
+   the user, as something else put it there. The command is a small script that prints a JSON list of
    new emails, each with `id`, `from`, `subject` and the start of its `text`
    (and optionally `date`, `url`, `account`). It gets `THREADBEAR_MAIL_STATE`,
    a file where it keeps its place. For IMAP, read the password from the macOS
