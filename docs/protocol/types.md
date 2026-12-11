@@ -447,13 +447,16 @@ type Panel = {
   patch: string         // the patch it came from: "convex", "xcode"
   projectId?: string    // as Action's
   note?: string         // one line about it: the deployment, the project
-  convex?: {            // the built-in Convex panel for a cloud deployment:
+  convex?: {            // the built-in Convex panel for a cloud deployment,
+                        // or a project's local one (`local:`):
     deployment: string  // its name, "happy-otter-123"
     deploymentUrl: string // "https://happy-otter-123.convex.cloud": only
                         // ever the deployment's own <name>[.<region>].convex.cloud,
                         // as it's handed a deploy key and comes from an env
                         // file a cloned repo writes; any other URL, a custom
-                        // domain included, gets no `convex`
+                        // domain included, gets no `convex`. A local
+                        // deployment's is "http://127.0.0.1:3210": only
+                        // ever that host over http, with a port
     team?: string       // "mike" and "walkies": what `convex dev` notes
     project?: string    // after CONVEX_DEPLOYMENT in .env.local, if it did
   }                     // a client that knows it shows Convex's embedded

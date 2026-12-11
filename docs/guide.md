@@ -3049,7 +3049,10 @@ into Threadbear. Hover over the button to see it in words.
 
 A thread in a Convex project gets a built-in Convex panel: the
 deployment's own dashboard (data, functions, logs and so on), with a menu
-to switch between Development and Production. It uses the Convex CLI on
+to switch between Development and Production. A project set up on a
+local deployment (the one `npx convex dev` runs on your Mac) shows that
+too, as Local, while it's running; when it isn't, the panel says how to
+start it, and the menu still has the cloud ones. It uses the Convex CLI on
 the thread's Mac, signed in to your Convex account. If that isn't signed
 in, the panel says so and has a Sign in to Convex button: your browser
 opens Convex's page to approve it (for a thread on another of your Macs,

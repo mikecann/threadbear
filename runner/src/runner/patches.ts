@@ -776,7 +776,7 @@ export const patchesPart = {
     };
   },
 
-  // Cloud deployments in the Convex panel's project, through its CLI.
+  // The Convex panel's deployments: its own, and the project's cloud ones through its CLI.
   async convexPanelDeployments(this: Runner, threadId: string, panelId: string, refresh = false): Promise<ConvexDeployments> {
     const { convex, folder } = this.convexPanelContext(threadId, panelId);
     return this.convexKeys.deployments(folder, convex, refresh);
@@ -810,7 +810,7 @@ export const patchesPart = {
     const st = this.mustGet(threadId);
     const panel = this.patchSet(st).panels.find((p) => p.id === panelId);
     if (!panel) throw new RpcError(ErrorCode.badParams, `This thread has no panel called ${panelId}`);
-    if (!panel.convex) throw new RpcError(ErrorCode.badParams, `${panelId} isn't a Convex cloud deployment's panel`);
+    if (!panel.convex) throw new RpcError(ErrorCode.badParams, `${panelId} isn't a Convex deployment's panel`);
     const { deployment } = panel.convex;
     const starts = [st.rec.cwd, ...(this.projects?.foldersFor(st.rec) ?? []).map((f) => f.folder)];
     const folder = convexFolderFor(deployment, starts, this.panelsRoot ?? os.homedir());
