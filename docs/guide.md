@@ -1619,6 +1619,15 @@ off Look at threads there to pause it; what's queued waits until you turn
 it back on. If it files a thread wrongly, take the thread out of the
 project and it won't put it back.
 
+When a project's notes pass 12,000 characters, it has them rewritten
+shorter, as decisions, facts and what's still open. The rewrite replaces
+the notes only when it comes back as those three sections with a list
+under them, shorter than the notes and at least 1,000 characters: anything
+else (an empty answer, a model declining, notes missing a section) is
+dropped and the notes stay as they were. The notes it replaced are kept in
+the data folder's `project-notes/`, the last 5 for each project, named by
+project id and time, so a rewrite that lost something can be put back.
+
 ## Schedules
 <!-- slug: schedules -->
 

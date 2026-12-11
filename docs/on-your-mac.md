@@ -1128,7 +1128,9 @@ output cannot renew image work. Rejected oversized output imports no images.
   reply), every 2 minutes until each has some, once.
   When a project's notes pass 12,000 characters, the librarian sends them
   the same way to be rewritten shorter, and keeps the old notes in the
-  data folder's `project-notes/` (the last 5 for each project).
+  data folder's `project-notes/` (the last 5 for each project). An answer
+  that isn't the notes in their three sections is dropped, and the notes
+  stay as they were.
   With the `crossThreadSharing` experiment on, each librarian look also
   checks status-stratified recent sibling threads on Haiku (with an Opus
   second opinion on any proposed relay) to steer running threads, settle
