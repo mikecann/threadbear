@@ -1220,9 +1220,10 @@ Panel, on the same right-click menu, brings it back to the main panel.
 Open in New Tab, under it on the same menu, opens the thread as a tab in
 the main panel's group instead, so threads sit behind one another like a
 browser's tabs rather than side by side. ⌘T (File > New Tab, Ctrl-T on
-Windows and Linux) does it for the thread you're reading: it moves to a tab of its own and the main panel
-comes to the front on a new thread, the cursor in its message box. Click a
-tab to go back to its thread, or drag it out to put it beside the others.
+Windows and Linux) does it for the thread you're reading: it moves to a tab
+of its own and the main panel comes to the front on a new thread, the
+cursor in its message box. Click a tab to go back to its thread, or drag it
+out to put it beside the others.
 
 A patch's panel follows the thread you pick, and steps aside for a thread
 that doesn't have it. To keep one in view while you work in another
