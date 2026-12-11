@@ -68,10 +68,49 @@ Feature: The panels round the thread
   @dock.threadpanel
   Scenario: The row's menu offers Open in New Panel, then Move to Main Panel
     When I right-click the row "Morning brief"
-    Then the row's menu offers "Open in New Panel"
+    Then the row's menu offers "Open in New Panel | Open in New Tab"
     When I open "Morning brief" in a new panel
     And I right-click the row "Morning brief"
     Then the row's menu offers "Move to Main Panel"
+    And the row's menu doesn't offer "Open in New Tab"
+
+  # The GPUI app's own: the same panel, as a tab in the main panel's group
+  # rather than a split beside it.
+  @dock.threadtab
+  Scenario: Open in New Tab puts a thread in a tab beside the main panel's, in front
+    When I open the thread "Rename the Settings tabs"
+    And I open "Morning brief" in a new tab
+    Then "Morning brief" is a tab with the main panel, in front
+    And "Morning brief" is in a panel of its own, showing its transcript
+    And the open thread is "Rename the Settings tabs"
+
+  @dock.threadtab
+  Scenario: Open in New Tab on the open thread moves it to a tab, and the main panel moves on
+    When I open the thread "Morning brief"
+    And I open "Morning brief" in a new tab
+    Then "Morning brief" is a tab with the main panel, in front
+    And "Morning brief" is in a panel of its own, showing its transcript
+    When I open the thread "Rename the Settings tabs"
+    Then the open thread is "Rename the Settings tabs"
+    And "Morning brief" is a tab with the main panel, behind it
+
+  @dock.threadtab @menu.file
+  Scenario: ⌘T moves the open thread to a tab and starts a new thread in front
+    When I open the thread "Morning brief"
+    And I press "t" with "cmd"
+    Then the new-thread page shows in the main panel
+    And "Morning brief" is a tab with the main panel, behind it
+    When I open the thread "Rename the Settings tabs"
+    And I press "t" with "cmd"
+    Then the new-thread page shows in the main panel
+    And "Morning brief" is a tab with the main panel, behind it
+    And "Rename the Settings tabs" is a tab with the main panel, behind it
+
+  @dock.threadtab @menu.file
+  Scenario: ⌘T with no thread open is New Thread
+    When I press "t" with "cmd"
+    Then the new-thread page shows in the main panel
+    And the panels are laid out as "row[threads (no title) 29% | thread 47% | highlights 24%]"
 
   @dock.threadpanel
   Scenario: Picking a thread that's in its own panel leaves the main panel as it is

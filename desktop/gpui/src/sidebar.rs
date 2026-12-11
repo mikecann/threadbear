@@ -471,8 +471,10 @@ pub(crate) enum MenuAction {
     CopyId,
     Sort(InboxOrder),
     Group(InboxGroup),
-    /// A thread in a panel of its own, and back (thread_panels.rs).
+    /// A thread in a panel of its own, beside the main panel or as a tab in
+    /// its group, and back (thread_panels.rs).
     OpenInPanel,
+    OpenInNewTab,
     MoveToMainPanel,
     /// The header's ... menu (header.rs).
     CopyTranscript,
@@ -1617,6 +1619,7 @@ impl Threadbear {
             MenuAction::CopyId => cx.write_to_clipboard(ClipboardItem::new_string(id)),
             // BearDock isn't in this app yet, so a thread opens in the main pane.
             MenuAction::OpenInPanel => self.open_thread_in_panel(id, cx),
+            MenuAction::OpenInNewTab => self.open_thread_in_tab(id, cx),
             MenuAction::MoveToMainPanel => self.move_to_main_panel(id, window, cx),
             MenuAction::CopyTranscript => {
                 // The menu's thread: in the main panel, or a panel of its own.
@@ -1669,21 +1672,29 @@ impl Threadbear {
         let coordinator = self.coordinator_for_thread(&t.id);
         let active_coordinator =
             coordinator.is_some_and(|c| c.state == threadbear_core::coordinators::State::Active);
-        let mut rows = vec![
-            // So several threads can be open at once (thread_panels.rs).
-            if self.has_thread_panel(&t.id, cx) {
-                MenuRow::item(
-                    "Move to Main Panel",
-                    "rectangle.portrait.and.arrow.forward",
-                    MenuAction::MoveToMainPanel,
-                )
-            } else {
+        // So several threads can be open at once (thread_panels.rs): beside
+        // the main panel, or as a tab in its group.
+        let mut rows = if self.has_thread_panel(&t.id, cx) {
+            vec![MenuRow::item(
+                "Move to Main Panel",
+                "rectangle.portrait.and.arrow.forward",
+                MenuAction::MoveToMainPanel,
+            )]
+        } else {
+            vec![
                 MenuRow::item(
                     "Open in New Panel",
                     "rectangle.split.2x1",
                     MenuAction::OpenInPanel,
-                )
-            },
+                ),
+                MenuRow::item(
+                    "Open in New Tab",
+                    "plus.square.on.square",
+                    MenuAction::OpenInNewTab,
+                ),
+            ]
+        };
+        rows.extend([
             MenuRow::separator(),
             MenuRow::item("Rename", "pencil", MenuAction::Rename),
             if t.is_starred() {
@@ -1691,7 +1702,7 @@ impl Threadbear {
             } else {
                 MenuRow::item("Star", "star", MenuAction::Star(true))
             },
-        ];
+        ]);
         if let Some(c) = coordinator {
             let pause_busy = self
                 .coordinators

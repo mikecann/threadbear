@@ -171,6 +171,10 @@ impl ShortcutKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ShortcutCommand {
     NewThread,
+    /// ⌘T, as a browser's new tab: the thread in the main panel moves to a
+    /// tab of its own beside it, and the main panel goes to a new thread
+    /// (thread_panels.rs). The GPUI app's own.
+    NewTab,
     Archive,
     Hibernate,
     Stop,
@@ -227,8 +231,9 @@ pub enum ShortcutCommand {
 }
 
 impl ShortcutCommand {
-    pub const ALL: [ShortcutCommand; 33] = [
+    pub const ALL: [ShortcutCommand; 34] = [
         Self::NewThread,
+        Self::NewTab,
         Self::Archive,
         Self::Hibernate,
         Self::Stop,
@@ -266,6 +271,7 @@ impl ShortcutCommand {
     pub fn name(self) -> &'static str {
         match self {
             Self::NewThread => "newThread",
+            Self::NewTab => "newTab",
             Self::Archive => "archive",
             Self::Hibernate => "hibernate",
             Self::Stop => "stop",
@@ -308,6 +314,7 @@ impl ShortcutCommand {
     pub fn title(self) -> &'static str {
         match self {
             Self::NewThread => "New Thread",
+            Self::NewTab => "New Tab",
             Self::Archive => "Archive",
             Self::Hibernate => "Hibernate",
             Self::Stop => "Stop",
@@ -346,6 +353,8 @@ impl ShortcutCommand {
     pub fn default_key(self) -> Option<ShortcutKey> {
         match self {
             Self::NewThread => Some(ShortcutKey::new("n")),
+            // Every browser's key for a new tab.
+            Self::NewTab => Some(ShortcutKey::new("t")),
             Self::Settings => Some(ShortcutKey::new(",")),
             Self::Archive => Some(ShortcutKey::new("e")),
             Self::Stop => Some(ShortcutKey::new(".")),
@@ -552,7 +561,7 @@ mod tests {
     }
 
     #[test]
-    fn the_defaults_are_the_twenty_seven_in_the_menus() {
+    fn the_defaults_are_the_ones_in_the_menus() {
         let keys: Vec<ShortcutKey> = ShortcutCommand::ALL
             .iter()
             .filter_map(|c| c.default_key())
@@ -563,7 +572,7 @@ mod tests {
             unique.len(),
             "two commands can't start on one key"
         );
-        assert_eq!(ShortcutCommand::ALL.len(), 33);
+        assert_eq!(ShortcutCommand::ALL.len(), 34);
         assert_eq!(
             ShortcutCommand::ShowRecipes.default_key(),
             Some(key("cmd+5"))
@@ -619,6 +628,16 @@ mod tests {
         assert_eq!(
             ShortcutCommand::AttachFiles.default_key(),
             Some(key("cmd+shift+a"))
+        );
+        assert_eq!(ShortcutCommand::NewTab.default_key(), Some(key("cmd+t")));
+        assert_eq!(
+            ShortcutCommand::NewTab.default_key().unwrap().chord(false),
+            "ctrl-t",
+            "Ctrl+T off a Mac"
+        );
+        assert_eq!(
+            ShortcutCommand::from_name("newTab"),
+            Some(ShortcutCommand::NewTab)
         );
         assert_eq!(
             ShortcutCommand::from_name("toggleSidebarPanels"),

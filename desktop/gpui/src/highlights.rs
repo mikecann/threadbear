@@ -408,6 +408,9 @@ pub(crate) enum MenuAction {
     OpenThreadInPanel {
         id: String,
     },
+    OpenThreadInTab {
+        id: String,
+    },
     // A PR tab's Merge and Review menus (pr_view.rs).
     PrMerge {
         url: String,
@@ -1278,6 +1281,11 @@ impl SidePane {
             MenuAction::OpenThreadInPanel { id } => {
                 if let Some(app) = self.app.upgrade() {
                     app.update(cx, |app, cx| app.open_thread_in_panel(id, cx));
+                }
+            }
+            MenuAction::OpenThreadInTab { id } => {
+                if let Some(app) = self.app.upgrade() {
+                    app.update(cx, |app, cx| app.open_thread_in_tab(id, cx));
                 }
             }
         }
@@ -2686,7 +2694,8 @@ impl SidePane {
                                 app.update(cx, |t, cx| t.open(id, window, cx));
                             }
                         })
-                        // Open, or Open in New Panel (`startedRow`'s menu).
+                        // Open, Open in New Panel or Open in New Tab
+                        // (`startedRow`'s menu).
                         .on_menu(move |this, pos, window, cx| {
                             let items = vec![
                                 MenuItem::action(
@@ -2700,6 +2709,13 @@ impl SidePane {
                                     "Open in New Panel",
                                     "rectangle.split.2x1",
                                     MenuAction::OpenThreadInPanel {
+                                        id: menu_id.clone(),
+                                    },
+                                ),
+                                MenuItem::action(
+                                    "Open in New Tab",
+                                    "plus.square.on.square",
+                                    MenuAction::OpenThreadInTab {
                                         id: menu_id.clone(),
                                     },
                                 ),
