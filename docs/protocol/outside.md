@@ -262,7 +262,8 @@ access's:
   self-update's vouching uses too);
 - made during a Full access thread's tool call that names the file (for a
   script in a folder of them, the folder or any file in it), from the call
-  to its result; checked again at the result, so it's taken then;
+  to its result (an hour at most), and not a read or a search; checked
+  again at the result, so it's taken then;
 - written by the runner itself (`vouch`: the memory vault's global rules);
 - a compiled copy (`__pycache__`) or a data file, never code, changed in
   the first minute of the watcher's own command.
@@ -277,8 +278,14 @@ Full access thread's call does). Held, the watcher doesn't run its
 commands, the doorbell included (its status and log name the file and say
 to have a Full access thread touch it), and reads the decisions as last
 pinned. Nothing asks in normal use: Mike's and Full access threads'
-changes are taken as they land. The first time a file is named
-(a new command, an upgrade) it's taken as it is.
+changes are taken as they land. What's named when the commands (or the
+decisions' list) are new in runner.json, which only Mike or a Full access
+thread can write, is taken as it is, and pinned as the watcher starts.
+While they stay the same, what's pinned only grows: a file that turns up
+later (one earlier on PATH, a `.git` that makes the folder count as
+shared) is judged as a change. Each part of the way is followed link by
+link, a folder of scripts into the folders its links lead to, and whether
+a file can run is part of its fingerprint.
 
 Linux: Claude's sandbox makes a denied folder and every folder above it
 mounts of their own, so renaming one to put another in its place fails
