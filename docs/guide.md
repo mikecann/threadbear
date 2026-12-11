@@ -2488,7 +2488,10 @@ groups: Panels, Threads, Projects and App. Letters in order are enough
 
 - Threads are found the way the sidebar's search finds them (the title, the
   last reply, the librarian's search words), archived and hibernating ones
-  too, and it says so on the right.
+  too, and it says so on the right. A thread you didn't start has the
+  sidebar's symbol for who did where its icon goes (a clock for a schedule,
+  a paw for another thread, a tool's own), and hovering the row says who
+  and why.
 - A panel shows its count and the folder or project it comes from. If the
   open thread hasn't got it, it opens on the project's page when its folder
   is in a project, otherwise on the newest thread in that folder.

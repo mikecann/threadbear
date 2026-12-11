@@ -114,6 +114,9 @@ export type Dump = {
     /** The words the groups are for: behind `query` while a search is out. */
     matched?: string;
     groups: { title: string; items: string[]; note?: string | null }[];
+    /** The threads listed that something else started: the symbol in each
+     *  one's icon (the sidebar's) and what hovering its row says. */
+    startedBy?: { group: string; title: string; symbol: string; tip: string }[];
     picked?: string | null;
     /** The pick is one of the threads the librarian found. */
     pickedFound?: boolean;

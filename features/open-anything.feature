@@ -25,6 +25,14 @@ Feature: Open Anything
     Then the box lists "Rename the Settings tabs | thread" under "Recent"
 
   @nav.openanything
+  Scenario: A thread something else started has that mark where its icon goes
+    When I open the thread "Rename the Settings tabs"
+    And I press "k" with "cmd"
+    Then the box marks "Rename the Settings tabs" with "pawprint", saying "Started by another thread: Uploads (fixing a hook it hit)"
+    When I type "cloudflare tunnel" in the Open Anything box
+    Then the box has no mark on "Set up the Cloudflare tunnel for the preview server"
+
+  @nav.openanything
   Scenario: Typing finds a thread by name, archived ones too, and Return opens it
     When I press "k" with "cmd"
     And I type "cloudflare tunnel" in the Open Anything box

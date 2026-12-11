@@ -28,6 +28,7 @@
 // rows.
 use crate::app::Threadbear;
 use crate::call;
+use crate::icons;
 use crate::shell::{self, Command};
 use crate::spinner::Spinner;
 use crate::style::{self, size};
@@ -974,7 +975,11 @@ impl AnythingBox {
                     None => crate::patch_icons::glyph(item.symbol, 12., Some(secondary)),
                 }
             }
-            _ => crate::patch_icons::glyph(item.symbol, 12., Some(secondary)),
+            // A thread Mike didn't start: who did, as its sidebar row has it.
+            _ => match &item.byline {
+                Some(by) => byline_glyph(&by.symbol, secondary),
+                None => crate::patch_icons::glyph(item.symbol, 12., Some(secondary)),
+            },
         };
         let tip: SharedString = row_tip(item).into();
         let picked = item.clone();
@@ -1168,6 +1173,9 @@ impl Threadbear {
             "query": b.query(cx),
             "matched": b.matched,
             "groups": b.groups.iter().map(|g| json!({ "title": g.title, "items": g.items.iter().map(line).collect::<Vec<_>>(), "note": g.note })).collect::<Vec<_>>(),
+            // The threads Mike didn't start, with the symbol in each one's
+            // icon and what hovering it says.
+            "startedBy": b.groups.iter().flat_map(|g| g.items.iter().filter_map(|i| i.byline.as_ref().map(|by| json!({ "group": g.title, "title": i.title, "symbol": by.symbol, "tip": row_tip(i) })))).collect::<Vec<_>>(),
             "picked": picked.map(|i| i.title.clone()),
             "pickedFound": picked.is_some_and(|i| i.found()),
             "recent": self.anything_recent,
@@ -1201,8 +1209,31 @@ fn line(item: &Item) -> String {
     text
 }
 
-/// What hovering an entry says it does.
+/// The symbol for who started a thread, where its icon goes. One the
+/// bundled set hasn't got (a tool names its own) is the sidebar's wrench,
+/// not the dashed square, which is a panel's here.
+fn byline_glyph(symbol: &str, colour: Hsla) -> AnyElement {
+    icons::try_symbol(symbol)
+        .or_else(|| icons::try_symbol(symbol.trim_end_matches(".fill")))
+        .unwrap_or_else(|| icons::symbol("wrench.and.screwdriver"))
+        .with_size(px(12.))
+        .text_color(colour)
+        .into_any_element()
+}
+
+/// What hovering an entry says it does, and for a thread Mike didn't start
+/// who did ("Started by Schedule (no new footage)").
 fn row_tip(item: &Item) -> String {
+    match (&item.kind, &item.byline) {
+        (Kind::Thread, Some(by)) => format!(
+            "Open {} (⌘Return: in a panel of its own). {}",
+            item.title, by.tip
+        ),
+        _ => plain_tip(item),
+    }
+}
+
+fn plain_tip(item: &Item) -> String {
     match item.kind {
         Kind::Thread => format!("Open {} (⌘Return: in a panel of its own)", item.title),
         Kind::Panel => format!(

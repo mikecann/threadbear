@@ -390,12 +390,15 @@ fn ask_row(title: &str, detail: &str) -> Item {
         named: 0,
         brief: None,
         maybe: false,
+        byline: None,
     }
 }
 
 /// A hit as the box lists it: the thread's own entry (its title, and on the
 /// right what a thread always has there) with the librarian's line under
-/// it. None for a thread the app doesn't have, which is left out.
+/// it. One something else started keeps that symbol (`Item::byline`), as
+/// the heading says whose rows these are. None for a thread the app doesn't
+/// have, which is left out.
 fn found_item(hit: &Hit, catalog: &Catalog) -> Option<Item> {
     let item = catalog.find(&thread_key(&hit.thread_id))?;
     Some(Item {
@@ -918,6 +921,28 @@ mod tests {
         a.typed();
         assert_eq!(a.matched(SENTENCE, &[]), Start::Pause);
         assert_eq!(a.state(), &State::Pausing);
+    }
+
+    #[test]
+    fn a_found_thread_something_else_started_keeps_that_mark() {
+        let mine = thread("up", "Upload SF office takes to Bruce", 3);
+        let mut daily = thread("liz", "Databased: new footage from Liz", 60);
+        daily.started_by = Some(json!({ "kind": "schedule", "label": "Schedule" }));
+        let c = Catalog::new([&mine, &daily], &[], pages(), &[], &Utc::now());
+        let mut a = Asking::new(true);
+        a.matched(SENTENCE, &[]);
+        a.paused(SENTENCE);
+        let hits = vec![hit("up", true, None), hit("liz", false, None)];
+        a.answered(SENTENCE, Ok(Answer::Hits(hits)), &c);
+        let group = a.group(&c).unwrap();
+        // His own keeps the librarian's sparkle; the schedule's has its clock.
+        assert_eq!(group.items[0].byline, None);
+        assert_eq!(group.items[0].symbol, "sparkle");
+        let by = group.items[1].byline.as_ref().unwrap();
+        assert_eq!(
+            (by.symbol.as_str(), by.tip.as_str()),
+            ("clock", "Started by Schedule")
+        );
     }
 
     #[test]

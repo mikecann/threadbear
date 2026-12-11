@@ -157,6 +157,10 @@ pub struct Item {
     pub brief: Option<String>,
     /// A thread the librarian found but wouldn't bet on, drawn dimmer.
     pub maybe: bool,
+    /// Who started a thread Mike didn't (a schedule, another thread, a
+    /// tool), as the sidebar says it: its symbol takes the icon's place and
+    /// its words end the row's tip. None for his own and everything else.
+    pub byline: Option<crate::sidebar::Byline>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -295,6 +299,7 @@ impl Catalog {
                     named: 0,
                     brief: None,
                     maybe: false,
+                    byline: None,
                 };
                 panels.push((item, (*thread).clone()));
             }
@@ -318,6 +323,7 @@ impl Catalog {
                     named: 0,
                     brief: None,
                     maybe: false,
+                    byline: crate::sidebar::byline(t),
                 };
                 (item, (*t).clone())
             })
@@ -352,6 +358,7 @@ impl Catalog {
                     named: 0,
                     brief: None,
                     maybe: false,
+                    byline: None,
                 }
             })
             .collect();
@@ -518,6 +525,7 @@ fn page_item(page: &Page, title: String, shortcut: Option<String>) -> Item {
         named: 0,
         brief: None,
         maybe: false,
+        byline: None,
     }
 }
 
@@ -954,6 +962,49 @@ mod tests {
             },
             "not in a project: its thread"
         );
+    }
+
+    /// Mike's ask: about 6 in 10 of his threads were started by something
+    /// else, and the box gave no sign of which.
+    #[test]
+    fn a_thread_something_else_started_says_who_wherever_its_listed() {
+        let mine = thread("m", "Footage upload plan", "/w/misc", 1);
+        let mut daily = thread("d", "New footage from Liz", "/w/misc", 2);
+        daily.schedule = Some(json!({ "id": "s1", "title": "Footage check" }));
+        daily.started_by =
+            Some(json!({ "kind": "schedule", "label": "Schedule", "why": "no new footage" }));
+        let mut sentry = thread("s", "Footage export crashed", "/w/misc", 3);
+        sentry.started_by = Some(json!({ "kind": "tool", "label": "Sentry", "icon": "ladybug" }));
+        let c = Catalog::new([&mine, &daily, &sentry], &[], vec![], &[], &Utc::now());
+        let found = c.groups("footage", &[]);
+        let by = |title: &str| {
+            let item = found[0].items.iter().find(|i| i.title == title).unwrap();
+            item.byline
+                .as_ref()
+                .map(|b| (b.symbol.clone(), b.tip.clone()))
+        };
+        assert_eq!(by("Footage upload plan"), None);
+        assert_eq!(
+            by("New footage from Liz"),
+            Some((
+                "clock".into(),
+                "Started by Schedule (no new footage)".into()
+            ))
+        );
+        assert_eq!(
+            by("Footage export crashed"),
+            Some(("ladybug".into(), "Started by Sentry".into()))
+        );
+        // Under Recent too, where the line says it's a thread.
+        let recent = c.groups("", &[thread_key("d")]);
+        let row = &recent[0].items[0];
+        assert_eq!(row.byline.as_ref().unwrap().symbol, "clock");
+        assert!(row.detail.starts_with("thread"), "{}", row.detail);
+        // Who started it isn't searched: "schedule" would find hundreds.
+        assert!(c
+            .groups("schedule", &[])
+            .iter()
+            .all(|g| g.title != "Threads"));
     }
 
     #[test]
