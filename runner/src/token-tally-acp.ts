@@ -179,7 +179,7 @@ export async function readAgyCalls(file: string, from: number, settled: boolean,
 //   1 > 17 > 2                 its tokens: 2 input that wasn't cached,
 //                              3 output, 5 read from the cache,
 //                              9 thinking and 10 answer (which make up 3)
-export function agyCall(row: Buffer): Spent | undefined {
+function agyCall(row: Buffer): Spent | undefined {
   const call = pbMessage(row, 1);
   if (!call) return undefined;
   const usage = pbNumbers(pbMessage(pbMessage(call, 17), 2));
