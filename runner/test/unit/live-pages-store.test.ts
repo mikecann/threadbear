@@ -84,7 +84,11 @@ test('live pages: opening counts, and a second open is no longer a one-off', () 
   assert.equal(row.opens, 1);
   assert.equal(row.oneOff, true);
   assert.equal(row.shownByAgent, undefined);
+  // Again within the hour is the same visit: the thread is noted, the count isn't.
   s.clock.advance(60_000);
+  s.store.opened(file, 't2');
+  assert.equal(only(s.store.list()).opens, 1);
+  s.clock.advance(2 * 60 * 60_000);
   s.store.opened(file, 't2');
   row = only(s.store.list());
   assert.equal(row.opens, 2);
@@ -105,6 +109,7 @@ test('live pages: a link to the same file is the same page', () => {
   const link = path.join(s.dir, 'link.html');
   fs.symlinkSync(file, link);
   s.store.opened(link);
+  s.clock.advance(2 * 60 * 60_000);
   s.store.opened(file);
   const row = only(s.store.list());
   assert.equal(row.id, pageSource(file));
@@ -211,6 +216,7 @@ test('live pages: only so many are kept, oldest one-offs dropped first', () => {
   const s = setup();
   const kept = s.page('kept.html');
   s.store.opened(kept);
+  s.clock.advance(2 * 60 * 60_000);
   s.store.opened(kept);
   for (let i = 0; i < 12; i++) {
     s.clock.advance(1_000);

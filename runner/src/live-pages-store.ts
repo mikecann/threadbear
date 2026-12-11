@@ -75,7 +75,9 @@ export type LivePage = {
 export type ShownPage = { path: string; title?: string };
 type ManageResult = { available?: boolean; url?: string | null; visibility?: PageVisibility | null; hasTables?: boolean; changed?: boolean };
 
-export const PAGES_KEPT = 5000;
+const PAGES_KEPT = 5000;
+// Opening the same page again within the hour is the same visit.
+const SAME_VISIT_MS = 60 * 60_000;
 const THREADS_KEPT = 10;
 const TITLE_MAX = 120;
 const PATH_MAX = 4096;
@@ -165,11 +167,14 @@ export class LivePagesStore {
   }
 
   // The user opened the page in the app (not a reload of one that's open).
+  // A second open within the hour counts as the same visit, so a double
+  // click or going back and forth doesn't make a page look returned to.
   opened(file: string, threadId?: string): void {
     const { entry } = this.entry(file);
     if (!entry) return;
-    entry.opens += 1;
-    entry.lastOpenedAt = this.deps.clock.now();
+    const now = this.deps.clock.now();
+    if (entry.lastOpenedAt === undefined || now - entry.lastOpenedAt >= SAME_VISIT_MS) entry.opens += 1;
+    entry.lastOpenedAt = now;
     if (threadId) this.addThread(entry, threadId, true);
     this.changed();
   }
