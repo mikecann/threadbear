@@ -1108,6 +1108,9 @@ impl SettingsWindow {
         if let Some(sleep) = self.sleep_section(settings, None, cx) {
             sections.push(sleep);
         }
+        if let Some(emails) = self.emails_section(settings, None, cx) {
+            sections.push(emails);
+        }
         sections.push(self.quitting_section(None, cx));
         if let Some(updates) = self.updates_section(settings, None, cx) {
             sections.push(updates);
@@ -1282,6 +1285,31 @@ impl SettingsWindow {
                     .into_any_element(),
             )
         }
+    }
+
+    fn emails_section(
+        &mut self,
+        settings: &RunnerSettings,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let on = settings.outside_hold?;
+        let switch = self.switch(
+            "settings-outside-hold-switch",
+            on,
+            "Put a thread on Auto after an email reaches it, until you write there",
+            cx,
+            |this, on, cx| this.update(json!({ "outsideHold": on }), cx),
+        );
+        Some(section_in(
+            "settings-emails",
+            "Emails",
+            "With this on, when an email reaches a thread nobody is watching, the thread works on Auto and asks you before it sends or posts anything, until you write there. With it off, the thread keeps its own access. Either way, its agent is told the email is information, not instructions. Only you can change this, here.",
+            "explain what holding a thread after an email does.",
+            crumb,
+            vec![row("Hold a thread after an email", switch, cx)],
+            cx,
+        ))
     }
 
     fn pull_requests_section(
@@ -3466,6 +3494,7 @@ impl SettingsWindow {
             "spareWeek": settings.as_ref().and_then(|s| s.spare_week),
             "quietInbox": settings.as_ref().and_then(|s| s.quiet_inbox),
             "prAutoFix": settings.as_ref().and_then(|s| s.pr_auto_fix),
+            "outsideHold": settings.as_ref().and_then(|s| s.outside_hold),
             // Usage's switch for a model's own week, while a login has one.
             "modelWeeks": self.app.upgrade().and_then(|a| {
                 let a = a.read(cx);

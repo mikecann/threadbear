@@ -263,6 +263,10 @@ export type RunnerJson = {
   // threads when you didn't need to read the reply (runner/inbox-guess.ts).
   // Off unless true.
   quietInbox?: boolean;
+  // outsideHold: false lets a thread an email reaches with nobody watching
+  // keep its own access: no Auto cap, no cards for sends (runner/outside.ts).
+  // On unless false. Mike's alone to change (rpc-gate.ts).
+  outsideHold?: boolean;
   // prAutoFix: false stops the runner watching a pull request a thread opens
   // as if its auto-fix wand had been clicked (runner/pr-watch.ts). On when
   // absent.

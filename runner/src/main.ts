@@ -710,6 +710,8 @@ async function main(): Promise<void> {
       runner.publish(n);
       // An experiment switched (virtualRunners' Runs on entries): the sidebar's watch catches up.
       if (n.method === 'settings.updated') sync.refreshIndex();
+      // Holds after an email switched off: the threads held now go free.
+      if (n.method === 'settings.updated') runner.dropOutsideHolds();
     },
     poolIds: () => runner.listPools().pools.map((p) => p.id),
   });
@@ -774,6 +776,9 @@ async function main(): Promise<void> {
     projectTaskLines: (projectId) => taskLines(taskStore.list({ projectId }), projects.find(projectId)?.title ?? projectId) });
   runner.coordinators = coordinators;
   runner.start({ skip: kept, deferBackground: true });
+  // Holds after an email switched off in runner.json while it was down:
+  // threads held from before go free.
+  runner.dropOutsideHolds();
   // App-restart watches with words from before ceilings: bound now.
   appRestarts.bindOldCeilings((id) => (runner.has(id) ? runner.authoritySaved(id).mode : undefined));
   // Threads handed over while it connected, now that start has run. As

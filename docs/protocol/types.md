@@ -812,6 +812,12 @@ type Settings = {
                         // (runner/src/runner/pr-watch.ts); runner.json
                         // prAutoFix, on unless false. Absent from an older
                         // runner: clients show no switch
+  outsideHold?: boolean // outside content (an email) reaching a thread with
+                        // nobody watching holds it back (docs/protocol/
+                        // outside.md); runner.json outsideHold, on unless
+                        // false. Only the user changes it: a thread key's
+                        // settings.update with it is refused. Absent from an
+                        // older runner: clients show no switch
   fullSync: boolean     // full sync, as runner.json's sync.full says; it
                         // takes effect when the runner next starts
                         // (docs/convex-backend.md, "Full sync"; `tb settings full on|off`)

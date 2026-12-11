@@ -15,6 +15,7 @@ import type { PermissionMode, Provider } from '../protocol.ts';
 import type { QueuedSend, ThreadRecord } from '../store.ts';
 import { HELD_MAIL_MAX } from './mail.ts';
 import { lowerMode, raises } from '../access.ts';
+import { outsideHoldOn } from '../settings.ts';
 
 // The most a marked thread's agent has. On Codex anything below Full runs
 // read-only (codex/adapter.ts, turnPolicy).
@@ -48,6 +49,7 @@ export function outsideNote(source: string, provider: Provider, mode: Permission
 
 export const OUTSIDE_LIFTED = "You've written here, so its agent is back to your settings.";
 export const OUTSIDE_LIFTED_BY_MODE = 'You switched to Full access, so the hold is lifted.';
+export const OUTSIDE_LIFTED_BY_SETTING = 'You turned off holding threads after an email, so the hold is lifted.';
 
 const MODE_WORDS: Record<PermissionMode, string> = { full: 'Full access', auto: 'Auto', ask: 'Ask before edits', plan: 'Plan first' };
 
@@ -61,7 +63,7 @@ export function modeNewsLine(mode: PermissionMode): string {
 }
 
 export function isModeLiftNote(text: string): boolean {
-  return text === OUTSIDE_LIFTED_BY_MODE;
+  return text === OUTSIDE_LIFTED_BY_MODE || text === OUTSIDE_LIFTED_BY_SETTING;
 }
 
 // What one of the notes above says of the hold, as another runner's
@@ -70,7 +72,7 @@ export function isModeLiftNote(text: string): boolean {
 // undefined for any other note. Only the runner writes notes, so an agent
 // can't fake one.
 export function holdOfNote(text: string): string | null | undefined {
-  if (text === OUTSIDE_LIFTED || text === OUTSIDE_LIFTED_BY_MODE) return null;
+  if (text === OUTSIDE_LIFTED || text === OUTSIDE_LIFTED_BY_MODE || text === OUTSIDE_LIFTED_BY_SETTING) return null;
   if (/^(An email|Something from outside) started this, so until you next write here /.test(text)) return text.startsWith('An email') ? 'email' : 'outside';
   return undefined;
 }
@@ -81,7 +83,7 @@ export const outsidePart = {
   // isn't started (Codex's and Gemini's reviews, 3 Dec 2026). Mike's own
   // message, which lifts the hold, always goes.
   outsideOnCodex(this: Runner, st: ThreadState, msg: QueuedSend): boolean {
-    return st.rec.provider !== 'claude' && Boolean(st.rec.outside || msg.outside) && !msg.byOwner;
+    return st.rec.provider !== 'claude' && Boolean(st.rec.outside || msg.outside) && !msg.byOwner && this.outsideHoldOn();
   },
 
   // Such a message, kept for Mike instead: outside content goes to its agent
@@ -121,7 +123,7 @@ export const outsidePart = {
   // turn he didn't start (Codex's and Gemini's reviews, 3 Dec 2026). Till
   // then they wait.
   mailMayGo(this: Runner, st: ThreadState, byOwner: boolean | undefined): boolean {
-    return Boolean(byOwner) || (st.rec.provider === 'claude' && Boolean(st.rec.outside));
+    return Boolean(byOwner) || (st.rec.provider === 'claude' && Boolean(st.rec.outside)) || !this.outsideHoldOn();
   },
 
   // As heldAtDispatch (runner/ceiling.ts), the last look before a message
@@ -195,6 +197,15 @@ export const outsidePart = {
   markOutside(this: Runner, st: ThreadState, source: string, turnId?: string): void {
     const { rec } = st;
     const now = this.isoNow();
+    // Holds switched off (Settings > General > Emails, runner.json
+    // `outsideHold: false`): the thread keeps its own access. What it saves
+    // stays an offer (outsideAt, threadTaint), and its agent is still told
+    // the email is information, not instructions (mail.ts, outsideRules).
+    if (!this.outsideHoldOn()) {
+      rec.outsideAt = now;
+      this.markDirty(st);
+      return;
+    }
     const was = rec.outside;
     rec.outside = { source: was?.source ?? source, since: was?.since || now };
     rec.outsideAt = now;
@@ -223,6 +234,26 @@ export const outsidePart = {
     this.markDirty(st);
     this.emit(st, { type: 'system.note', text: OUTSIDE_LIFTED, outside: true });
     this.applyHeldMode(st);
+  },
+
+  // Whether outside content holds a thread back here (settings.ts,
+  // outsideHoldOn): on unless Mike switched it off.
+  outsideHoldOn(this: Runner): boolean {
+    return outsideHoldOn(this.cfg.home);
+  },
+
+  // Mike switched holds off: every thread held now gets its own access back,
+  // said in each (OUTSIDE_LIFTED_BY_SETTING).
+  dropOutsideHolds(this: Runner): void {
+    if (this.outsideHoldOn()) return;
+    for (const st of this.threads.values()) {
+      if (!st.rec.outside || st.rt.deleted) continue;
+      delete st.rec.outside;
+      if (st.rt.turn) delete st.rt.turn.holdPasses;
+      this.markDirty(st);
+      this.emit(st, { type: 'system.note', text: OUTSIDE_LIFTED_BY_SETTING, outside: true }, st.rt.turn?.turnId);
+      this.applyHeldMode(st);
+    }
   },
 
   // A live CLI on the mode the thread works on now, with the send check on

@@ -63,6 +63,8 @@ export const GATED_READS: ReadonlySet<string> = new Set([
   'media.import',
 ]);
 
+export const OUTSIDE_HOLD_SETTING_REFUSED = "Whether an email holds a thread back is the user's to change: Settings > General > Emails in the app.";
+
 type ThreadLike = { permissionMode?: PermissionMode; title: string; status?: string; outside?: { source: string } };
 
 export type CallerGateDeps = {
@@ -199,6 +201,10 @@ export class CallerGate {
     }
     // Reinstalling stops every thread's runner; an agent hands that to the
     // user (install-runner.sh refuses from a thread too), Full access or not.
+    // Whether outside content (an email) holds a thread back is the user's
+    // alone, from Settings: a thread on Full could otherwise switch it off
+    // for every thread, and one an email reached would ask to.
+    if (method === 'settings.update' && p.outsideHold !== undefined) throw new RpcError(ErrorCode.notAllowed, OUTSIDE_HOLD_SETTING_REFUSED);
     if (method === 'runner.reinstall') throw new RpcError(ErrorCode.notAllowed, "Reinstalling the runner stops every thread's turn, so it's the user's to do: Reinstall now in the app's Updates panel.");
     // A year-long token changes which Claude account a login (on any of
     // the user's runners) runs as: a thread could approve the page with an

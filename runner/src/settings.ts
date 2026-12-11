@@ -50,6 +50,11 @@ export type Settings = {
   // archives finished threads you didn't need to see. runner.json `quietInbox`,
   // off unless true.
   quietInbox: boolean;
+  // Hold a thread outside content reaches with nobody watching
+  // (runner/outside.ts): Auto at most, sends ask first, till Mike writes.
+  // runner.json `outsideHold`, on unless false. Only the user's apps change
+  // it: a thread's key is refused (rpc-gate.ts).
+  outsideHold: boolean;
   // A pull request a thread opens is watched for it from then on, as if its
   // auto-fix wand had been clicked (runner/pr-watch.ts). runner.json
   // `prAutoFix`, on unless false.
@@ -80,6 +85,7 @@ export type SettingsUpdate = {
   bringIn?: BringInSetting;
   spareWeek?: boolean;
   quietInbox?: boolean;
+  outsideHold?: boolean;
   prAutoFix?: boolean;
   fullSync?: boolean;
   models?: { pool?: string | null; privateFolders?: string[]; providers?: Provider[] | null };
@@ -118,6 +124,7 @@ export class SettingsService {
       bringIn: bringInSetting(this.cfg.home),
       spareWeek: spareWeekOn(this.cfg.home),
       quietInbox: quietInboxOn(this.cfg.home),
+      outsideHold: outsideHoldOn(this.cfg.home),
       prAutoFix: prAutoFixOn(this.cfg.home),
       fullSync: peekRunnerJson(this.cfg.home).sync?.full === true,
       models: {
@@ -194,6 +201,9 @@ export class SettingsService {
     if (u.spareWeek !== undefined) json.spareWeek = u.spareWeek;
     // Read at each turn end (runner/inbox-guess.ts), so this takes effect at once.
     if (u.quietInbox !== undefined) json.quietInbox = u.quietInbox;
+    // Read as outside content reaches a thread (runner/outside.ts), so this
+    // takes effect at once; turning it off lifts the holds there are (main.ts).
+    if (u.outsideHold !== undefined) json.outsideHold = u.outsideHold;
     // Read as each PR is opened and at each look (runner/pr-watch.ts), so
     // this takes effect at once.
     if (u.prAutoFix !== undefined) json.prAutoFix = u.prAutoFix;
@@ -280,6 +290,10 @@ export function settingsMethods(s: SettingsService): Record<string, (p: Record<s
       if (p.quietInbox !== undefined) {
         if (typeof p.quietInbox !== 'boolean') throw bad('quietInbox must be a boolean');
         u.quietInbox = p.quietInbox;
+      }
+      if (p.outsideHold !== undefined) {
+        if (typeof p.outsideHold !== 'boolean') throw bad('outsideHold must be a boolean');
+        u.outsideHold = p.outsideHold;
       }
       if (p.prAutoFix !== undefined) {
         if (typeof p.prAutoFix !== 'boolean') throw bad('prAutoFix must be a boolean');
@@ -399,6 +413,12 @@ export function bringInSetting(home: string): BringInSetting {
 
 export function spareWeekOn(home: string): boolean {
   return peekRunnerJson(home).spareWeek !== false;
+}
+
+// Whether outside content holds a thread back (runner/outside.ts): on
+// unless runner.json says `outsideHold: false`.
+export function outsideHoldOn(home: string): boolean {
+  return peekRunnerJson(home).outsideHold !== false;
 }
 
 export function quietInboxOn(home: string): boolean {

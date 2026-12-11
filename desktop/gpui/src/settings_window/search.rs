@@ -85,6 +85,11 @@ impl SettingsWindow {
             {
                 titles.push(SettingsSection::Sleep.title().to_owned());
             }
+            if s.outside_hold.is_some()
+                && rules::matches_section(SettingsSection::Emails, query, &[])
+            {
+                titles.push(SettingsSection::Emails.title().to_owned());
+            }
         }
         if rules::matches_section(SettingsSection::Quitting, query, &[]) {
             titles.push(SettingsSection::Quitting.title().to_owned());
@@ -226,6 +231,11 @@ impl SettingsWindow {
             if s.keep_awake.is_some() && rules::matches_section(SettingsSection::Sleep, query, &[])
             {
                 if let Some(sec) = self.sleep_section(s, Some(self.crumb(Tab::General, cx)), cx) {
+                    out.push(sec);
+                }
+            }
+            if rules::matches_section(SettingsSection::Emails, query, &[]) {
+                if let Some(sec) = self.emails_section(s, Some(self.crumb(Tab::General, cx)), cx) {
                     out.push(sec);
                 }
             }

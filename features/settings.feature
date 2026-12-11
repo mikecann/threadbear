@@ -76,6 +76,16 @@ Feature: Settings
     When I press "Turn on the auto-fix wand for each pull request a thread opens" in Settings
     Then Settings says pull requests a thread opens aren't fixed
 
+  # An email reaching a thread nobody is watching holds it on Auto
+  # (Settings.outsideHold, on unless turned off; only Mike can change it,
+  # never a thread's key; Mike, 11 Dec 2026).
+  @settings.general
+  Scenario: Turning off holding a thread after an email changes the runner's setting
+    When I open Settings on "general"
+    Then Settings says a thread is held after an email
+    When I press "Put a thread on Auto after an email reaches it, until you write there" in Settings
+    Then Settings says a thread isn't held after an email
+
   @settings.models
   Scenario: A private folder can be taken off
     When I open Settings on "models"

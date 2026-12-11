@@ -11,6 +11,7 @@ pub enum SettingsSection {
     NewThreads,
     Usage,
     Sleep,
+    Emails,
     Quitting,
     Updates,
     Appearance,
@@ -38,10 +39,11 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::NewThreads,
         Self::Usage,
         Self::Sleep,
+        Self::Emails,
         Self::Quitting,
         Self::Updates,
         Self::Appearance,
@@ -71,9 +73,12 @@ impl SettingsSection {
     /// The tab's script/link name (matches `settings_window::Tab::name`).
     pub const fn tab_name(self) -> &'static str {
         match self {
-            Self::NewThreads | Self::Usage | Self::Sleep | Self::Quitting | Self::Updates => {
-                "general"
-            }
+            Self::NewThreads
+            | Self::Usage
+            | Self::Sleep
+            | Self::Emails
+            | Self::Quitting
+            | Self::Updates => "general",
             Self::Appearance | Self::Panels | Self::MessageBox => "appearance",
             Self::Notifications | Self::QuietInbox => "notifications",
             Self::Keyboard => "keyboard",
@@ -93,6 +98,7 @@ impl SettingsSection {
             Self::NewThreads => "New threads",
             Self::Usage => "Usage",
             Self::Sleep => "Sleep",
+            Self::Emails => "Emails",
             Self::Quitting => "Quitting",
             Self::Updates => "Updates from Mike",
             Self::Appearance => "Appearance",
@@ -129,6 +135,9 @@ impl SettingsSection {
                 "general usage spare week unused quota weekly fable sonnet opus limits model reset"
             }
             Self::Sleep => "general sleep keep mac awake caffeinate power working idle",
+            Self::Emails => {
+                "general emails mail hold held auto outside content prompt injection safety send post ask first"
+            }
             Self::Quitting => "general quitting ask before quitting quit confirm cmd+q close app",
             Self::Updates => "general updates from mike bring them in releases fork upstream",
             Self::Appearance => {
