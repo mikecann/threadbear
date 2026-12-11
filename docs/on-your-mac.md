@@ -1063,6 +1063,12 @@ output cannot renew image work. Rejected oversized output imports no images.
   (the ids it has seen, the list's emails and the day's counts). A thread an
   email woke or was passed to is held to Auto, with sending tools asking you,
   until you next write in it (guide, "What an agent may do after an email").
+  Before running a command and as it reads the decisions, it fingerprints
+  (sha256) the files the commands name (a script's whole folder) and the
+  decisions files, and keeps those fingerprints, the decisions' text and
+  when a held change was first made in `runner/mail-pins.json` in the data
+  folder (`runner/src/mail-pins.ts`; docs/protocol/outside.md, "What the
+  watcher runs, pinned"). It only reads those files.
 - **Agent Archive, if you run it** (`runner/src/agent-archive.ts`, the
   experiment archive, off unless you turn it on): every ten minutes it
   writes `archive-sessions.json` in the data folder, saying which Claude

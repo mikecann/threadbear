@@ -98,6 +98,7 @@ import { realClock } from './clock.ts';
 import { acquireLock } from './lock.ts';
 import { guardRunnerPaths, isDirectory, isRunnerSecret, removeTempFiles, removeTempFilesAsync } from './fsutil.ts';
 import { mailScriptProtection, protectedRunnerPaths } from './secrets-guard.ts';
+import { MailPins, setMailPins } from './mail-pins.ts';
 import { useGitSnapshotHome } from './safe-git.ts';
 import { Models } from './models/index.ts';
 import { SettingsService, modelMethods, settingsMethods } from './settings.ts';
@@ -1584,7 +1585,11 @@ async function main(): Promise<void> {
       log.warn('mailWatch migration failed', { error: String((e as Error)?.message ?? e) });
     }
   }
+  // What the watcher runs and acts on, as last vouched for (mail-pins.ts).
+  const pins = new MailPins({ home: cfg.home, restricted: runner.restrictedExposure, log });
+  setMailPins(pins);
   const mailWatch = new MailWatch({
+    pins,
     home: cfg.home,
     clock: realClock,
     log,

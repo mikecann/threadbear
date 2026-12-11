@@ -12,6 +12,14 @@ import { denySecrets, inProtectedOutside, mailScriptProtection, outsideDenies, p
 import { disownRunnerJson, ownRunnerJson, readRunnerJson } from '../../src/config.ts';
 import { threadEnv } from '../../src/restart.ts';
 
+// A mail command's program named without a folder is looked up on PATH
+// (mailScriptProtection): this machine's PATH would make what's protected
+// depend on what's installed, so only the tests that set one have one.
+const realPath = process.env.PATH;
+process.env.PATH = '';
+after(() => {
+  process.env.PATH = realPath;
+});
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-guard-')));
 after(() => fs.rmSync(home, { recursive: true, force: true }));
 const deny = (command: string) => denySecrets('Bash', { command }, home);
@@ -535,7 +543,61 @@ test("a mail command no script is found in is said to be unknown", () => {
   fs.mkdirSync(path.join(other, 'mail'));
   fs.writeFileSync(path.join(other, 'mail', 'fetch.py'), '# fetch\n');
   fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch: { command: `cd ${path.join(other, 'mail')} && python3 ./fetch.py`, watchCommand: "bash -lc 'fetch-mail --watch'", markCommand: `python3 ${path.join(other, 'mail', 'fetch.py')}` } }));
-  assert.deepEqual(mailScriptProtection(data).unknown, ['command', 'watchCommand']);
+  assert.deepEqual(mailScriptProtection(data).unknown, ['watchCommand']);
+});
+
+// The shapes the first version left unknown (11 Dec 2026): a `cd` first, a
+// program found on PATH, a shell's `-c` string, a wrapper in front.
+test("a mail command's script is found after a cd, on PATH, in sh -c and behind a wrapper", { skip: process.platform === 'win32' && 'PATH and sh are Unix here' }, () => {
+  const { data, other } = scratch();
+  const userHome = path.join(other, 'me');
+  const mail = path.join(other, 'mail');
+  const bin = path.join(other, 'tools');
+  const early = path.join(other, 'early');
+  for (const d of [userHome, mail, bin, early]) fs.mkdirSync(d);
+  fs.writeFileSync(path.join(mail, 'fetch.py'), '# fetch\n');
+  fs.writeFileSync(path.join(mail, 'bell.py'), '# bell\n');
+  fs.writeFileSync(path.join(bin, 'fetch-mail'), '#!/bin/sh\n', { mode: 0o755 });
+  const set = (mailWatch: Record<string, string>) => fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch }));
+  const envPath = [early, bin].join(path.delimiter);
+  // A cd first: the bare name and ./ are from where it went.
+  set({ command: `cd ${mail} && python3 ./fetch.py`, watchCommand: `cd ${mail}; exec /usr/bin/env -i python3 bell.py` });
+  let got = mailScriptProtection(data, userHome, '');
+  assert.deepEqual(got.unknown, []);
+  assert.deepEqual(got.trees.sort(), [mail, path.join(mail, 'bell.py'), path.join(mail, 'fetch.py')].sort());
+  // A program found on PATH: that file, and its name in the PATH folders before it.
+  set({ command: 'FOO=1 nice -n 5 fetch-mail --json' });
+  got = mailScriptProtection(data, userHome, envPath);
+  assert.deepEqual(got.unknown, []);
+  assert.ok(got.trees.includes(path.join(bin, 'fetch-mail')), got.trees.join(' '));
+  assert.ok(got.trees.includes(path.join(early, 'fetch-mail')), 'a copy made earlier on PATH would run instead');
+  assert.ok(got.trees.includes(bin), 'a script found on PATH brings its folder, as any script');
+  // A shell's -c string, a level down, with its own cd.
+  set({ command: `bash -lc 'cd ${mail} && python3 fetch.py'`, watchCommand: `sh -c "timeout 30 sh -ec 'python3 ${path.join(mail, 'bell.py')}'"` });
+  got = mailScriptProtection(data, userHome, '');
+  assert.deepEqual(got.unknown, []);
+  assert.deepEqual(got.trees.sort(), [mail, path.join(mail, 'bell.py'), path.join(mail, 'fetch.py')].sort());
+  assert.match(denySecrets('Write', { file_path: path.join(mail, 'helper.py') }, data) ?? '', /email watcher/);
+  // Nothing found anywhere is still unknown.
+  set({ command: "bash -lc 'not-installed --watch'" });
+  assert.deepEqual(mailScriptProtection(data, userHome, envPath).unknown, ['command']);
+});
+
+// The files of standing decisions say what the watcher may do with an email
+// by itself (runner.json `mailWatch.decisions`).
+test("the watcher's standing decisions can't be written below Full access, each file alone", () => {
+  const { data, other } = scratch();
+  const userHome = path.join(other, 'me');
+  const memory = path.join(userHome, '.claude', 'projects', 'x', 'memory');
+  fs.mkdirSync(memory, { recursive: true });
+  fs.writeFileSync(path.join(memory, 'MEMORY.md'), '- archive receipts\n');
+  fs.writeFileSync(path.join(userHome, '.claude', 'CLAUDE.md'), '# rules\n');
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch: { command: '', decisions: ['~/.claude/projects/x/memory/MEMORY.md', '~/.claude/CLAUDE.md', path.join(other, 'not', 'yet', 'rules.md')] } }));
+  const got = protectedOutside(data, userHome);
+  assert.deepEqual(got.trees.sort(), [path.join(memory, 'MEMORY.md'), path.join(userHome, '.claude', 'CLAUDE.md'), path.join(other, 'not', 'yet', 'rules.md'), path.join(other, 'not')].sort());
+  assert.ok(inProtectedOutside(path.join(memory, 'MEMORY.md'), data, undefined, userHome));
+  assert.equal(inProtectedOutside(path.join(memory, 'other-note.md'), data, undefined, userHome), false, 'the rest of the memory folder is ordinary work');
+  assert.ok(inProtectedOutside(path.join(other, 'not', 'yet'), data, undefined, userHome), 'nor can a folder on the way be made as a link');
 });
 
 test('the effective sandbox must deny writing what the runner runs outside its folder', { skip: process.platform === 'win32' && 'no native sandbox on Windows' }, () => {

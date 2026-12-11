@@ -7,6 +7,7 @@ import { HELD_EXTRA } from './schedule-check.ts';
 import type { ReinstallStatus } from './reinstall.ts';
 import { RELEASE } from './release.ts';
 import { Exposure } from './patch-exposure.ts';
+import { mailPins } from './mail-pins.ts';
 import type { StartSessionOptions, UserInput } from './adapters/types.ts';
 import { INSTRUCTIONS_CLEARED, INSTRUCTIONS_REWOUND } from './instructions.ts';
 import { reachable, type Reachable } from './net-probe.ts';
@@ -4086,6 +4087,10 @@ export class Runner {
             }
           }
         }
+        // A Full access call that names the email watcher's scripts or
+        // decisions is when a change there is its (mail-pins.ts).
+        if (ev.type === 'tool.call' && this.modeOf(rec) === 'full' && !rt.restrictedWindow) mailPins()?.fullCall(`${rec.id}:${ev.itemId}`, ev.input);
+        else if (ev.type === 'tool.result') mailPins()?.fullResult(`${rec.id}:${ev.itemId}`);
         const part = rt.turn?.part ? { part: rt.turn.part } : {};
         if (ev.type === 'assistant.text' && rt.turn?.part) ev = { ...ev, part: rt.turn.part };
         this.emit(st, ev, rt.turn?.turnId);

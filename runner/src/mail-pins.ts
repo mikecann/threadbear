@@ -1,0 +1,487 @@
+// What the email watcher runs and acts on, as last vouched for
+// (docs/protocol/outside.md, "What the watcher runs, pinned").
+//
+// The watcher's commands run by themselves, as the runner's user, outside
+// any sandbox, and its standing decisions say what it may do with an email
+// unasked. Threads below Full access are kept from writing either
+// (secrets-guard.ts, mailScriptProtection and mailDecisionProtection), but a
+// path guard has side routes: another server's MCP tool that writes files,
+// a command shape it can't read, a hard link made before, Linux's sandbox
+// binding paths. So the runner also keeps a fingerprint of each file they
+// name (a script's whole folder, the decisions' text) in its data folder,
+// and takes a change only when it can tell it wasn't such a thread's:
+//
+// - it happened while no thread below Full access had a CLI running (the
+//   runner's restricted windows, restricted-exposure.json, the same record
+//   its self-update trusts), or
+// - during a Full access thread's tool call that names the file or its
+//   folder (an edit, a `touch`, a test run there), or
+// - the runner wrote it itself (vouch: the memory vault's global rules), or
+// - it's a compiled copy or a data file changed while the watcher's own
+//   command ran (Python's `__pycache__`).
+//
+// When a change is made is its ctime, which only the kernel sets, and for a
+// file now reached by another way (a folder renamed and made again, a link
+// swapped) the ctime of each part of the way that's new. A change that
+// can't be vouched for is held: its first ctime is kept, so a later touch
+// outside the windows doesn't launder it. Held, the watcher doesn't run its
+// commands (its status says why) and reads the decisions as last pinned.
+// Nothing asks: a change from Mike or a Full access thread is taken as it
+// lands. The first time a file is named it's taken as it is.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { atomicWriteFileSync, readJsonSync } from './fsutil.ts';
+import type { Logger } from './log.ts';
+import { mailDecisionFiles, mailScriptProtection } from './secrets-guard.ts';
+
+// A ctime and the runner's clock can be a little apart (a write lands just
+// after a tool's result is read, a coarse disk rounds), as for patch trust.
+const SLACK_MS = 2000;
+// What one folder of scripts can hold before the rest isn't fingerprinted.
+const MAX_FILES = 2000;
+const MAX_HASHED_BYTES = 32 * 1024 * 1024;
+// Decisions are kept as text up to this; a bigger file is read as none.
+const MAX_TEXT = 1024 * 1024;
+// A Full access call whose result never came stops counting after this.
+const FULL_CALL_MAX_MS = 60 * 60_000;
+const OWN_RUN_MS = 60_000;
+const CODE_NAME = /\.(?:py|pyw|pyc|pyo|pth|so|dylib|node|js|mjs|cjs|ts|mts|cts|tsx|jsx|sh|bash|zsh|fish|rb|pl|pm|php|lua|swift|ps1|psm1|bat|cmd|applescript|scpt|awk|tcl|exs?|jar|class)$/i;
+
+export type Windows = { covers(t: number): boolean };
+
+type Pin = {
+  // sha256 of the bytes, `null` for no file there, or a kind for something
+  // else (`dir:<real>`, `odd`).
+  sha: string | null;
+  real?: string;
+  // Each part of the way to it: its path and `dev:ino`.
+  way?: Record<string, string>;
+  // size:mtime:ctime:ino, to skip hashing what hasn't changed.
+  sig?: string;
+  // A decisions file's text as pinned.
+  text?: string;
+  // A change not vouched for: what it is, and when it was first made.
+  held?: { sha: string | null; at: number };
+};
+
+type FileShape = { version: 1; scripts: string[]; decisions: string[]; files: Record<string, Pin> };
+
+type Seen = { sha: string | null; real?: string; way: Record<string, string>; sig?: string; ctime: number; text?: string; buf?: Buffer };
+
+function sha256(b: Buffer | string): string {
+  return crypto.createHash('sha256').update(b).digest('hex');
+}
+
+// Each part of the way to `p`, as written (links by their own entry) and,
+// when it's reached through one, as the disk has it.
+function wayTo(p: string, real: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  const add = (q: string) => {
+    let at = path.parse(q).root;
+    for (const part of q.slice(at.length).split(path.sep).filter(Boolean)) {
+      at = path.join(at, part);
+      try {
+        const st = fs.lstatSync(at);
+        out[at] = `${st.dev}:${st.ino}`;
+      } catch {
+        break;
+      }
+    }
+  };
+  add(path.resolve(p));
+  if (real && real !== path.resolve(p)) add(real);
+  return out;
+}
+
+function ctimeOf(p: string): number | undefined {
+  try {
+    return fs.lstatSync(p).ctimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
+// What's at `p` now. `keepText`: a decisions file, whose text is kept.
+function look(p: string, prev: Pin | undefined, keepText: boolean): Seen {
+  let st: fs.Stats;
+  try {
+    fs.lstatSync(p);
+    st = fs.statSync(p);
+  } catch {
+    // Gone, or a link to nothing: when its folder last changed.
+    let up = path.dirname(p);
+    let ctime = ctimeOf(up);
+    while (ctime === undefined && path.dirname(up) !== up) {
+      up = path.dirname(up);
+      ctime = ctimeOf(up);
+    }
+    return { sha: null, way: wayTo(p, undefined), ctime: ctime ?? 0 };
+  }
+  let real: string;
+  try {
+    real = fs.realpathSync.native(p);
+  } catch {
+    real = path.resolve(p);
+  }
+  const way = wayTo(p, real);
+  const sig = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.dev}:${st.ino}`;
+  if (st.isDirectory()) return { sha: `dir:${real}`, real, way, sig, ctime: st.ctimeMs };
+  if (!st.isFile()) return { sha: 'odd', real, way, sig, ctime: st.ctimeMs };
+  if (prev && prev.sig === sig && prev.real === real && prev.sha && (!keepText || prev.text !== undefined)) return { sha: prev.sha, real, way, sig, ctime: st.ctimeMs, text: prev.text };
+  // Opened without waiting: a FIFO swapped in would otherwise hold the runner.
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(real, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+    const fst = fs.fstatSync(fd);
+    if (!fst.isFile()) return { sha: 'odd', real, way, sig, ctime: fst.ctimeMs };
+    if (fst.size > MAX_HASHED_BYTES) return { sha: `big:${fst.size}:${fst.mtimeMs}:${fst.ino}`, real, way, sig, ctime: fst.ctimeMs };
+    const buf = Buffer.alloc(fst.size);
+    let got = 0;
+    while (got < buf.length) {
+      const n = fs.readSync(fd, buf, got, buf.length - got, got);
+      if (!n) break;
+      got += n;
+    }
+    const bytes = buf.subarray(0, got);
+    return { sha: sha256(bytes), real, way, sig, ctime: fst.ctimeMs, ...(keepText && got <= MAX_TEXT ? { text: bytes.toString('utf8') } : {}), buf: bytes };
+  } catch {
+    return { sha: 'odd', real, way, sig, ctime: st.ctimeMs };
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+// Whether the user (so a thread) could change what's at `p`: the file, or
+// the folder it's in (to swap it). /usr/bin's aren't looked at.
+function changeable(p: string): boolean {
+  for (const q of [p, path.dirname(p)]) {
+    try {
+      fs.accessSync(q, fs.constants.W_OK);
+      return true;
+    } catch {
+      // Not this one.
+    }
+  }
+  try {
+    fs.lstatSync(p);
+    return false;
+  } catch {
+    // Not there: could it be made, somewhere on the way?
+    let up = path.dirname(p);
+    while (path.dirname(up) !== up) {
+      try {
+        fs.lstatSync(up);
+        break;
+      } catch {
+        up = path.dirname(up);
+      }
+    }
+    try {
+      fs.accessSync(up, fs.constants.W_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+// What a folder of scripts holds, every file under it (not through a link
+// to another folder), up to MAX_FILES.
+function under(dir: string): { files: string[]; cut: boolean } {
+  const files: string[] = [];
+  const walk = (d: string): boolean => {
+    let names: fs.Dirent[];
+    try {
+      names = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return true;
+    }
+    names.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const n of names) {
+      const p = path.join(d, n.name);
+      if (files.length >= MAX_FILES) return false;
+      files.push(p);
+      if (n.isDirectory() && !walk(p)) return false;
+    }
+    return true;
+  };
+  const whole = walk(dir);
+  return { files, cut: !whole };
+}
+
+// A compiled copy or a data file: what a command may write beside itself
+// as it runs. Never something that reads as code by its name or its `#!`.
+function cacheOrData(p: string, buf: Buffer | undefined): boolean {
+  if (p.split(path.sep).includes('__pycache__')) return true;
+  if (CODE_NAME.test(p)) return false;
+  if (buf && buf.length >= 2 && buf[0] === 0x23 && buf[1] === 0x21) return false;
+  try {
+    if (fs.statSync(p).mode & 0o111) return false;
+  } catch {
+    // Gone: nothing to run.
+  }
+  return true;
+}
+
+type FullCall = { start: number; end?: number; text: string };
+
+export class MailPins {
+  private readonly file: string;
+  private readonly userHome: string;
+  private readonly now: () => number;
+  private state: FileShape;
+  private readonly vouched = new Map<string, Set<string>>();
+  private readonly fullCalls = new Map<string, FullCall>();
+  private ownRuns: [number, number | undefined][] = [];
+  private warned = new Set<string>();
+  private cutWarned = new Set<string>();
+
+  private readonly o: { home: string; restricted: Windows; userHome?: string; log?: Logger; now?: () => number; envPath?: string; slackMs?: number };
+  private readonly slack: number;
+
+  // `slackMs`: tests' own, to tell times apart without waiting seconds.
+  constructor(o: { home: string; restricted: Windows; userHome?: string; log?: Logger; now?: () => number; envPath?: string; slackMs?: number }) {
+    this.o = o;
+    this.slack = o.slackMs ?? SLACK_MS;
+    this.file = path.join(o.home, 'runner', 'mail-pins.json');
+    this.userHome = o.userHome ?? os.homedir();
+    this.now = o.now ?? Date.now;
+    const raw = readJsonSync<Partial<FileShape>>(this.file);
+    this.state = {
+      version: 1,
+      scripts: Array.isArray(raw?.scripts) ? raw.scripts.filter((x) => typeof x === 'string') : [],
+      decisions: Array.isArray(raw?.decisions) ? raw.decisions.filter((x) => typeof x === 'string') : [],
+      files: raw?.files && typeof raw.files === 'object' ? raw.files : {},
+    };
+  }
+
+  // Why the watcher's commands shouldn't run now, or undefined.
+  scripts(): string | undefined {
+    const roots = mailScriptProtection(this.o.home, this.userHome, this.o.envPath).trees.filter(changeable);
+    const held = this.check('scripts', roots);
+    if (!held.length) return undefined;
+    return `The email watcher's script ${held[0]} changed while a thread without Full access was running, so the watcher doesn't run it until that change is vouched for. If it's a change you meant, have a Full access thread look at it and touch the file (touch '${held[0]}'), or make the change again with no thread below Full access running.`;
+  }
+
+  // Each decisions file's text as last vouched for (undefined: none).
+  decisions(files: string[]): (string | undefined)[] {
+    const paths = files.map((f) => path.resolve(this.userHome, f === '~' || f.startsWith('~/') ? path.join(this.userHome, f.slice(1)) : f));
+    this.check('decisions', paths);
+    return paths.map((p) => {
+      const pin = this.state.files[`decisions:${p}`];
+      return pin && pin.sha !== null ? pin.text : undefined;
+    });
+  }
+
+  // The watcher's own command runs from now until the function's called
+  // (or a minute, for the doorbell, which keeps running).
+  ownRun(): () => void {
+    const w: [number, number | undefined] = [this.now(), undefined];
+    this.ownRuns = this.ownRuns.filter(([, e]) => e === undefined || e > this.now() - 10 * 60_000);
+    this.ownRuns.push(w);
+    return () => {
+      if (w[1] === undefined) w[1] = this.now();
+    };
+  }
+
+  // A Full access thread's tool call, as the CLI said it (before it runs),
+  // and its result: one that names a pinned file or its folder is when a
+  // change there is its. Checked again once it's done, so the change is
+  // taken while that's known.
+  fullCall(id: string, input: unknown): void {
+    let text: string;
+    try {
+      text = (typeof input === 'string' ? input : JSON.stringify(input) ?? '').slice(0, 200_000).toLowerCase();
+    } catch {
+      return;
+    }
+    if (!this.names().some((n) => text.includes(n))) return;
+    const now = this.now();
+    for (const [k, c] of this.fullCalls) if ((c.end ?? c.start) < now - FULL_CALL_MAX_MS) this.fullCalls.delete(k);
+    this.fullCalls.set(id, { start: now, text });
+  }
+
+  fullResult(id: string): void {
+    const c = this.fullCalls.get(id);
+    if (!c || c.end !== undefined) return;
+    c.end = this.now();
+    try {
+      this.refresh();
+    } catch (e) {
+      this.o.log?.warn('email watch: could not check its scripts after a Full access call', { error: String(e) });
+    }
+  }
+
+  // The runner wrote `file` itself with `data` (the memory vault's global
+  // rules): that's a change to take.
+  vouch(file: string, data: string | Buffer): void {
+    let real: string;
+    try {
+      real = fs.realpathSync.native(file);
+    } catch {
+      real = path.resolve(file);
+    }
+    const set = this.vouched.get(real) ?? new Set<string>();
+    set.add(sha256(data));
+    if (set.size > 20) set.delete(set.values().next().value!);
+    this.vouched.set(real, set);
+    try {
+      this.decisions(mailDecisionFiles(this.o.home, this.userHome));
+    } catch {
+      // Taken at the next look.
+    }
+  }
+
+  private refresh(): void {
+    this.scripts();
+    this.decisions(mailDecisionFiles(this.o.home, this.userHome));
+  }
+
+  // The lower-case names a Full access call can name a pinned file by: its
+  // own, and for a script in a folder of them, the folder's and any file's
+  // in it (a test run there, a copy into it). Never a folder above (`misc`,
+  // `.claude`, `memory`), which ordinary calls name all the time.
+  private namesFor(kind: 'scripts' | 'decisions', p: string, root: string): string[] {
+    const out = new Set([path.basename(p)]);
+    if (kind === 'scripts' && p !== root) {
+      out.add(path.basename(root));
+      for (const key of Object.keys(this.state.files)) {
+        if (key.startsWith(`scripts:${root}${path.sep}`)) out.add(path.basename(key.slice('scripts:'.length)));
+      }
+    }
+    return [...out].filter((n) => n.length >= 3 && n !== '__pycache__').map((n) => n.toLowerCase());
+  }
+
+  private names(): string[] {
+    const out = new Set<string>();
+    for (const key of Object.keys(this.state.files)) {
+      const p = key.slice(key.indexOf(':') + 1);
+      if (path.basename(p).length >= 3) out.add(path.basename(p).toLowerCase());
+    }
+    for (const root of this.state.scripts) if (path.basename(root).length >= 3) out.add(path.basename(root).toLowerCase());
+    return [...out];
+  }
+
+  private fullCovers(kind: 'scripts' | 'decisions', p: string, root: string, t: number): boolean {
+    const now = this.now();
+    const names = this.namesFor(kind, p, root);
+    for (const c of this.fullCalls.values()) {
+      if (t < c.start - this.slack || t > (c.end ?? now) + this.slack) continue;
+      for (const n of names) if (c.text.includes(n)) return true;
+    }
+    return false;
+  }
+
+  private ownCovers(t: number): boolean {
+    const now = this.now();
+    return this.ownRuns.some(([s, e]) => t >= s - this.slack && t <= Math.min(e ?? now, s + OWN_RUN_MS) + this.slack);
+  }
+
+  // Looks at each root (a file, or a folder and everything under it) and
+  // takes what changed that it can vouch for. The files held back.
+  private check(kind: 'scripts' | 'decisions', roots: string[]): string[] {
+    const known = new Set(this.state[kind]);
+    const held: string[] = [];
+    let dirty = false;
+    for (const root of [...new Set(roots)]) {
+      const first = !known.has(root);
+      const seen = look(root, this.state.files[`${kind}:${root}`], kind === 'decisions');
+      let paths = [root];
+      if (kind === 'scripts' && seen.sha?.startsWith('dir:')) {
+        const got = under(root);
+        if (got.cut && !this.cutWarned.has(root)) {
+          this.cutWarned.add(root);
+          this.o.log?.warn("email watch: a script's folder holds too many files to fingerprint them all; give the scripts a folder of their own", { folder: root, max: MAX_FILES });
+        }
+        paths.push(...got.files);
+      }
+      // Ones pinned under it that are gone now count too.
+      const prefix = `${kind}:${root}${path.sep}`;
+      for (const key of Object.keys(this.state.files)) if (key.startsWith(prefix)) paths.push(key.slice(kind.length + 1));
+      paths = [...new Set(paths)];
+      if (first) {
+        this.state[kind].push(root);
+        known.add(root);
+        dirty = true;
+      }
+      for (const p of paths) {
+        const key = `${kind}:${p}`;
+        const pin = this.state.files[key];
+        const now = p === root ? seen : look(p, pin, kind === 'decisions');
+        const keep = (): Pin => ({ sha: now.sha, ...(now.real ? { real: now.real } : {}), way: now.way, ...(now.sig ? { sig: now.sig } : {}), ...(now.text !== undefined ? { text: now.text } : {}) });
+        if (first || !pin) {
+          // Never seen: a root named for the first time is taken as it is;
+          // a new file in a pinned folder is a change from nothing.
+          if (first) {
+            this.state.files[key] = keep();
+            dirty = true;
+            continue;
+          }
+        }
+        if (pin && pin.sha === now.sha && pin.real === now.real) {
+          // The same bytes: a way or a time that moved is just noted.
+          if (pin.held || pin.sig !== now.sig || JSON.stringify(pin.way) !== JSON.stringify(now.way) || (now.text !== undefined && pin.text !== now.text)) {
+            this.state.files[key] = keep();
+            dirty = true;
+          }
+          continue;
+        }
+        // Changed: when. The file's own ctime (or its folder's, gone), and
+        // each part of the way that's new since.
+        const times = [now.ctime];
+        for (const [q, id] of Object.entries(now.way)) {
+          if (pin?.way && pin.way[q] !== id) {
+            const t = ctimeOf(q);
+            if (t !== undefined) times.push(t);
+          }
+        }
+        const t = Math.max(...times);
+        const since = pin?.held && pin.held.sha === now.sha ? pin.held.at : t;
+        const vouched = now.sha !== null && now.real !== undefined && Boolean(this.vouched.get(now.real)?.has(now.sha));
+        const ok = vouched || this.fullCovers(kind, p, root, t) || !this.o.restricted.covers(since) || (kind === 'scripts' && this.ownCovers(t) && cacheOrData(p, now.buf));
+        if (ok) {
+          if (pin?.held) this.o.log?.info('email watch: a held change is vouched for now', { file: p });
+          this.state.files[key] = keep();
+          dirty = true;
+          continue;
+        }
+        held.push(p);
+        if (!pin?.held || pin.held.sha !== now.sha) {
+          this.state.files[key] = { ...(pin ?? { sha: null }), held: { sha: now.sha, at: since } };
+          dirty = true;
+        }
+        const note = `${key}:${now.sha}`;
+        if (!this.warned.has(note)) {
+          this.warned.add(note);
+          this.o.log?.warn(kind === 'scripts' ? "email watch: a script changed while a thread below Full access was running; its commands don't run until that's vouched for" : 'email watch: a decisions file changed while a thread below Full access was running; the watcher reads it as it was before', { file: p, changedAt: new Date(since).toISOString() });
+        }
+      }
+    }
+    if (dirty) this.save();
+    return held;
+  }
+
+  private save(): void {
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      atomicWriteFileSync(this.file, JSON.stringify(this.state) + '\n', 0o600);
+    } catch (e) {
+      this.o.log?.warn('email watch: could not save what its scripts were pinned at', { error: String(e) });
+    }
+  }
+}
+
+// The runner's one (main.ts); tool calls and the memory vault reach it here.
+let current: MailPins | undefined;
+
+export function mailPins(): MailPins | undefined {
+  return current;
+}
+
+export function setMailPins(p: MailPins | undefined): MailPins | undefined {
+  const was = current;
+  current = p;
+  return was;
+}

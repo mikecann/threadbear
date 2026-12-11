@@ -45,6 +45,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { atomicWriteFileSync, readJsonSync } from './fsutil.ts';
+import { mailPins } from './mail-pins.ts';
 import type { Logger } from './log.ts';
 import { MAX_MEMORY_FILE } from './memory-sync.ts';
 import { MAX_RULES_BODY, ruleTopicBlocks, type MemoryVault, type VaultBriefOpts } from './memory-vault.ts';
@@ -1009,6 +1010,8 @@ export class VaultRules {
     if (!same(seen, look(entry))) return;
     if (keep && !keep()) return;
     atomicWriteFileSync(dest, want, mode);
+    // The email watcher may read it as standing decisions: its own write.
+    mailPins()?.vouch(dest, want);
     this.record(rel, body, sha256(want), realOr(dest));
     pass.wrote.push(entry);
   }

@@ -200,7 +200,8 @@ run by themselves, as the runner's user, outside any sandbox, and it's
 their output the runner sorts and passes on. So what they name is kept from
 threads below Full access (`mailScriptProtection`, secrets-guard.ts):
 every file a command names by its path (absolute, `~/`, `$HOME/`, or from
-the user's home, where they run; a script's bare name there too), by its
+the user's home, where they run, or from where a `cd`, `pushd` or `env -C`
+before it went; a script's bare name there too), by its
 name, its real place and each link on the way to it (a folder's too, by the
 link's own name). A script (by its name or its `#!`) brings its whole
 folder, as what it loads from beside itself, a module planted there under
@@ -217,7 +218,22 @@ what a thread below Full access can't change once the folder is denied
 straight in it or one folder down), so making a `.git` above a protected
 folder, or swapping the start folder for a link to it, doesn't unprotect
 it. The runner's log lists the folders denied whole as it starts. A config
-or a log a command names is protected alone.
+or a log a command names is protected alone. A command is read as the
+simple commands it runs (`mailCommandParts`): after `;`, `&&`, a pipe or a
+new line, past a wrapper in front (`env`, `exec`, `nice`, `timeout`,
+`nohup`...), and into a shell's `-c` string, three deep. A program named
+without a folder is the one the runner's PATH finds, protected as if named
+by its full path, and its name in each folder before that on PATH is
+denied, so a copy made there doesn't run instead.
+
+The files in `mailWatch.decisions` (`mailDecisionProtection`) are what the
+watcher may act on by itself, so they're kept the same way, each file
+alone, never its folder (a memory folder is other work's): by its name, its
+real place, each link on the way, and the first folder on the way that
+isn't there. How they're added stays as it was: the memory vault writing
+the global rules after Mike approves one, a Full access thread (the
+nightly retro) editing the memory index, or Mike. A thread below Full
+access that edits one is refused, pointed at `propose_rule`.
 
 How it's held (`protectedOutside`): Claude's sandbox denies its shells
 these (`outsideDenies`; read again before each restricted shell call and
@@ -233,35 +249,70 @@ linking the script were all refused, a file elsewhere was written, and a
 command added to runner.json mid-session was denied on the same CLI's next
 shell call.
 
-This guards paths; it isn't a hash of what runs, so it's weaker than a
-schedule check's approval, and these stay open:
+### What the watcher runs, pinned
 
-- a command no script is found in (a `cd` first, a name found on `PATH`, a
-  nested `sh -c '...'`, a path made from another variable): nothing is
-  protected, and the runner's log says which command as it starts, as it
-  does for a script in a shared folder;
+A path guard has side routes, so the runner also keeps a fingerprint of
+what the commands name and the decisions' text, in
+`runner/mail-pins.json` in the data folder (`MailPins`, mail-pins.ts), and
+takes a change only when it can tell it wasn't a thread below Full
+access's:
+
+- made while no thread below Full access had a CLI running (the
+  restricted windows in `runner/restricted-exposure.json`, which the
+  self-update's vouching uses too);
+- made during a Full access thread's tool call that names the file (for a
+  script in a folder of them, the folder or any file in it), from the call
+  to its result; checked again at the result, so it's taken then;
+- written by the runner itself (`vouch`: the memory vault's global rules);
+- a compiled copy (`__pycache__`) or a data file, never code, changed in
+  the first minute of the watcher's own command.
+
+When a change was made is its ctime, which only the kernel sets (a rename
+sets it too, on APFS and ext4), or its folder's when it's gone; and when a
+file is now reached another way (a folder renamed and another made or
+moved in its place, a link swapped), each part of the way that's new
+since. A change that can't be vouched for is held, with the ctime it first
+had, so a later touch outside the windows doesn't launder it (one from a
+Full access thread's call does). Held, the watcher doesn't run its
+commands, the doorbell included (its status and log name the file and say
+to have a Full access thread touch it), and reads the decisions as last
+pinned. Nothing asks in normal use: Mike's and Full access threads'
+changes are taken as they land. The first time a file is named
+(a new command, an upgrade) it's taken as it is.
+
+Linux: Claude's sandbox makes a denied folder and every folder above it
+mounts of their own, so renaming one to put another in its place fails
+with EBUSY (tried on the cloud runner with the real CLI, 2.1.346, 11 Dec
+2026: renaming the denied folder, its parent and grandparent, and swapping
+in a link all failed). A path not there when the command starts isn't
+mounted, so that case rests on the pins.
+
+These stay open:
+
+- a command whose script still isn't found (a path made from another
+  variable, a program not on PATH): nothing is protected or pinned, and
+  the runner's log says which command as it starts, as it does for a
+  script in a shared folder;
 - what a script loads from elsewhere: installed packages, a virtual
-  environment, `node_modules` above it, a program found on `PATH`;
-- Linux: its sandbox binds what a path leads to, so a link's own name isn't
-  denied there, and renaming a folder above a denied one and making it
-  again isn't stopped (true of the data folder too);
+  environment, `node_modules` above it, a helper it runs by path
+  (`~/.config/...`), a program found on PATH at its own run time;
+- Linux: a link's own name isn't denied there (the sandbox binds what a
+  path leads to); a change through one is still a change to the pins;
 - a hard link to a protected file that was there before it was protected,
-  written through its other name (Claude's sandbox refuses making one
-  after: tried on a Mac, 11 Dec 2026);
-- a zsh script's `~/.zshenv`, which zsh reads before any script;
-- anything made before the protection was there: a file or a `.git`
-  planted in the folder before the watcher was set up (so set it up in a
-  new folder), and a background process a thread started earlier, whose
-  sandbox keeps the list it started with;
+  written through its other name, and a zsh script's `~/.zshenv`: changes
+  the pins see, when they're made in a window;
+- anything made before the protection was there (taken as it is the first
+  time), and a change made while no thread below Full access is running
+  by something a thread left behind: another server's MCP process, a
+  background process (sandboxed, with the list it started with);
+- a change made through a side route during a Full access thread's call
+  that names the same file;
+- a script swapped between the check and its run (the next check holds
+  it, after that one run);
 - a script not recognised as one (no code extension and no `#!`, or a
   program with files beside it): its file is protected, its folder isn't;
-- another server's MCP tool that writes files, and the card reviewer
-  answering an edit's card on an ordinary Auto thread (as for the data
-  folder; a held thread's cards are never the reviewer's);
 - Windows, which has no shell sandbox yet (docs/protocol/connection.md;
-  the file tools are refused there too);
-- the files in `mailWatch.decisions`: agents keep those (a memory index,
-  CLAUDE.md).
+  the file tools are refused there too).
 
 ### The hold's states
 

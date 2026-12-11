@@ -229,6 +229,10 @@ export type MailWatchDeps = {
   bell?: (command: string, env: Record<string, string>, on: BellEvents) => Bell;
   userHome?: string;
   timeZone?: string;
+  // What the commands run and the decisions say, as last vouched for
+  // (mail-pins.ts): `scripts` says why the commands mustn't run now,
+  // `decisions` each file's text as pinned, `ownRun` brackets a run.
+  pins?: { scripts(): string | undefined; decisions(files: string[]): (string | undefined)[]; ownRun(): () => void };
 };
 
 export type Bell = { stop(): void };
@@ -365,7 +369,12 @@ export class MailWatch {
     };
     let bell: Bell;
     try {
+      const held = this.d.pins?.scripts();
+      if (held) throw new Error(held);
+      const ran = this.d.pins?.ownRun();
       bell = this.d.bell ? this.d.bell(command, env, on) : spawnBell(command, env, on, this.d.userHome);
+      // It keeps running: what it compiles as it starts is its own.
+      if (ran) this.d.clock.setTimeout(ran, 60_000);
     } catch (e) {
       bell = { stop() {} };
       this.bellOn = { bell, command, since };
@@ -527,7 +536,7 @@ export class MailWatch {
       }
       if (fresh.length) {
         const threads = this.d.host.mailThreads().filter((t) => !t.cwd || !this.d.isPrivate?.(t.cwd));
-        const decisions = settings.act === false ? '' : readDecisions(settings.decisions ?? [], this.d.userHome);
+        const decisions = settings.act === false ? '' : readDecisions(settings.decisions ?? [], this.d.userHome, this.d.pins);
         for (let i = 0; i < fresh.length; i += BATCH) {
           const batch = fresh.slice(i, i + BATCH);
           const answer = await this.sort(batch, threads, decisions, hasDigest);
@@ -581,8 +590,19 @@ export class MailWatch {
     }
   }
 
-  private runCommand(command: string): Promise<string> {
+  private async runCommand(command: string): Promise<string> {
     const env = { THREADBEAR_MAIL_STATE: path.join(this.d.home, 'runner', 'mail-watch-source.json') };
+    const held = this.d.pins?.scripts();
+    if (held) throw new Error(held);
+    const ran = this.d.pins?.ownRun();
+    try {
+      return await this.execCommand(command, env);
+    } finally {
+      ran?.();
+    }
+  }
+
+  private execCommand(command: string, env: Record<string, string>): Promise<string> {
     if (this.d.run) return this.d.run(command, env);
     return new Promise((resolve, reject) => {
       execFile('/bin/sh', ['-c', command], { cwd: this.d.userHome ?? os.homedir(), env: { ...process.env, ...env }, timeout: COMMAND_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -596,7 +616,11 @@ export class MailWatch {
     const command = settings.markCommand?.trim();
     if (!command || !decisions.length || this.gaveUp) return;
     const env = { THREADBEAR_MAIL_STATE: path.join(this.d.home, 'runner', 'mail-watch-source.json') };
+    let ran: (() => void) | undefined;
     try {
+      const held = this.d.pins?.scripts();
+      if (held) throw new Error(held);
+      ran = this.d.pins?.ownRun();
       if (this.d.mark) await this.d.mark(command, decisions, env);
       else await spawnMark(command, decisions, env, this.d.userHome);
       this.markFails = 0;
@@ -605,6 +629,8 @@ export class MailWatch {
       if (this.markFails === 1 || this.markFails % 12 === 0) {
         this.d.log.warn('email watch: markCommand failed', { error: String((e as Error)?.message ?? e).slice(0, 300), fails: this.markFails });
       }
+    } finally {
+      ran?.();
     }
   }
 
@@ -1006,14 +1032,17 @@ function emailBlock(e: Email): string {
   return lines.join('\n');
 }
 
-function readDecisions(files: string[], userHome = os.homedir()): string {
+// Through `pins` when it's there: each file as last vouched for, never a
+// change a thread below Full access made (mail-pins.ts).
+function readDecisions(files: string[], userHome = os.homedir(), pins?: { decisions(files: string[]): (string | undefined)[] }): string {
   const parts: string[] = [];
   let left = DECISIONS_CHARS;
-  for (const f of files) {
+  const pinned = pins?.decisions(files);
+  for (const [i, f] of files.entries()) {
     if (left <= 0) break;
     const p = f.startsWith('~/') ? path.join(userHome, f.slice(2)) : f;
     try {
-      const text = fs.readFileSync(p, 'utf8').trim();
+      const text = (pinned ? (pinned[i] ?? '') : fs.readFileSync(p, 'utf8')).trim();
       if (!text) continue;
       const cut = cutSafely(text, left);
       parts.push(cut);
