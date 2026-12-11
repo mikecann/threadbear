@@ -2725,7 +2725,7 @@ What a doorbell does depends on your mail: for IMAP (iCloud, Fastmail, a work se
   Click Allow if you want agents working there, or Don't Allow if not. You
   can change your mind later in System Settings > Privacy & Security >
   Files and Folders. iCloud Drive and removable drives ask too. The prompt
-  names Threadbear Runner when an agent asked, and Threadbear GPUI when the app itself opens something there for you, such as a pinned picture on your
+  names Threadbear Runner when an agent asked, and Threadbear when the app itself opens something there for you, such as a pinned picture on your
   Desktop. Starting threads in `~/ThreadbearThreads` keeps these prompts
   away until you choose a folder that needs them.
 - **A Mac nobody's sitting at.** The agent waits for that answer, so on a
@@ -3346,9 +3346,16 @@ turn it off, in Settings (⌘,) > General > Updates from Mike.
 
 ### Moving off the old Mac app
 
-`./threadbear setup` installs the desktop app (`~/Applications/Threadbear
-GPUI.app`). This part is for a Mac that still has the old Mac app, the one
-built in Swift.
+`./threadbear setup` installs the desktop app (`~/Applications/Threadbear.app`).
+This part is for a Mac that still has the old Mac app, the one built in
+Swift.
+
+Until 11 December 2026 the desktop app was called Threadbear GPUI, as the
+old app had the plain name. It renames itself to Threadbear the next time
+it restarts for an update or is opened, and if the old app is still in
+`~/Applications` it moves that to the Trash first, where you can put it
+back from. While the old app is running it waits, and keeps its old name
+until a later restart.
 
 The desktop app replaced it: it looks and works the same and runs on
 Windows and Linux too. The old app's code left the repo on 2 December 2026,

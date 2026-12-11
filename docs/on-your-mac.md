@@ -109,14 +109,20 @@ output cannot renew image work. Rejected oversized output imports no images.
   your proxy, and stops if one does. Setup never deletes it, as from this
   Mac it can't prove your proxy is gone: delete it yourself once those
   addresses are gone for good, and setup stops asking.
-- **Apps:** `~/Applications/Threadbear GPUI.app` (the Mac app, which
+- **Apps:** `~/Applications/Threadbear.app` (the Mac app, which
   `./threadbear setup` builds and installs with
   `desktop/scripts/switch-from-swift.sh`) and
   `~/Applications/Threadbear Runner.app`, both built and signed on your Mac.
-  A Mac set up before 18 Nov 2026 may still have the old Swift app,
-  `~/Applications/Threadbear.app`, which stopped updating when its code
-  left the repo on 2 Dec 2026; `./threadbear setup` installs the GPUI app
-  beside it. The GPUI app keeps its window and panel layout in `desktop-settings.json` and
+  Until 11 Dec 2026 the Mac app was `Threadbear GPUI.app`: one installed
+  under that name renames itself to `Threadbear.app` as it next restarts
+  for an update or is opened (`take_plain_name` in
+  `desktop/core/src/app_update.rs`), taking what's staged beside it along.
+  A Mac set up before 18 Nov 2026 may still have the old Swift app, which
+  had that name and stopped updating when its code left the repo on 2 Dec
+  2026: the Mac app moves it to the Trash to take the name, unless it's
+  running, when it waits for a later restart. Beside the Swift app,
+  `./threadbear setup` installs the Mac app under its old name, and it
+  renames itself the same way. The GPUI app keeps its window and panel layout in `desktop-settings.json` and
   `gpui-prefs.json` in the data folder, what a click on a link in a reply
   does (its menu's Default) and the kinds of file you said always open in their app in `desktop-links.json` there, the side pane's
   folded headings in `desktop-highlights.json`, and how it shows files and
@@ -866,9 +872,10 @@ output cannot renew image work. Rejected oversized output imports no images.
   answering it waits and tries again later, with only check hosts set it
   builds nothing and says so, and with neither it builds in that cache
   folder here. The new app is put together and signed here as
-  `~/Applications/.Threadbear GPUI.app.next` and goes in when the app quits
-  or restarts, the old one kept as `.Threadbear GPUI.app.old` until the next
-  launch. The app restarts onto it by itself once nothing's typed and
+  `~/Applications/.Threadbear.app.next` and goes in when the app quits
+  or restarts, the old one kept as `.Threadbear.app.old` until the next
+  launch (both named after the app, so `.Threadbear GPUI.app.next` and
+  `.old` for one still under its old name). The app restarts onto it by itself once nothing's typed and
   nothing's open that a restart would close (a menu, a dialog, a drag, a
   Terminal shell running something, a web panel used in the last minute):
   straight away while you're in another app, and with the app in front
@@ -1360,7 +1367,7 @@ output cannot renew image work. Rejected oversized output imports no images.
 - Whether it has Full Disk Access, by opening macOS's permissions database
   (`~/Library/Application Support/com.apple.TCC/TCC.db`) and closing it
   again. It never reads it. Without the access macOS refuses, with no prompt.
-- Whether `Threadbear GPUI.app` or the old `Threadbear.app` is in
+- Whether `Threadbear.app` (or `Threadbear GPUI.app`, the Mac app's old name) is in
   `/Applications` or `~/Applications`, as a Mac with neither is probably one
   nobody sits at.
 - The GPUI app, the first time it opens on the data folder: the old Swift
