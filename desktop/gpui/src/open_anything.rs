@@ -975,9 +975,11 @@ impl AnythingBox {
                     None => crate::patch_icons::glyph(item.symbol, 12., Some(secondary)),
                 }
             }
-            // A thread Mike didn't start: who did, as its sidebar row has it.
+            // A thread Mike didn't start: who did, as its sidebar row has
+            // it, and brighter than the plain icon so the eye finds them
+            // down the column.
             _ => match &item.byline {
-                Some(by) => byline_glyph(&by.symbol, secondary),
+                Some(by) => byline_glyph(&by.symbol, style::primary_opacity(cx, 0.85)),
                 None => crate::patch_icons::glyph(item.symbol, 12., Some(secondary)),
             },
         };
