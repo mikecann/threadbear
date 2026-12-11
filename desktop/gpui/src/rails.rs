@@ -2,7 +2,9 @@
 // (ActivityBar.swift) and the rail of the thread's panels on the right
 // (PanelsView.swift's PanelRail). Each button is the Swift app's ActivityButton:
 // a grey icon in a 32 pt square, a faint square behind it on hover, lit when it's
-// what's on show, with a small count or a dot in its corner.
+// what's on show, with a small count or a dot in its corner. The left bar's also
+// have their name under the icon (Mike picked it from four, 11 Dec, as the bar
+// had grown to ten icons), in a window tall enough for them all.
 use crate::app::Threadbear;
 use crate::shell::{self, SidebarMode};
 use crate::style::px;
@@ -19,14 +21,49 @@ use threadbear_core::juice;
 use threadbear_core::shortcuts::ShortcutCommand;
 use threadbear_core::updates::NextVersion;
 
-/// `ActivityBar.width`.
-pub(crate) const BAR_WIDTH: f32 = 44.;
+/// The left bar's width: room for a name under each icon, the longest being
+/// "Connectors". The same in a short window, where the names go, so the
+/// panels beside it don't jump sideways as the window is resized.
+pub(crate) const BAR_WIDTH: f32 = 68.;
+/// The right rail's (`ActivityBar.width`): bare icons, as a patch's panel
+/// can be called anything.
+const RIGHT_RAIL_WIDTH: f32 = 44.;
 pub(crate) const BUTTON: f32 = 32.;
+/// A button with its name under it.
+const NAMED_WIDTH: f32 = 56.;
+const NAMED_HEIGHT: f32 = 44.;
+/// The icon's part of a named button, which its count, dot and star sit on.
+const NAMED_ICON_HEIGHT: f32 = 24.;
+/// Between the bar's buttons, and what's left under the last one.
+const GAP: f32 = 4.;
+const FOOT_PAD: f32 = 10.;
+/// The least between the views and the foot.
+const SPACE: f32 = 8.;
+
+/// Whether a bar `height` tall has room for a name under every button,
+/// `views` of them at the top and `foot` at the bottom. `zoomed` is a size at
+/// the zoom `height` was measured at (`style::zoomed`). Too short for that and
+/// they all go bare, the whole bar at once: half of them named would read as
+/// two kinds of button.
+fn names_fit(height: f32, views: usize, foot: usize, zoomed: impl Fn(f32) -> f32) -> bool {
+    let buttons = (views + foot) as f32;
+    // The gaps between the views, and around the grip, the views, the space
+    // and each of the foot's.
+    let gaps = (views.saturating_sub(1) + foot + 2) as f32;
+    height
+        >= zoomed(crate::header::HEADER_HEIGHT)
+            + buttons * zoomed(NAMED_HEIGHT)
+            + gaps * zoomed(GAP)
+            + zoomed(SPACE)
+            + zoomed(FOOT_PAD)
+}
 
 /// What one button says and does, built fresh each frame.
 pub(crate) struct RailButton {
     pub(crate) id: SharedString,
     pub(crate) symbol: &'static str,
+    /// Its name, drawn under the icon (the left bar's, with room for them).
+    pub(crate) label: Option<&'static str>,
     /// Drawn instead of `symbol`: a patch panel's own icon and origin badge.
     pub(crate) face: Option<AnyElement>,
     pub(crate) tip: String,
@@ -56,6 +93,7 @@ impl RailButton {
         Self {
             id: id.into(),
             symbol,
+            label: None,
             face: None,
             tip: title.into(),
             badge: None,
@@ -69,6 +107,12 @@ impl RailButton {
             lit_sliding: false,
         }
     }
+
+    /// With `label` under its icon, while the bar is showing names.
+    fn named(mut self, label: &'static str, names: bool) -> Self {
+        self.label = names.then_some(label);
+        self
+    }
 }
 
 thread_local! {
@@ -81,6 +125,8 @@ thread_local! {
     /// The view buttons' lit square: where each button was laid out this
     /// frame, the one lit, and the square on its way from the last one.
     static LIT: RefCell<Lit> = RefCell::new(Lit::default());
+    /// Whether the left bar last drew its buttons' names, for the dump.
+    static NAMES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[derive(Default)]
@@ -283,6 +329,27 @@ fn corner(badge: Option<usize>, dot: bool, quiet_dot: bool) -> Corner {
     }
 }
 
+/// The small accent star at an icon's bottom-right corner, when something
+/// inside needs action.
+fn star(named: bool, cx: &App) -> Div {
+    div()
+        .absolute()
+        // Clear of the name under it.
+        .bottom(px(if named { 1. } else { -1. }))
+        .right(px(-2.))
+        .size(px(12.))
+        .rounded_full()
+        .bg(cx.theme().background)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            icons::symbol("star.fill")
+                .with_size(px(9.))
+                .text_color(style::control_accent(cx)),
+        )
+}
+
 /// `ActivityButton`: an icon, the hover square, a lit square for the view on
 /// show, and a count or a dot in the corner.
 fn rail_button(
@@ -306,10 +373,25 @@ fn rail_button(
     let tip_for_tooltip = tip_text;
     let badge_key = button.id.clone();
     let tapped = button.id.clone();
+    let named = button.label.is_some();
     let face = match button.face {
         Some(face) => face,
-        None => bouncing(&button.id, icons::symbol(button.symbol).with_size(px(15.))),
+        None => bouncing(
+            &button.id,
+            icons::symbol(button.symbol).with_size(px(if named { 16. } else { 15. })),
+        ),
     };
+    // The icon, with the count, dot and star at its corners: all of a bare
+    // button, and the top of a named one.
+    let mut icon = div()
+        .relative()
+        .flex_none()
+        .w(px(BUTTON))
+        .h(px(if named { NAMED_ICON_HEIGHT } else { BUTTON }))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(face);
     // A view button notes where it is for the lit square to slide between.
     let placed = button.id.clone();
     let marker = canvas(
@@ -320,14 +402,22 @@ fn rail_button(
     .top_0()
     .left_0()
     .size_full();
-    let mut el = div()
+    let el = div()
         .id(button.id)
         .relative()
         .flex_none()
-        .size(px(BUTTON))
         .flex()
         .items_center()
-        .justify_center()
+        .map(|s| {
+            if named {
+                s.w(px(NAMED_WIDTH))
+                    .h(px(NAMED_HEIGHT))
+                    .flex_col()
+                    .pt(px(2.5))
+            } else {
+                s.size(px(BUTTON)).justify_center()
+            }
+        })
         .rounded(px(style::RAIL_CORNER))
         .text_color(color)
         // Not while its lit square slides here: `lit_marker` draws it then.
@@ -350,8 +440,7 @@ fn rail_button(
             }
             on_click(this, window, cx)
         }))
-        .when(button.view, |s| s.child(marker))
-        .child(face);
+        .when(button.view, |s| s.child(marker));
     let reduce = cx.reduce_motion();
     let pop_length = if reduce {
         juice::POP_REDUCED
@@ -398,10 +487,10 @@ fn rail_button(
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(secondary)
             .child(text);
-        el = match badge_pop {
+        icon = match badge_pop {
             // Turning up: it grows from a fifth of its size about its middle,
             // drawn smaller rather than scaled (GPUI can't scale a box).
-            Some(at) => el.child(pill.with_animation(
+            Some(at) => icon.child(pill.with_animation(
                 SharedString::from(format!("rail-badge-pop-{badge_key}-{at:?}")),
                 Animation::new(pop_length),
                 move |pill, t| {
@@ -416,7 +505,7 @@ fn rail_button(
                         .opacity(opacity)
                 },
             )),
-            None => el.child(pill),
+            None => icon.child(pill),
         };
     } else if shows == Corner::Dot {
         let dot = div()
@@ -428,8 +517,8 @@ fn rail_button(
             .bg(dot_color)
             .border_1()
             .border_color(background);
-        el = match dot_pop {
-            Some(at) => el.child(dot.with_animation(
+        icon = match dot_pop {
+            Some(at) => icon.child(dot.with_animation(
                 SharedString::from(format!("rail-dot-pop-{badge_key}-{at:?}")),
                 Animation::new(pop_length),
                 move |dot, t| {
@@ -441,31 +530,25 @@ fn rail_button(
                         .opacity(opacity)
                 },
             )),
-            None => el.child(dot),
+            None => icon.child(dot),
         };
     }
     if button.star {
-        let accent = style::control_accent(cx);
-        el = el.child(
-            div()
-                .absolute()
-                .bottom(px(-1.))
-                .right(px(-2.))
-                .size(px(12.))
-                .rounded_full()
-                .bg(background)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    icons::symbol("star.fill")
-                        .with_size(px(9.))
-                        .text_color(accent),
-                ),
-        );
+        icon = icon.child(star(named, cx));
     }
+    let name = button.label.map(|label| {
+        div()
+            .flex_none()
+            .text_size(px(10.))
+            .line_height(px(11.))
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .child(label)
+    });
     // Its key beside it while ⌘ is held (`shortcutHint`).
-    el.children(crate::key_hints::hint(button.hint, button.hint_placement))
+    el.child(icon)
+        .children(name)
+        .children(crate::key_hints::hint(button.hint, button.hint_placement))
         .into_any_element()
 }
 
@@ -514,16 +597,19 @@ impl Threadbear {
             })
     }
 
-    /// The column down the left (`ActivityBar`).
-    #[expect(
-        clippy::too_many_lines,
-        reason = "baselined at 245 lines when the lint was turned on (20 Nov 2026); split it when it's next worked on"
-    )]
-    pub(crate) fn render_activity_bar(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    /// How many buttons the bar has just now, the views and the foot's.
+    fn activity_counts(&self) -> (usize, usize) {
+        let views =
+            2 + usize::from(self.schedules_supported) + 2 * usize::from(self.projects_supported);
+        let foot = 3
+            + usize::from(self.setup_shows_icon())
+            + usize::from(self.connectors_on())
+            + usize::from(self.remote.all_runners.len() > 1);
+        (views, foot)
+    }
+
+    /// The views at the top of the bar, the one on show lit.
+    fn activity_views(&mut self, names: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let inbox_count = self.inbox_count(cx);
         let mut views = vec![];
         let mode = self.mode;
@@ -537,17 +623,18 @@ impl Threadbear {
         }
         .into();
         let sliding = lit(Some(lit_id.clone()), cx.reduce_motion());
-        let view_button = |mut button: RailButton| {
+        let view_button = |id: &'static str, symbol: &'static str, name: &'static str, on: bool| {
+            let mut button = RailButton::new(id, symbol, name, on).named(name, names);
             button.view = true;
             button.lit_sliding = sliding && button.id == lit_id;
             button
         };
-        let mut button = view_button(RailButton::new(
+        let mut button = view_button(
             "rail-threads",
             "bubble.left.and.bubble.right",
             "Threads",
             mode == SidebarMode::Inbox,
-        ));
+        );
         button.tip = self.shortcut_tip("Threads", ShortcutCommand::ShowInbox);
         button.hint = self.shortcut_display(ShortcutCommand::ShowInbox);
         button.badge = Some(inbox_count);
@@ -564,12 +651,12 @@ impl Threadbear {
             cx,
         ));
         if self.schedules_supported {
-            let mut button = view_button(RailButton::new(
+            let mut button = view_button(
                 "rail-scheduled",
                 "clock",
                 "Scheduled",
                 mode == SidebarMode::Scheduled,
-            ));
+            );
             button.tip = self.shortcut_tip("Scheduled", ShortcutCommand::ShowScheduled);
             button.hint = self.shortcut_display(ShortcutCommand::ShowScheduled);
             button.badge = Some(self.scheduled.active_count());
@@ -587,12 +674,12 @@ impl Threadbear {
             ));
         }
         if self.projects_supported {
-            let mut button = view_button(RailButton::new(
+            let mut button = view_button(
                 "rail-projects",
                 "square.stack.3d.up",
                 "Projects",
                 mode == SidebarMode::Projects,
-            ));
+            );
             button.tip = self.shortcut_tip("Projects", ShortcutCommand::ShowProjects);
             button.hint = self.shortcut_display(ShortcutCommand::ShowProjects);
             views.push(rail_button(
@@ -608,12 +695,12 @@ impl Threadbear {
                 cx,
             ));
             let proposals = self.memory_vault.proposal_count();
-            let mut button = view_button(RailButton::new(
+            let mut button = view_button(
                 "rail-librarian",
                 "books.vertical",
                 "Librarian",
                 mode == SidebarMode::Librarian,
-            ));
+            );
             button.tip = if proposals > 0 {
                 format!(
                     "Librarian · {} waiting for your approval",
@@ -653,12 +740,12 @@ impl Threadbear {
                 .list
                 .as_ref()
                 .map_or(0, |l| threadbear_core::recipes::attention_count(l));
-            let mut button = view_button(RailButton::new(
+            let mut button = view_button(
                 "rail-recipes",
                 "book",
                 "Recipes",
                 mode == SidebarMode::Recipes,
-            ));
+            );
             button.tip = if attention > 0 {
                 format!(
                     "Recipes: {} waiting for your approval",
@@ -691,9 +778,18 @@ impl Threadbear {
                 cx,
             ));
         }
-        // Connectors, Runners and Updates at the foot (activity_panels.rs),
-        // each with its dot: the accent when only Mike can do something, grey
-        // while something sorts itself out.
+        views
+    }
+
+    /// Connectors, Runners and Updates at the foot (activity_panels.rs),
+    /// each with its dot: the accent when only Mike can do something, grey
+    /// while something sorts itself out. Then Usage and Settings.
+    fn activity_foot(
+        &mut self,
+        names: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let mut foot = vec![];
         // Finish setting up, with how many are left: only while something's
         // left and it isn't hidden (setup_panel.rs).
@@ -703,7 +799,8 @@ impl Threadbear {
                 "checklist",
                 "Finish setting up",
                 self.activity_panel_showing(shell::SETUP, cx),
-            );
+            )
+            .named("Setup", names);
             button.badge = Some(self.setup_checklist().left());
             foot.push(rail_button(
                 button,
@@ -718,7 +815,8 @@ impl Threadbear {
                 "powerplug",
                 threadbear_core::connectors::tooltip(status),
                 self.activity_panel_showing(shell::CONNECTORS, cx),
-            );
+            )
+            .named("Connectors", names);
             button.dot = threadbear_core::connectors::needs_you(status);
             button.quiet_dot = threadbear_core::connectors::quiet(status);
             foot.push(rail_button(
@@ -736,7 +834,8 @@ impl Threadbear {
                 "server.rack",
                 threadbear_core::runners::tooltip(runners),
                 self.activity_panel_showing(shell::RUNNERS, cx),
-            );
+            )
+            .named("Runners", names);
             // Worth a look, but not Mike's to fix from here.
             button.quiet_dot = runners.iter().any(|r| {
                 threadbear_core::runners::state(r) != threadbear_core::runners::State::Online
@@ -752,7 +851,8 @@ impl Threadbear {
             "arrow.down.circle",
             self.updates_tooltip(),
             self.activity_panel_showing(shell::UPDATES, cx),
-        );
+        )
+        .named("Updates", names);
         button.dot = self.updates_dot();
         button.quiet_dot = self.updates_quiet_dot();
         button.face = updates_face(self.next_version(), cx);
@@ -773,26 +873,44 @@ impl Threadbear {
             "gauge.with.dots.needle.33percent",
             "Usage",
             usage_shown,
-        );
+        )
+        .named("Usage", names);
         button.face = Some(pot);
         button.tip = tip;
         // A login signed out, or whose sign-in ends within days, or with a
         // usage reset worth using: its row in the panel says which, with
         // Sign in… or Use a reset (usage.rs).
         button.dot = threadbear_core::usage::usage_dot(&self.logins.accounts, crate::now_ms());
-        let usage = rail_button(
+        foot.push(rail_button(
             button,
             |this, _, cx| this.toggle_under_threads(shell::USAGE, cx),
             cx,
-        );
-        let mut button = RailButton::new("rail-settings", "gearshape", "Settings", false);
+        ));
+        let mut button = RailButton::new("rail-settings", "gearshape", "Settings", false)
+            .named("Settings", names);
         button.tip = self.shortcut_tip("Settings", ShortcutCommand::Settings);
         button.hint = self.shortcut_display(ShortcutCommand::Settings);
-        let settings = rail_button(
+        foot.push(rail_button(
             button,
             |this, window, cx| this.run_command(shell::Command::Settings, window, cx),
             cx,
-        );
+        ));
+        foot
+    }
+
+    /// The column down the left (`ActivityBar`).
+    pub(crate) fn render_activity_bar(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        // A name under each button, in a window tall enough for them all.
+        let (view_count, foot_count) = self.activity_counts();
+        let height = f32::from(window.viewport_size().height);
+        let names = names_fit(height, view_count, foot_count, style::zoomed);
+        NAMES.with(|n| n.set(names));
+        let views = self.activity_views(names, cx);
+        let foot = self.activity_foot(names, window, cx);
         let hairline = cx.theme().border;
         div()
             .relative()
@@ -815,8 +933,8 @@ impl Threadbear {
                 v_flex()
                     .size_full()
                     .items_center()
-                    .pb(px(10.))
-                    .gap(px(4.))
+                    .pb(px(FOOT_PAD))
+                    .gap(px(GAP))
                     .child(self.window_grip())
                     // The views together, for the tour to light up (not the
                     // icons at the foot), over the lit square on its way.
@@ -824,17 +942,15 @@ impl Threadbear {
                         v_flex()
                             .relative()
                             .items_center()
-                            .gap(px(4.))
+                            .gap(px(GAP))
                             .child(lit_marker(style::primary_opacity(cx, 0.08)))
                             .children(views)
                             .children(crate::tour::mark(
                                 threadbear_core::tour::Target::ActivityBar,
                             )),
                     )
-                    .child(div().flex_1().min_h(px(8.)))
-                    .children(foot)
-                    .child(usage)
-                    .child(settings),
+                    .child(div().flex_1().min_h(px(SPACE)))
+                    .children(foot),
             )
     }
 
@@ -968,7 +1084,7 @@ impl Threadbear {
         div()
             .relative()
             .flex_none()
-            .w(px(BAR_WIDTH))
+            .w(px(RIGHT_RAIL_WIDTH))
             .h_full()
             .child(
                 div()
@@ -1049,13 +1165,46 @@ impl Threadbear {
                 right.push(json!({ "title": "Patches", "badge": thread.patches.as_ref().map(Vec::len), "active": showing(shell::PATCHES) }));
             }
         }
-        json!({ "activity": activity, "right": right })
+        json!({ "activity": activity, "right": right, "names": NAMES.with(std::cell::Cell::get) })
     }
 }
 
 #[cfg(test)]
 mod corner_tests {
-    use super::{corner, Corner};
+    use super::{corner, names_fit, Corner};
+
+    fn plain(size: f32) -> f32 {
+        size
+    }
+
+    #[test]
+    fn the_names_show_in_a_window_with_room_for_every_button() {
+        // Mike's bar on 11 Dec: five views and a foot of five, 540 points.
+        assert!(names_fit(917., 5, 5, plain));
+        assert!(names_fit(540., 5, 5, plain));
+        assert!(!names_fit(539., 5, 5, plain));
+    }
+
+    #[test]
+    fn the_shortest_window_has_room_for_no_names_on_a_full_bar() {
+        // `window_min_size` is 480 tall (main.rs).
+        assert!(!names_fit(480., 5, 5, plain));
+        assert!(!names_fit(480., 5, 6, plain));
+    }
+
+    #[test]
+    fn a_bar_with_fewer_buttons_keeps_its_names_in_a_shorter_window() {
+        // No schedules, projects, connectors or other runners: 2 and 3.
+        assert!(names_fit(300., 2, 3, plain));
+        assert!(!names_fit(299., 2, 3, plain));
+    }
+
+    #[test]
+    fn zoomed_in_the_names_need_a_taller_window() {
+        assert!(names_fit(540., 5, 5, plain));
+        assert!(!names_fit(540., 5, 5, |size| size * 1.25));
+        assert!(names_fit(675., 5, 5, |size| size * 1.25));
+    }
 
     #[test]
     fn something_that_needs_mike_shows_the_blue_dot_over_a_count() {

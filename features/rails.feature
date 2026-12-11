@@ -19,6 +19,16 @@ Feature: The rails down the window's edges
     When I click "Threads" in the activity bar
     Then the sidebar shows the "inbox" view
 
+  # Mike picked a name under every icon from four sketches on 11 Dec, once
+  # the bar had ten of them. The shortest window has no room for ten names,
+  # so there they all go, rather than some of them.
+  @rail.activity
+  Scenario: The activity bar's buttons have their names under them, in a window with room
+    Then the activity bar's buttons have their names under them
+    When the window is short
+    Then the activity bar's buttons are bare icons
+    And the activity bar has a "Connectors" button
+
   @rail.activity
   Scenario: The foot of the bar opens Connectors, Runners and Updates under the threads
     Then the activity bar has a "Connectors" button

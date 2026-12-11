@@ -33,7 +33,9 @@ back to it days later and carry on.
 The threads view has four sections. Inbox holds the threads for you, with
 the ones that need you at the top. The number on the Threads icon in the
 left-hand rail is how many are in it (a starred one sits under Starred
-instead, so it isn't counted). The arrows at the end of its heading
+instead, so it isn't counted). Each icon in that rail has its name under it;
+in a window too short for all of them the names go and the icons stay, with
+their names in their tooltips. The arrows at the end of its heading
 sort it newest first or oldest first instead, which is handy for working
 through a long inbox from the bottom up. Whatever the order, a thread that's
 stopped mid-turn on a card for you (a password, a question, a permission)

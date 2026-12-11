@@ -83,7 +83,7 @@ It comes from reading code, not from running anything, so "(unverified)" means n
 
 | ID | Feature | What it does | How in GPUI | Route | Size | Swift |
 |---|---|---|---|---|---|---|
-| `rail.activity` | Activity bar | Threads with count, Scheduled, Projects, Librarian; at the foot Setup, Connectors, Runners, Updates, Usage, Settings; sliding highlight | Drawn column, with the highlight moved by `Animation`. A click bounces the icon, the lit square slides between the views and the new view settles in (`rails.rs`, `shell.rs` `render_threads_panel`; Mike picked them 13 Nov). | build | M | `ActivityBar` |
+| `rail.activity` | Activity bar | Threads with count, Scheduled, Projects, Librarian; at the foot Setup, Connectors, Runners, Updates, Usage, Settings; sliding highlight; each button's name under its icon | Drawn column, with the highlight moved by `Animation`. The names show in a window tall enough for all of them and all go in a shorter one (`names_fit`; Mike picked a name under every icon from four, 11 Dec). A click bounces the icon, the lit square slides between the views and the new view settles in (`rails.rs`, `shell.rs` `render_threads_panel`; Mike picked them 13 Nov). | build | M | `ActivityBar` |
 | `rail.dots` | Rail dots | Blue or grey dots saying needs you or in progress | Drawn. | build | S | `ActivityBar` |
 | `rail.honeypot` | Honey pot | Usage icon filled to room left, drains, refills with a drip | Drawn path with `Animation` for level and drip. | build | M | `HoneyPot` |
 | `rail.right` | Right rail | Highlights, patch panels, Browser, Files, Patches | Drawn column that opens dock panels. | build | M | `PanelsView` (`PanelRail`) |

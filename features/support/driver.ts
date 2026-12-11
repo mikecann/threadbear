@@ -197,7 +197,7 @@ export type Dump = {
   /** The panel bar's title line and its buttons' tips. */
   header?: { title?: string; renaming?: boolean; backTip?: string; forwardTip?: string; shared?: boolean };
   /** The activity bar and the right rail, as drawn. */
-  rails?: { activity: RailButton[]; right: RailButton[] };
+  rails?: { activity: RailButton[]; right: RailButton[]; names?: boolean };
   /** What the activity bar's Runners, Updates and Connectors panels say, a line each. */
   runners?: PanelLines;
   updates?: PanelLines;

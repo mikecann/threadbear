@@ -141,7 +141,7 @@ pub(crate) fn make_layout(saved: Option<&Value>) -> DockLayout {
 
 /// The `DockOptions` for this window, as `RootView.options` makes them: the
 /// bars are the window's title bar, with room for the traffic lights in the
-/// top-left panel's bar (the activity bar has the first 44 points of them).
+/// top-left panel's bar (the activity bar has the first of them, its width).
 /// `settings` is the app's, for the switches in Settings that change the dock.
 pub(crate) fn dock_options(
     app: WeakEntity<Threadbear>,

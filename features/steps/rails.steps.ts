@@ -70,6 +70,14 @@ Then("the Updates icon shows {string}", async function (this: ThreadbearWorld, l
   await this.until(`the Updates icon showing ${look}`, (d) => d.rails?.activity.find((b) => b.title === 'Updates')?.nextVersion === want);
 });
 
+Then("the activity bar's buttons have their names under them", async function (this: ThreadbearWorld) {
+  await this.until('names under the activity bar\'s icons', (d) => d.rails?.names === true);
+});
+
+Then("the activity bar's buttons are bare icons", async function (this: ThreadbearWorld) {
+  await this.until('the activity bar\'s names gone', (d) => d.rails?.names === false);
+});
+
 Then('the right rail has a {string} button', async function (this: ThreadbearWorld, title: string) {
   await this.until(`a ${title} button in the right rail`, (d) => d.rails?.right.some((b) => b.title === title));
 });
