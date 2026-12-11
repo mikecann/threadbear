@@ -1458,6 +1458,20 @@ test("mailWatch runner: the first email on a Full thread gets a fresh CLI on Aut
   assert.equal(h.runner.get(id).outside, undefined, 'lifted as it reached the agent');
 });
 
+// What the watcher runs is taken as Mike's when no thread below Full was
+// running (mail-pins.ts): a Full thread an email holds back is below Full
+// from its first turn (Gemini's review, 11 Dec 2026).
+test('mailWatch runner: a Full thread an email holds back counts as below Full while it runs', async () => {
+  const h = harness();
+  const id = h.runner.create({ text: 'Release Walkies', accountId: 'claude-main', permissionMode: 'full' }).thread.id;
+  finish(h, id);
+  await until(() => h.runner.get(id).status === 'idle', 'idle');
+  assert.equal(h.runner.restrictedExposure.active(), false, 'Full, and idle');
+  assert.equal(h.runner.passMail(id, '---- Email ----\nFrom: Apple', {}), true);
+  await until(() => sentTexts(h, id).some((t) => t.includes('From: Apple')), 'the email sent');
+  assert.equal(h.runner.restrictedExposure.active(), true, "the held turn's CLI is a restricted window");
+});
+
 test("mailWatch runner: a thread's key, the runner's own follow-up or a slash command never lift the hold", async () => {
   const h = harness();
   const id = h.runner.create({ text: 'Release Walkies', accountId: 'claude-main', permissionMode: 'full' }).thread.id;
