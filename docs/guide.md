@@ -2200,6 +2200,19 @@ how much of the week will go unused, so it's worth leaning on that login;
 otherwise that it's on track, or when it resets. At the right is what it's
 spent today.
 
+On the new-thread page itself, your pools sit as a compact strip directly
+under the message box — grouped by pool, with each login's provider logo
+beside its name and slim bars for its 5-hour and weekly limits (calm grey
+when empty, full numbers and reset times on hover; clicking a login still
+pins the new thread to it). Along the bottom edge is a collapsible activity
+horizon showing your thread counts (opened, closed, opened vs closed,
+started by you) and token counts (total, input, output, input vs output) in
+your Appearance accent colour: expand the floating pill to switch between
+the full-width calendar **Grid**, transparent **Tiles**, **Bars**, and
+**Graph**, break activity down by project, model, provider, pool or account,
+and pick the date range and periodicity (hour, day, week or month). Your
+choices are remembered across launches.
+
 Click a row to open it. Under it is a small chart of the last seven days,
 rolling, with the days along the bottom: last week's readings stay on it
 after a reset, and your current pace is dashed on to the next reset. Then

@@ -98,6 +98,7 @@ mod milestones;
 mod move_sheet;
 mod native_text;
 mod new_thread;
+mod new_thread_stats;
 mod notify;
 mod open_anything;
 mod open_gate;

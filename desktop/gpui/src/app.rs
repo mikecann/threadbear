@@ -632,6 +632,7 @@ impl Threadbear {
                 .collect(),
             None => HashSet::from(["hibernating", "archived"]),
         };
+        let new_thread_stats = settings.saved.new_thread_stats.clone();
         let mut this = Threadbear {
             milestone: crate::milestones::Milestones::new(window.is_window_active()),
             client,
@@ -758,7 +759,7 @@ impl Threadbear {
             projects_supported: false,
             all_projects: Vec::new(),
             projects: crate::projects::ProjectsState::default(),
-            new_thread: crate::new_thread::NewThreadState::new(),
+            new_thread: crate::new_thread::NewThreadState::new(new_thread_stats),
             remote: Default::default(),
             runners_panel: Default::default(),
             updates_panel: Default::default(),

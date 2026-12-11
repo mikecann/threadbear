@@ -99,6 +99,9 @@ pub(crate) struct UsageState {
     pot: Pot,
     /// The panel as a view of its own, made the first time it's shown.
     pub(crate) view: Option<Entity<UsagePanelView>>,
+    /// Lightweight background fetch for the new-thread stats horizon.
+    new_thread_fetch: Option<Task<()>>,
+    new_thread_fetched_at: Option<Instant>,
 }
 
 /// The Usage panel as a view of its own, so the dock reuses its last frame
@@ -152,6 +155,8 @@ impl UsageState {
             width: Rc::new(Cell::new(0.)),
             pot: Pot::default(),
             view: None,
+            new_thread_fetch: None,
+            new_thread_fetched_at: None,
         }
     }
 }
@@ -195,6 +200,44 @@ async fn fetch_usage(
 }
 
 impl Threadbear {
+    /// Loads up to 92 days of hourly token counts for the new-thread stats
+    /// horizon when the Usage panel hasn't already fetched them recently.
+    pub(crate) fn ensure_new_thread_usage_stats(&mut self, cx: &mut Context<Self>) {
+        if !self.connected()
+            || self.usage.supported == Some(false)
+            || self.usage.new_thread_fetch.is_some()
+        {
+            return;
+        }
+        let fresh = self
+            .usage
+            .new_thread_fetched_at
+            .is_some_and(|at| at.elapsed() < REFRESH);
+        if fresh && self.usage.stats.is_some() {
+            return;
+        }
+        self.usage.new_thread_fetched_at = Some(Instant::now());
+        let client = self.client.clone();
+        self.usage.new_thread_fetch = Some(cx.spawn(async move |this, cx| {
+            let res = usage_call(client, "usage.stats", 92, None).await;
+            this.update(cx, |t, cx| {
+                t.usage.new_thread_fetch = None;
+                match res {
+                    Ok(v) => {
+                        t.usage.stats = Some(Stats::decode(&v));
+                        t.usage.supported = Some(true);
+                        cx.notify();
+                    }
+                    Err(e) if e.code == -32601 => {
+                        t.usage.supported = Some(false);
+                    }
+                    Err(_) => {}
+                }
+            })
+            .ok();
+        }));
+    }
+
     /// The panel's charts (`loadUsageStats`): asks `usage.refresh` (soft) when
     /// the panel opens so stale quotas and token counts catch up at once, then
     /// polls `usage.stats` once a minute while it's on screen; ends when closed.
