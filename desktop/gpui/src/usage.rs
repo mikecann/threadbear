@@ -818,6 +818,7 @@ impl Threadbear {
                     // reading, why.
                     "logo": l.provider,
                     "line": l.headline.as_ref().map(|v| &v.text).or_else(|| l.spend.as_ref().map(|s| &s.line)),
+                    "lineTip": l.headline_tip.as_deref().or_else(|| l.spend.as_ref().map(|s| s.tip.as_str())),
                     "ring": l.ring.map(|r| r.round() as i64),
                     "fiveHour": l.five_hour.as_ref().map(|c| &c.text),
                     "why": l.unknown.as_ref().map(|u| &u.text),
@@ -1728,14 +1729,22 @@ fn login_row(
     } else {
         login.headline.as_ref().map(|v| {
             let (tone, loud) = tone_colour(v.tone, p);
-            div()
+            let words = div()
                 .text_size(px(11.))
                 .line_height(px(14.))
                 .when(loud, |d| d.font_weight(FontWeight::MEDIUM))
                 .text_color(tone)
                 .line_clamp(2)
-                .child(v.text.clone())
-                .into_any_element()
+                .child(v.text.clone());
+            match login.headline_tip.as_deref().filter(|t| !t.is_empty()) {
+                Some(tip) => crate::highlights::tipped_as(
+                    words.id(id("verdict")),
+                    tip.to_owned(),
+                    gpui_kit::Role::GenericContainer,
+                )
+                .into_any_element(),
+                None => words.into_any_element(),
+            }
         })
     };
     let ring_tip = login

@@ -2195,7 +2195,7 @@ too; the first read takes a minute or so after the runner updates.
 Below that, each pool has a card with a row for each login in it: a ring
 with how much of its week is left, the provider's logo and the login, and
 one line saying how it stands: in red, that it's used up and when it's
-back; in orange, when it runs out and how long before the reset; in green,
+back; in orange, how early it will run out; in green,
 how much of the week will go unused, so it's worth leaning on that login;
 otherwise that it's on track, or when it resets. At the right is what it's
 spent today.
@@ -2217,7 +2217,7 @@ Click a row to open it. Under it is a small chart of the last seven days,
 rolling, with the days along the bottom: last week's readings stay on it
 after a reset, and your current pace is dashed on to the next reset. Then
 the 5-hour window as a small chip, where the login has one, and the
-login's buttons. Hover the ring, the chart or the chip for its rate. In a
+login's buttons. Hover the ring, the status line, the chart or the chip for its rate and exact times. In a
 week's first half day the pace is the week before's, as a busy first hour
 says little. A refill near the end of that week leaves the earlier measured
 pace available; with no week before to go by, the line just says when it

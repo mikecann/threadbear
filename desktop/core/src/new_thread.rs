@@ -172,6 +172,33 @@ pub fn reset_words<Tz: TimeZone>(at: i64, now: i64, zone: &Tz) -> String {
     }
 }
 
+/// Rough reset time without a clock when a day is enough: "now", "3:40 pm"
+/// today, "tomorrow", "Thu", "12 Nov".
+pub fn reset_day<Tz: TimeZone>(date: &DateTime<Tz>, now: &DateTime<Tz>) -> String {
+    if date <= now {
+        return "now".to_owned();
+    }
+    if date.date_naive() == now.date_naive() {
+        return clock(date);
+    }
+    let days = (date.date_naive() - now.date_naive()).num_days();
+    if days < 7 {
+        return day_name(date, now);
+    }
+    format!("{} {}", date.day(), MONTHS[date.month0() as usize])
+}
+
+/// `reset_day` for millisecond timestamps: "now", "3:40 pm", "tomorrow", "Thu", "12 Nov".
+pub fn reset_day_words<Tz: TimeZone>(at: i64, now: i64, zone: &Tz) -> String {
+    match (
+        zone.timestamp_millis_opt(at).single(),
+        zone.timestamp_millis_opt(now).single(),
+    ) {
+        (Some(at), Some(now)) => reset_day(&at, &now),
+        _ => String::new(),
+    }
+}
+
 /// `AccountUsageText.tooltip`: "mike@example.com: 5-hour 89% left, weekly
 /// 78% left, resets Thu 1 pm."
 pub fn room_tooltip<Tz: TimeZone>(account: &Account, now: &DateTime<Tz>) -> String {
@@ -2059,6 +2086,23 @@ mod tests {
         );
         assert_eq!(
             reset_time(&tz.with_ymd_and_hms(2026, 11, 20, 13, 0, 0).unwrap(), &now),
+            "20 Nov"
+        );
+        assert_eq!(reset_day(&now, &now), "now");
+        assert_eq!(
+            reset_day(&tz.with_ymd_and_hms(2026, 11, 9, 13, 40, 0).unwrap(), &now),
+            "1:40 pm"
+        );
+        assert_eq!(
+            reset_day(&tz.with_ymd_and_hms(2026, 11, 10, 13, 0, 0).unwrap(), &now),
+            "tomorrow"
+        );
+        assert_eq!(
+            reset_day(&tz.with_ymd_and_hms(2026, 11, 12, 13, 0, 0).unwrap(), &now),
+            "Thu"
+        );
+        assert_eq!(
+            reset_day(&tz.with_ymd_and_hms(2026, 11, 20, 13, 0, 0).unwrap(), &now),
             "20 Nov"
         );
     }

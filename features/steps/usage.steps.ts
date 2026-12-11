@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import type { Dump } from '../support/driver.ts';
 import type { ThreadbearWorld } from '../support/world.ts';
 
-type Login = { name: string; reset?: { line: string; button?: string; tip: string; expiring: boolean; busy: boolean } | null; open?: boolean; provider?: string | null; status?: string | null; logo?: string; line?: string | null; ring?: number | null; why?: string | null; spend?: { badge: string; line: string; weekTotal: string; breakdown: { provider: string; model?: string | null; summary: string }[] } | null; signInEnds?: string | null; yearToken?: string | null; tokenButton?: boolean; findWork?: boolean; findingWork?: boolean; meters: { title: string; left: string; verdict?: string | null }[]; more: string[] };
+type Login = { name: string; reset?: { line: string; button?: string; tip: string; expiring: boolean; busy: boolean } | null; open?: boolean; provider?: string | null; status?: string | null; logo?: string; line?: string | null; lineTip?: string | null; ring?: number | null; why?: string | null; spend?: { badge: string; line: string; weekTotal: string; breakdown: { provider: string; model?: string | null; summary: string }[] } | null; signInEnds?: string | null; yearToken?: string | null; tokenButton?: boolean; findWork?: boolean; findingWork?: boolean; meters: { title: string; left: string; verdict?: string | null }[]; more: string[] };
 type Usage = {
   shown: boolean;
   pools?: { id: string; backup?: Record<string, boolean> }[];
@@ -103,6 +103,15 @@ Then('in the {string} card, {string} has the {string} logo and no ring', async f
 
 Then("in the {string} card, {string}'s line starts {string}", async function (this: ThreadbearWorld, card: string, name: string, start: string) {
   await this.until(`${name}'s line in ${card} starting "${start}"`, (d) => Boolean(login(d, card, name)?.line?.startsWith(start)));
+});
+
+Then("in the {string} card, {string}'s line matches {string}", async function (this: ThreadbearWorld, card: string, name: string, pattern: string) {
+  const re = new RegExp(pattern);
+  await this.until(`${name}'s line in ${card} matching /${pattern}/`, (d) => re.test(login(d, card, name)?.line ?? ''));
+});
+
+Then("in the {string} card, {string}'s line tooltip contains {string}", async function (this: ThreadbearWorld, card: string, name: string, part: string) {
+  await this.until(`${name}'s line tooltip in ${card} containing "${part}"`, (d) => Boolean(login(d, card, name)?.lineTip?.includes(part)));
 });
 
 Then('in the {string} card, {string} says why: {string}', async function (this: ThreadbearWorld, card: string, name: string, why: string) {
