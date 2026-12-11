@@ -231,6 +231,9 @@ function under(dir: string): { files: string[]; cut: boolean } {
       return true;
     }
     names.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    // A folder's own files before what's in its folders, so a big one (a
+    // `.venv`) can't crowd out the modules beside the script.
+    const folders: string[] = [];
     for (const n of names) {
       const p = path.join(d, n.name);
       if (files.length >= MAX_FILES) return false;
@@ -243,18 +246,25 @@ function under(dir: string): { files: string[]; cut: boolean } {
           folder = false;
         }
       }
-      if (folder && !walk(p)) return false;
+      if (folder) folders.push(p);
     }
+    for (const f of folders) if (!walk(f)) return false;
     return true;
   };
   const whole = walk(dir);
   return { files, cut: !whole };
 }
 
-// A compiled copy or a data file: what a command may write beside itself
-// as it runs. Never something that reads as code by its name or its `#!`.
-function cacheOrData(p: string, buf: Buffer | undefined): boolean {
-  if (p.split(path.sep).includes('__pycache__')) return true;
+// Python's compiled copies, which it reads in place of the source when
+// their header matches it.
+function inCache(p: string): boolean {
+  return p.split(path.sep).includes('__pycache__') || /\.py[co]$/i.test(p);
+}
+
+// A data file: what a command may write beside itself as it runs (a state
+// file). Never something that reads as code by its name, its `#!` or its
+// mode.
+function isData(p: string, buf: Buffer | undefined): boolean {
   if (CODE_NAME.test(p)) return false;
   if (buf && buf.length >= 2 && buf[0] === 0x23 && buf[1] === 0x21) return false;
   try {
@@ -373,10 +383,8 @@ export class MailPins {
     } catch {
       real = path.resolve(file);
     }
-    const set = this.vouched.get(real) ?? new Set<string>();
-    set.add(sha256(data));
-    if (set.size > 20) set.delete(set.values().next().value!);
-    this.vouched.set(real, set);
+    // Only what it wrote last: an older one put back isn't the runner's.
+    this.vouched.set(real, new Set([sha256(data)]));
     try {
       this.decisions(mailDecisionFiles(this.o.home, this.userHome));
     } catch {
@@ -401,16 +409,16 @@ export class MailPins {
         if (key.startsWith(`scripts:${root}${path.sep}`)) out.add(path.basename(key.slice('scripts:'.length)));
       }
     }
-    return [...out].filter((n) => n.length >= 3 && n !== '__pycache__').map((n) => n.toLowerCase());
+    return [...out].filter((n) => n.length >= 5 && n !== '__pycache__').map((n) => n.toLowerCase());
   }
 
   private names(): string[] {
     const out = new Set<string>();
     for (const key of Object.keys(this.state.files)) {
       const p = key.slice(key.indexOf(':') + 1);
-      if (path.basename(p).length >= 3) out.add(path.basename(p).toLowerCase());
+      if (path.basename(p).length >= 5) out.add(path.basename(p).toLowerCase());
     }
-    for (const root of this.state.scripts) if (path.basename(root).length >= 3) out.add(path.basename(root).toLowerCase());
+    for (const root of this.state.scripts) if (path.basename(root).length >= 5) out.add(path.basename(root).toLowerCase());
     return [...out];
   }
 
@@ -480,6 +488,12 @@ export class MailPins {
           dirty = true;
           continue;
         }
+        // Gone, and nothing held: forgotten (one made again is a change).
+        if (pin && pin.sha === null && now.sha === null && !pin.held && p !== root) {
+          delete this.state.files[key];
+          dirty = true;
+          continue;
+        }
         if (pin && pin.sha === now.sha && pin.real === now.real) {
           // The same bytes: a way or a time that moved is just noted.
           if (pin.held || pin.sig !== now.sig || JSON.stringify(pin.way) !== JSON.stringify(now.way) || (now.text !== undefined && pin.text !== now.text)) {
@@ -510,12 +524,29 @@ export class MailPins {
         const t = Math.max(...times);
         const since = pin?.held && pin.held.sha === now.sha ? pin.held.at : t;
         const vouched = now.sha !== null && now.real !== undefined && Boolean(this.vouched.get(now.real)?.has(now.sha));
-        const ok = vouched || this.fullCovers(kind, p, root, t) || !this.o.restricted.covers(since) || (kind === 'scripts' && this.ownCovers(t) && cacheOrData(p, now.buf));
+        const cache = kind === 'scripts' && inCache(p);
+        // A folder runs nothing itself: what's in it is judged (and a folder
+        // put in another's place shows in each file's way).
+        const folder = now.sha?.startsWith('dir:') === true;
+        const ok = folder || vouched || this.fullCovers(kind, p, root, t) || !this.o.restricted.covers(since) || (kind === 'scripts' && !cache && this.ownCovers(t) && isData(p, now.buf));
         if (ok) {
           if (pin?.held) this.o.log?.info('email watch: a held change is vouched for now', { file: p });
           this.state.files[key] = keep();
           dirty = true;
           continue;
+        }
+        // A compiled copy (Python's own, as the watcher's command runs, or
+        // one planted to match its source's header) isn't vouched for: it
+        // goes, and Python compiles the source again (Gemini's review).
+        if (cache && now.sha !== null && now.sha !== 'odd' && !now.sha.startsWith('dir:')) {
+          try {
+            fs.unlinkSync(p);
+            delete this.state.files[key];
+            dirty = true;
+            continue;
+          } catch {
+            // Can't: held, as anything else.
+          }
         }
         held.push(p);
         if (!pin?.held || pin.held.sha !== now.sha) {

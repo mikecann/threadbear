@@ -131,6 +131,8 @@ export function protectedRunnerPaths(home: string): { secrets: string[]; tools: 
 // backslash before a character dropped (not on Windows, where it's the
 // separator), a line it continues onto joined. Enough to find the paths a
 // command names; nothing is run.
+const GROUP = '\0group';
+
 // Split into the simple commands a shell runs one after another (at `;`,
 // `&`, `|`, a bracket, a backtick or a new line), each as its words.
 function shellCommands(command: string): string[][] {
@@ -159,6 +161,8 @@ function shellCommands(command: string): string[][] {
     } else if (/[;&|()`\n]/.test(c)) {
       end();
       if (out[out.length - 1].length) out.push([]);
+      // A bracket's group: where a `cd` in it stops counting.
+      if (c === '(' || c === ')') out.splice(out.length - 1, 0, [GROUP + c]);
     } else if (/[\s<>]/.test(c)) {
       end();
     } else {
@@ -195,7 +199,16 @@ const SHELLS = /^(?:sh|bash|zsh|dash|ksh|mksh|fish)$/;
 export function mailCommandParts(command: string, userHome: string, base = userHome, depth = 0): { words: string[]; program?: string; base: string }[] {
   const tilde = (p: string) => (p === '~' || p.startsWith('~/') ? path.join(userHome, p.slice(1)) : p).replace(/^\$(?:HOME\b|\{HOME\})/, userHome);
   const out: { words: string[]; program?: string; base: string }[] = [];
+  const bases: string[] = [];
   for (const all of shellCommands(command)) {
+    if (all[0] === `${GROUP}(`) {
+      bases.push(base);
+      continue;
+    }
+    if (all[0] === `${GROUP})`) {
+      base = bases.pop() ?? base;
+      continue;
+    }
     let words = all;
     let i = 0;
     // `env -C` changes folder for its own command only.
@@ -220,7 +233,7 @@ export function mailCommandParts(command: string, userHome: string, base = userH
           if (name === 'env' && chdir) here = path.resolve(here, tilde(chdir[1]));
           // `env -S 'python3 x.py'` splits its string into the command.
           if (name === 'env' && (w === '-S' || w === '--split-string') && words[i + 1] !== undefined) {
-            words = [...words.slice(0, i), ...shellCommands(words[i + 1]).flat(), ...words.slice(i + 2)];
+            words = [...words.slice(0, i), ...shellCommands(words[i + 1]).flat().filter((x) => !x.startsWith(GROUP)), ...words.slice(i + 2)];
             continue;
           }
           i++;
@@ -241,11 +254,13 @@ export function mailCommandParts(command: string, userHome: string, base = userH
     if (program && SHELLS.test(path.basename(program)) && depth < 3) {
       // The first option with a c in it (`-c`, `-lc`, `-ec`) takes the string.
       for (let n = 1; n < rest.length; n++) {
-        if (!rest[n].startsWith('-')) break;
+        if (!/^[-+]/.test(rest[n])) break;
         if (/^-[a-z]*c[a-z]*$/i.test(rest[n]) && rest[n + 1] !== undefined) {
           out.push(...mailCommandParts(rest[n + 1], userHome, here, depth + 1));
           break;
         }
+        // `-o pipefail`, `+O extglob`: an option that takes the next word.
+        if (/^[-+][oO]$/.test(rest[n])) n++;
       }
     }
   }
@@ -485,7 +500,8 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
           // itself). Its folder as for any script, and the first folder on
           // the way that isn't there, so nothing below Full access makes one
           // (as a link to elsewhere, say).
-          if (!path.isAbsolute(word) || !(CODE_NAME.test(word) || raw === program)) continue;
+          // (Relative too, from where a `cd` went, as a word of its own.)
+        if (!(CODE_NAME.test(word) || raw === program) || !(path.isAbsolute(word) || (part.base !== userHome && !/^-|=/.test(raw)))) continue;
           let there = true;
           try {
             fs.statSync(written);

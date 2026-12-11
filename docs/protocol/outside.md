@@ -264,9 +264,15 @@ access's:
   script in a folder of them, the folder or any file in it), from the call
   to its result (an hour at most), and not a read or a search; checked
   again at the result, so it's taken then;
-- written by the runner itself (`vouch`: the memory vault's global rules);
-- a compiled copy (`__pycache__`) or a data file, never code, changed in
-  the first minute of the watcher's own command.
+- written by the runner itself (`vouch`: the memory vault's global rules,
+  its last write only);
+- a data file (never code by its name, its `#!` or its mode) changed while
+  the watcher's own command ran (the doorbell's first minute).
+
+A compiled copy (`__pycache__`, `.pyc`) that can't be vouched for is
+deleted rather than held, so Python compiles the source again: one planted
+with a header that matches its source would otherwise run in its place. A
+folder itself is never held; what's in it is judged.
 
 When a change was made is its ctime, which only the kernel sets (a rename
 sets it too, on APFS and ext4), or its folder's when it's gone; and when a
@@ -315,7 +321,8 @@ These stay open:
 - a change made through a side route during a Full access thread's call
   that names the same file;
 - a script swapped between the check and its run (the next check holds
-  it, after that one run);
+  it, after that one run), and what the doorbell, which keeps running,
+  loads after it started;
 - a script not recognised as one (no code extension and no `#!`, or a
   program with files beside it): its file is protected, its folder isn't;
 - Windows, which has no shell sandbox yet (docs/protocol/connection.md;

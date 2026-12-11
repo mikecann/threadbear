@@ -1068,7 +1068,8 @@ output cannot renew image work. Rejected oversized output imports no images.
   decisions files, and keeps those fingerprints, the decisions' text and
   when a held change was first made in `runner/mail-pins.json` in the data
   folder (`runner/src/mail-pins.ts`; docs/protocol/outside.md, "What the
-  watcher runs, pinned"). It only reads those files.
+  watcher runs, pinned"). It only reads those files, apart from deleting a
+  Python compiled copy (`__pycache__`) there that it can't vouch for.
 - **Agent Archive, if you run it** (`runner/src/agent-archive.ts`, the
   experiment archive, off unless you turn it on): every ten minutes it
   writes `archive-sessions.json` in the data folder, saying which Claude

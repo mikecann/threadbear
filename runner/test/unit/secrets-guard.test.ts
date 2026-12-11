@@ -584,6 +584,13 @@ test("a mail command's script is found after a cd, on PATH, in sh -c and behind 
   assert.deepEqual(got.unknown, []);
   assert.deepEqual(got.trees.sort(), [mail, path.join(mail, 'bell.py'), path.join(mail, 'fetch.py')].sort());
   assert.match(denySecrets('Write', { file_path: path.join(mail, 'helper.py') }, data) ?? '', /email watcher/);
+  // An option with a word of its own before -c, a group's cd, and a script not there yet after a cd.
+  set({ command: `bash -o pipefail -c 'python3 ${path.join(mail, 'fetch.py')}'`, watchCommand: `(cd ${mail} && python3 bell.py); python3 two.py`, markCommand: `cd ${mail} && python3 later.py` });
+  fs.writeFileSync(path.join(userHome, 'two.py'), '# two\n');
+  got = mailScriptProtection(data, userHome, '');
+  assert.deepEqual(got.unknown, []);
+  for (const f of [path.join(mail, 'fetch.py'), path.join(mail, 'bell.py'), path.join(userHome, 'two.py'), path.join(mail, 'later.py')]) assert.ok(got.trees.includes(f), f);
+  assert.ok(!got.trees.includes(path.join(mail, 'two.py')), "the group's cd ends with it");
   // Nothing found anywhere is still unknown.
   set({ command: "bash -lc 'not-installed --watch'" });
   assert.deepEqual(mailScriptProtection(data, userHome, envPath).unknown, ['command']);

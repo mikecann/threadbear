@@ -3925,7 +3925,9 @@ export class Runner {
     // and this CLI is the fresh one anything asked for: a release asked of
     // the last one doesn't carry over to it (thread 8a971407).
     this.cli(st, { kind: 'begin', resume });
-    if (rec.permissionMode !== 'full' && !rt.restrictedWindow) {
+    // As held: a thread an email holds back runs below Full whatever he
+    // picked (Gemini's review of the email watcher's pins, 11 Dec 2026).
+    if (this.modeOf(rec) !== 'full' && !rt.restrictedWindow) {
       rt.restrictedWindow = this.restrictedExposure.begin();
     }
     const gen = rt.generation;

@@ -1992,19 +1992,24 @@ test("mail pins: a Full access thread's call naming the script vouches for a cha
   assert.equal(p.pins.scripts(), undefined);
 });
 
-test("mail pins: Python's compiled copies written while the watcher's own command runs are its own; code isn't", () => {
+test("mail pins: a compiled copy not vouched for goes, so Python compiles the source again; code written as the command runs is held", () => {
   const p = pinned();
   p.pins.scripts();
   p.below();
   const done = p.pins.ownRun();
   fs.mkdirSync(path.join(p.mail, '__pycache__'));
-  fs.writeFileSync(path.join(p.mail, '__pycache__', 'helper.cpython-312.pyc'), 'compiled');
+  const pyc = path.join(p.mail, '__pycache__', 'helper.cpython-312.pyc');
+  fs.writeFileSync(pyc, 'compiled, or planted to match');
   done();
   assert.equal(p.pins.scripts(), undefined);
+  assert.equal(fs.existsSync(pyc), false);
   const again = p.pins.ownRun();
+  fs.writeFileSync(path.join(p.mail, 'state.json'), '{}');
   fs.writeFileSync(path.join(p.mail, 'sneaky.py'), 'evil = 1\n');
   again();
-  assert.match(p.pins.scripts() ?? '', /sneaky\.py/);
+  const why = p.pins.scripts() ?? '';
+  assert.match(why, /sneaky\.py/);
+  assert.doesNotMatch(why, /state\.json/);
 });
 
 test('mail pins: a folder of scripts renamed away and another put in its place is a change, made when it was swapped', { skip: process.platform === 'win32' && 'renaming a folder in use' }, () => {
