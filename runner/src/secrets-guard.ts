@@ -22,11 +22,30 @@ function expand(p: string): string {
   return p === '~' || p.startsWith('~/') || (path.sep === '\\' && p.startsWith('~\\')) ? path.join(os.homedir(), p.slice(1)) : p;
 }
 
+// A Mac's disk by its other name: /System/Volumes/Data/Users/me is
+// /Users/me (the data volume, which the folders at / are linked from), and
+// nothing turns one into the other, realpath included. A file tool's path
+// written that way named the secrets, or the data folder, past every check
+// here (Opus's review, 11 Dec 2026; a shell's is held by the sandbox, which
+// goes by the file). Only ever compared, so dropping it from a path that
+// isn't linked at / is harmless.
+export function offDataVolume(p: string): string {
+  return process.platform === 'darwin' ? p.replace(/^\/System\/Volumes\/Data(?=\/)/i, '') : p;
+}
+
+// A path a tool named, absolute, as it's compared.
+function abs(p: string, cwd?: string): string {
+  return offDataVolume(path.resolve(cwd ?? process.cwd(), expand(p)));
+}
+
 // The deepest part of a path that exists, with links followed, and the rest
 // on the end: a Read of secrets/runner-token through a link in the path is
 // that file.
 function resolved(p: string, cwd?: string): string {
-  let head = path.resolve(cwd ?? process.cwd(), expand(p));
+  return offDataVolume(resolvedAsIs(p, cwd));
+}
+function resolvedAsIs(p: string, cwd?: string): string {
+  let head = abs(p, cwd);
   const tail: string[] = [];
   for (;;) {
     try {
@@ -441,11 +460,11 @@ export function outsideDenies(platform: NodeJS.Platform, home: string, userHome:
 export function inProtectedOutside(file: string, home: string, cwd?: string, userHome: string = os.homedir()): boolean {
   const { trees, links } = protectedOutside(home, userHome);
   if (!trees.length && !links.length) return false;
-  const written = path.resolve(cwd ?? process.cwd(), expand(file));
+  const written = abs(file, cwd);
   const real = resolved(file, cwd);
   // And where a link to something not there yet leads: a Write through
   // `notes.txt -> <scripts>/json.py` makes the module (Opus's review).
-  const made = canonicalPath(written);
+  const made = offDataVolume(canonicalPath(written));
   if (trees.some((p) => [real, made].some((r) => inside(r, resolved(p)) || inside(r, p)) || inside(written, p))) return true;
   // A link by its own name: the folder it's in as the disk has it, and its name.
   const entry = path.join(resolved(path.dirname(written)), path.basename(written));
@@ -574,8 +593,8 @@ export function denySecrets(tool: string, input: Record<string, unknown>, home: 
       if (typeof value !== 'string') continue;
       // A share is refused below before anything resolves it: looking one
       // up waits on the network and sends this machine's credentials.
-      if (path.sep === '\\' && plain(path.resolve(cwd ?? process.cwd(), expand(value))).startsWith('\\\\')) return SHARE_REASON;
-      if ((inside(resolved(value, cwd), resolved(tools)) || inside(path.resolve(cwd ?? process.cwd(), expand(value)), tools) || inside(canonicalPath(path.resolve(cwd ?? process.cwd(), expand(value))), resolved(tools)))) return "The runner's data files cannot be changed directly from a thread without Full access. Use Threadbear's tools to change its state.";
+      if (path.sep === '\\' && plain(abs(value, cwd)).startsWith('\\\\')) return SHARE_REASON;
+      if ((inside(resolved(value, cwd), resolved(tools)) || inside(abs(value, cwd), tools) || inside(offDataVolume(canonicalPath(abs(value, cwd))), resolved(tools)))) return "The runner's data files cannot be changed directly from a thread without Full access. Use Threadbear's tools to change its state.";
       if (inProtectedOutside(value, home, cwd)) return OUTSIDE_REASON;
     }
   }
@@ -587,7 +606,7 @@ export function denySecrets(tool: string, input: Record<string, unknown>, home: 
   for (const k of PATH_KEYS) {
     const v = input[k];
     if (typeof v !== 'string' || !v) continue;
-    const written = path.resolve(cwd ?? process.cwd(), expand(v));
+    const written = abs(v, cwd);
     // A share as written is refused before anything looks it up: resolving
     // \\\\192.168.1.77\\... waited on the network for seconds (CI, 18 Nov).
     if (path.sep === '\\' && plain(written).startsWith('\\\\')) return SHARE_REASON;

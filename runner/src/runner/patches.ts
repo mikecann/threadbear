@@ -12,7 +12,7 @@ import { Projects } from '../projects.ts';
 import { threadEnv } from '../restart.ts';
 import { paths } from '../config.ts';
 import { isDirectory } from '../fsutil.ts';
-import { inProtectedOutside } from '../secrets-guard.ts';
+import { inProtectedOutside, offDataVolume } from '../secrets-guard.ts';
 import { checkReach, commandFiles, isPatchFile, type ClaudeVerdict } from '../patch-trust.ts';
 import type { AgentWrite } from '../adapters/types.ts';
 import { CLAUDE_PATCH_ID, claudeCommands, claudeOptions, settingsCommands, settingsNamedPaths, type ClaudeOptions } from '../claude-trust.ts';
@@ -490,11 +490,12 @@ export const patchesPart = {
   writeRunsAsCode(this: Runner, rec: ThreadRecord, file: string): CodeWrite {
     const cwd = rec.cwd;
     const home = this.panelsRoot ?? os.homedir();
-    const real = canonicalPath(file).toLowerCase();
-    const same = (f: string) => canonicalPath(f).toLowerCase() === real;
+    // (A Mac's data volume by its other name is the same file: secrets-guard.ts, offDataVolume.)
+    const real = offDataVolume(canonicalPath(offDataVolume(path.resolve(file)))).toLowerCase();
+    const same = (f: string) => offDataVolume(canonicalPath(f)).toLowerCase() === real;
     if (runsAsCodeByName(file, home)) return true;
     try {
-      const data = canonicalPath(this.cfg.home).toLowerCase();
+      const data = offDataVolume(canonicalPath(this.cfg.home)).toLowerCase();
       const rel = path.relative(data, real);
       if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) return true;
       // And what the runner runs or reads outside it: where a link in the

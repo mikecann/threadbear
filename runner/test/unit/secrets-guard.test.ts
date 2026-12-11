@@ -567,3 +567,20 @@ test('the effective sandbox must deny a link on the way by its own name, not onl
   assert.equal(unsafeSecretsSandbox(settings(outside), data, [], outside), undefined);
   assert.ok(unsafeSecretsSandbox(settings(outside.filter((p) => p !== current)), data, [], outside), 'the folder it leads to being denied is not enough');
 });
+
+// Opus's review, 11 Dec 2026: nothing turns a Mac's /System/Volumes/Data/Users/me
+// into /Users/me, so a file tool's path written that way went past every check.
+test("a Mac's data volume by its other name is the same folder to the file tools", { skip: process.platform !== 'darwin' && 'only a Mac has it' }, () => {
+  const mine = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), '.tb-guard-data-')));
+  after(() => fs.rmSync(mine, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(mine, 'secrets'));
+  fs.writeFileSync(path.join(mine, 'secrets', 'runner-token'), 'x');
+  const other = (p: string) => '/System/Volumes/Data' + p;
+  assert.ok(fs.existsSync(other(path.join(mine, 'secrets', 'runner-token'))), 'the same file by its other name');
+  assert.ok(denySecrets('Read', { file_path: other(path.join(mine, 'secrets', 'runner-token')) }, mine));
+  assert.ok(denySecrets('Write', { file_path: other(path.join(mine, 'runner.json')) }, mine));
+  assert.ok(denySecrets('Edit', { file_path: 'runner.json' }, mine, other(mine)), 'from a folder named that way');
+  assert.ok(denySecrets('Grep', { pattern: '.', path: other(mine) }, mine));
+  assert.ok(denySecrets('Read', { file_path: '/system/volumes/data' + path.join(mine, 'secrets', 'runner-token') }, mine), 'in other letters');
+  assert.equal(denySecrets('Read', { file_path: other(path.join(os.homedir(), 'notes.txt')) }, mine), undefined);
+});
