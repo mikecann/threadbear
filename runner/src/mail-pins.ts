@@ -50,7 +50,7 @@ const FULL_CALL_MAX_MS = 60 * 60_000;
 const OWN_RUN_MS = 60_000;
 const CODE_NAME = /\.(?:py|pyw|pyc|pyo|pth|so|dylib|node|js|mjs|cjs|ts|mts|cts|tsx|jsx|sh|bash|zsh|fish|rb|pl|pm|php|lua|swift|ps1|psm1|bat|cmd|applescript|scpt|awk|tcl|exs?|jar|class)$/i;
 
-export type Windows = { covers(t: number): boolean };
+type Windows = { covers(t: number): boolean };
 
 type Pin = {
   // sha256 of the bytes, `null` for no file there, or a kind for something

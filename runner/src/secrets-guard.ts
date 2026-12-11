@@ -208,8 +208,8 @@ const SHELLS = /^(?:sh|bash|zsh|dash|ksh|mksh|fish)$/;
 // `program`: the program it runs, after any `VAR=value`.
 // `searchPath`: a PATH the command set for it (`PATH=~/x:$PATH cmd`, or an
 // `export PATH=...` before), with `$PATH` left for the runner's own.
-export type MailCommandPart = { words: string[]; program?: string; base: string; searchPath?: string };
-export function mailCommandParts(command: string, userHome: string, base = userHome, depth = 0, searchPath?: string): MailCommandPart[] {
+type MailCommandPart = { words: string[]; program?: string; base: string; searchPath?: string };
+function mailCommandParts(command: string, userHome: string, base = userHome, depth = 0, searchPath?: string): MailCommandPart[] {
   const tilde = (p: string) => (p === '~' || p.startsWith('~/') ? path.join(userHome, p.slice(1)) : p).replace(/^\$(?:HOME\b|\{HOME\})/, userHome);
   const out: MailCommandPart[] = [];
   const bases: string[] = [];
@@ -315,7 +315,7 @@ export function mailCommandParts(command: string, userHome: string, base = userH
 // Where a shell finds a program named without a folder: the first
 // executable file of that name on PATH, and the folders before it on PATH,
 // where one of that name made later would run instead.
-export function onPath(name: string, envPath: string | undefined = process.env.PATH): { found?: string; before: string[] } {
+function onPath(name: string, envPath: string | undefined = process.env.PATH): { found?: string; before: string[] } {
   const before: string[] = [];
   for (const dir of (envPath ?? '').split(path.delimiter)) {
     if (!dir || !path.isAbsolute(dir)) continue;
@@ -664,7 +664,7 @@ export function decisionPaths(files: unknown[], userHome: string = os.homedir())
   return files.map((f) => (typeof f === 'string' && f.trim().length > 0 && f.length < 4096 && !f.includes('\0') ? path.resolve(userHome, f === '~' || f.startsWith('~/') ? path.join(userHome, f.slice(1)) : f) : undefined));
 }
 
-export function mailDecisionProtection(home: string, userHome: string = os.homedir()): Outside {
+function mailDecisionProtection(home: string, userHome: string = os.homedir()): Outside {
   const trees = new Set<string>();
   const links = new Set<string>();
   const dataDirs = [path.resolve(home), resolved(home)];
