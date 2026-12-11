@@ -423,6 +423,16 @@ pub(crate) enum MenuAction {
         url: String,
         action: String,
     },
+    // A PR tab's Auto-fix menu: the wand for this PR, and the default for
+    // PRs a thread opens (the runner's `prAutoFix`).
+    PrAutoFix {
+        url: String,
+        thread_id: String,
+        on: bool,
+    },
+    PrAutoFixDefault {
+        on: bool,
+    },
 }
 
 /// The app's window of files read so far and folders looked at lives in
@@ -1277,6 +1287,23 @@ impl SidePane {
             }
             MenuAction::PrReview { url, action } => {
                 self.pr_menu_action(&url, &action, None, window, cx)
+            }
+            // Only a change: the one it's on already, picked again, asks nothing.
+            MenuAction::PrAutoFix { url, thread_id, on } => {
+                let changes = self
+                    .pr_tab_watch(&url, self.thread(cx))
+                    .is_some_and(|(_, now, pending)| !pending && now != on);
+                if changes {
+                    self.press_pr_watch(thread_id, url, on, cx);
+                }
+            }
+            MenuAction::PrAutoFixDefault { on } => {
+                if let Some(app) = self.app.upgrade() {
+                    app.update(cx, |app, cx| {
+                        app.update_runner_settings(serde_json::json!({ "prAutoFix": on }), cx)
+                    });
+                }
+                cx.notify();
             }
             MenuAction::OpenThreadInPanel { id } => {
                 if let Some(app) = self.app.upgrade() {

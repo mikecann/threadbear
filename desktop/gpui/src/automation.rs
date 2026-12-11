@@ -733,6 +733,17 @@ fn step(
             }
             Ok(json!(offers))
         }
+        // The Auto-fix menu of the PR tab on show: what it offers, and with
+        // `click`, one of its items chosen (pr_view.rs).
+        "pr-auto-fix" => {
+            let side = app.read(cx).side.clone();
+            let click = cmd["click"].as_str().map(str::to_owned);
+            let said = side.update(cx, |side, cx| {
+                side.auto_fix_command(click.as_deref(), window, cx)
+            })?;
+            window.render_frame(cx);
+            Ok(json!(said))
+        }
         // The keys beside the buttons as if ⌘ were held (key_hints.rs).
         "hints" => {
             let on = cmd["on"].as_bool().unwrap_or(true);

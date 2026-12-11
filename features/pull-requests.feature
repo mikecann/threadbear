@@ -53,13 +53,26 @@ Feature: Pull requests open beside the thread
 
   # The wand of the PR's row in Highlights, where a PR is looked at too
   # (Mike looked for it there, 11 Dec 2026). One wand: both show the same.
+  # The button says on or off and opens a menu, as Merge's does.
   @pane.prs @pr-row
   Scenario: Auto-fix is turned on from the PR's tab, and its Highlights row shows it
     When I follow the PR link "https://github.com/acme/app/pull/72" in the thread
     Then the PR's auto-fix is off
-    When I press the PR's button "Auto-fix is off. Click to have this thread fix this PR's conflicts, failing CI and review comments as they come."
+    When I press the PR's button "Auto-fix is off for this pull request. Click to have this thread fix its conflicts, failing CI and review comments as they come, or to change the default."
+    Then the open menu offers "On for this pull request"
+    When I choose "On for this pull request" from the PR's Auto-fix menu
     Then the PR's auto-fix is on
     And the PR's row in Highlights has its wand on
+
+  # The default is the runner's (Settings > Code review > Pull requests),
+  # set from the same menu.
+  @pane.prs @pr-row
+  Scenario: The Auto-fix menu sets whether pull requests a thread opens are fixed
+    When I follow the PR link "https://github.com/acme/app/pull/72" in the thread
+    Then the PR's auto-fix default is on
+    When I choose "Off unless I turn it on" from the PR's Auto-fix menu
+    Then the PR's auto-fix default is off
+    And the PR's auto-fix is off
 
   # Without a row for it in the thread's Highlights there'd be nowhere to
   # turn the wand off again once the tab is closed.

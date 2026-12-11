@@ -5,7 +5,7 @@ import type { Dump } from '../support/driver.ts';
 
 // A PR open as a dock panel (`prPanels` in the GPUI app's dump).
 type PrDump = { url: string; tab?: string | null; busy?: string | null; error?: string | null; pr: { title: string; state: string; status: string; checks: string; failed?: string | null; files: string[]; filesLater?: boolean; activity: string[]; diffHighlights?: { syntaxLines: number; wordDiffLines: number } } | string };
-type PrPanelEntry = { id: string; url: string; title?: string | null; tip?: string | null; showing: boolean; floating: boolean; perThread: boolean; pr: PrDump; autoFix?: { on: boolean; pending: boolean } | null };
+type PrPanelEntry = { id: string; url: string; title?: string | null; tip?: string | null; showing: boolean; floating: boolean; perThread: boolean; pr: PrDump; autoFix?: { on: boolean; pending: boolean; default?: boolean | null } | null };
 const prPanels = (d: Dump): PrPanelEntry[] => ((d as unknown as { prPanels?: PrPanelEntry[] }).prPanels ?? []);
 const pr = (d: Dump): PrDump | undefined => prPanels(d).find((p) => p.showing)?.pr;
 const loaded = (d: Dump) => {
@@ -69,6 +69,16 @@ Then("the PR's auto-fix is {word}", async function (this: ThreadbearWorld, state
     const a = autoFix(d);
     return Boolean(loaded(d) && a && !a.pending && a.on === (state === 'on'));
   });
+});
+
+// The button's menu (`pr-auto-fix`): an item of it chosen, the Default's too.
+When("I choose {string} from the PR's Auto-fix menu", async function (this: ThreadbearWorld, item: string) {
+  await this.until('the PR with its Auto-fix button', (d) => Boolean(loaded(d) && autoFix(d)));
+  await this.app.do({ cmd: 'pr-auto-fix', click: item });
+});
+
+Then("the PR's auto-fix default is {word}", async function (this: ThreadbearWorld, state: string) {
+  await this.until(`the PR's auto-fix default ${state}`, (d) => autoFix(d)?.default === (state === 'on'));
 });
 
 Then('the PR has no auto-fix button', async function (this: ThreadbearWorld) {
