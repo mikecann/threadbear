@@ -342,15 +342,6 @@ Then('Grok in Main is a {word} login', async function (this: ThreadbearWorld, ro
   await this.until(`Grok is ${role}`, (d) => usage(d)?.pools?.find((p) => p.id === 'main')?.backup?.['grok-main'] === (role === 'backup'));
 });
 
-When('an OpenCode login with API spend is added', async function (this: ThreadbearWorld) {
-  const { accounts } = answer(await this.app.do({ cmd: 'mock', method: 'accounts', params: {} })) as { accounts: object[] };
-  await this.app.do({
-    cmd: 'mock',
-    method: 'accounts',
-    params: { accounts: [...accounts, { id: 'opencode-main', provider: 'opencode', title: 'OpenCode', configDir: '~/.config/opencode', models: [{ id: 'google/gemini-4-neon', model: 'google/gemini-4-neon', title: 'google/gemini-4-neon' }] }] },
-  });
-});
-
 Then('in the {string} card, {string} shows spend badge {string} and line {string}', async function (this: ThreadbearWorld, card: string, name: string, badge: string, line: string) {
   await this.until(`${name} in ${card} showing ${badge} and ${line}`, (d) => {
     const l = login(d, card, name);

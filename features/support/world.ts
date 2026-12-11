@@ -176,6 +176,10 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   // The mock's PR among the thread's Highlights, as one it linked to is.
   if (pickle.tags.some((t) => t.name === '@pr-row')) process.env.TB_MOCK_PR_ROW = '1';
   else delete process.env.TB_MOCK_PR_ROW;
+  // The new-thread page can read spend before the Usage panel opens. Seed the
+  // demo OpenCode login before the app starts so that first read includes it.
+  if (pickle.tags.some((t) => t.name === '@opencode-spend')) process.env.TB_MOCK_OPENCODE_SPEND = '1';
+  else delete process.env.TB_MOCK_OPENCODE_SPEND;
   // The Recipes view: seeds the mock's sample recipes and demo runs.
   if (pickle.tags.some((t) => t.name === '@recipes')) process.env.TB_MOCK_RECIPES = '1';
   else delete process.env.TB_MOCK_RECIPES;

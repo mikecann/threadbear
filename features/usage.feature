@@ -76,10 +76,9 @@ Feature: The Usage panel and its honey pot
   # Option A of Mike's 27 Nov 2026 review: OpenCode has no weekly quota for
   # pay-as-you-go API keys, so its row shows today's spend badge, today/week
   # spend, and expands to a 7-day chart and Google vs OpenCode breakdown.
-  @usage.pools
+  @usage.pools @opencode-spend
   Scenario: An OpenCode login shows its API spend inline and breaks it down when opened
-    When an OpenCode login with API spend is added
-    And I click the honey pot in the activity bar
+    When I click the honey pot in the activity bar
     Then in the "Not in a pool" card, "OpenCode" shows spend badge "$37" and line "$36.52 today · $50.03 this week"
     When I click "opencode-main"'s row in the Usage panel
     Then in the "Not in a pool" card, "OpenCode" is open
