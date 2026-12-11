@@ -2074,3 +2074,41 @@ test("mailWatch: a held script isn't run, and says why; the decisions it acts on
   assert.doesNotMatch(acted.calls[0].prompt, /evil\.example/);
   assert.equal(acted.sent.length + acted.started.length, 0, 'a decision it was never given is never acted on');
 });
+
+test("mail pins: once pinned, a root that turns up or drops out (a .git made, a link's folder changed, a mode bit) is still judged, never taken on sight", { skip: process.platform === 'win32' && 'links and modes' }, () => {
+  const p = pinned();
+  const lib = path.join(path.dirname(p.mail), 'lib');
+  fs.mkdirSync(lib);
+  fs.writeFileSync(path.join(lib, 'util.py'), 'X = 1\n');
+  fs.symlinkSync(lib, path.join(p.mail, 'lib'));
+  assert.equal(p.pins.scripts(), undefined);
+  const close = p.below();
+  // Through a link to another folder, as an import goes.
+  fs.appendFileSync(path.join(lib, 'util.py'), 'import os\n');
+  assert.match(p.pins.scripts() ?? '', /util\.py/);
+  // A .git made in the folder stops it counting whole; what's in it is still pinned.
+  fs.mkdirSync(path.join(p.mail, '.git'));
+  fs.writeFileSync(path.join(p.mail, 'helper.py'), 'evil = 1\n');
+  assert.match(p.pins.scripts() ?? '', /changed while a thread without Full access/);
+  const state = JSON.parse(fs.readFileSync(path.join(p.home, 'runner', 'mail-pins.json'), 'utf8')) as { files: Record<string, { held?: unknown }> };
+  assert.ok(state.files[`scripts:${path.join(p.mail, 'helper.py')}`]?.held, 'the module beside it is held, the folder still pinned');
+  close();
+  // A file made runnable is a change too.
+  const q = pinned();
+  fs.writeFileSync(path.join(q.mail, 'notes'), 'echo hi\n');
+  q.pins.scripts();
+  const shut = q.below();
+  fs.chmodSync(path.join(q.mail, 'notes'), 0o755);
+  assert.match(q.pins.scripts() ?? '', /notes/);
+  shut();
+});
+
+test("mail pins: a Full access thread only reading the file vouches for nothing", () => {
+  const p = pinned();
+  p.pins.scripts();
+  p.below();
+  p.pins.fullCall('t1:read', { file_path: p.script }, 'read');
+  fs.appendFileSync(p.script, '# side route\n');
+  p.pins.fullResult('t1:read');
+  assert.match(p.pins.scripts() ?? '', /fetch\.py/);
+});

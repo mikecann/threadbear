@@ -34,6 +34,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { atomicWriteFileSync, readJsonSync } from './fsutil.ts';
 import type { Logger } from './log.ts';
+import { peekRunnerJson } from './config.ts';
 import { mailDecisionFiles, mailScriptProtection } from './secrets-guard.ts';
 
 // A ctime and the runner's clock can be a little apart (a write lands just
@@ -66,7 +67,11 @@ type Pin = {
   held?: { sha: string | null; at: number };
 };
 
-type FileShape = { version: 1; scripts: string[]; decisions: string[]; files: Record<string, Pin> };
+// `configs`: what runner.json said each was pinned for (the commands, the
+// decisions' list). While that's unchanged the roots only grow: one that
+// turns up later (a program found earlier on PATH, a folder no longer
+// counted whole) is judged as a change, never taken on first sight.
+type FileShape = { version: 1; scripts: string[]; decisions: string[]; files: Record<string, Pin>; configs?: { scripts?: string; decisions?: string } };
 
 type Seen = { sha: string | null; real?: string; way: Record<string, string>; sig?: string; ctime: number; text?: string; buf?: Buffer };
 
@@ -74,24 +79,38 @@ function sha256(b: Buffer | string): string {
   return crypto.createHash('sha256').update(b).digest('hex');
 }
 
-// Each part of the way to `p`, as written (links by their own entry) and,
-// when it's reached through one, as the disk has it.
-function wayTo(p: string, real: string | undefined): Record<string, string> {
+// Each entry met on the way to `p`, each link by its own entry and then
+// where it leads, hop by hop (a link in the middle of a chain too), with its
+// `dev:ino`.
+function wayTo(p: string): Record<string, string> {
   const out: Record<string, string> = {};
-  const add = (q: string) => {
-    let at = path.parse(q).root;
-    for (const part of q.slice(at.length).split(path.sep).filter(Boolean)) {
-      at = path.join(at, part);
-      try {
-        const st = fs.lstatSync(at);
-        out[at] = `${st.dev}:${st.ino}`;
-      } catch {
-        break;
-      }
+  let rest = path.resolve(p).slice(path.parse(path.resolve(p)).root.length).split(path.sep).filter(Boolean);
+  let at = path.parse(path.resolve(p)).root;
+  for (let hops = 0; rest.length && hops < 400; ) {
+    const next = path.join(at, rest[0]);
+    let st: fs.Stats;
+    try {
+      st = fs.lstatSync(next);
+    } catch {
+      break;
     }
-  };
-  add(path.resolve(p));
-  if (real && real !== path.resolve(p)) add(real);
+    out[next] = `${st.dev}:${st.ino}`;
+    if (!st.isSymbolicLink()) {
+      at = next;
+      rest = rest.slice(1);
+      continue;
+    }
+    hops++;
+    let to: string;
+    try {
+      to = fs.readlinkSync(next);
+    } catch {
+      break;
+    }
+    const target = path.resolve(at, to);
+    rest = [...target.slice(path.parse(target).root.length).split(path.sep).filter(Boolean), ...rest.slice(1)];
+    at = path.parse(target).root;
+  }
   return out;
 }
 
@@ -117,7 +136,7 @@ function look(p: string, prev: Pin | undefined, keepText: boolean): Seen {
       up = path.dirname(up);
       ctime = ctimeOf(up);
     }
-    return { sha: null, way: wayTo(p, undefined), ctime: ctime ?? 0 };
+    return { sha: null, way: wayTo(p), ctime: ctime ?? 0 };
   }
   let real: string;
   try {
@@ -125,18 +144,22 @@ function look(p: string, prev: Pin | undefined, keepText: boolean): Seen {
   } catch {
     real = path.resolve(p);
   }
-  const way = wayTo(p, real);
+  const way = wayTo(p);
+  // Whether it can be run as a program is part of what it is.
+  const x = st.mode & 0o111 ? ':x' : '';
   const sig = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.dev}:${st.ino}`;
   if (st.isDirectory()) return { sha: `dir:${real}`, real, way, sig, ctime: st.ctimeMs };
   if (!st.isFile()) return { sha: 'odd', real, way, sig, ctime: st.ctimeMs };
-  if (prev && prev.sig === sig && prev.real === real && prev.sha && (!keepText || prev.text !== undefined)) return { sha: prev.sha, real, way, sig, ctime: st.ctimeMs, text: prev.text };
+  const sig2 = `${sig}${x}`;
+  if (prev && prev.sig === sig2 && prev.real === real && prev.sha && (!keepText || prev.text !== undefined)) return { sha: prev.sha, real, way, sig: sig2, ctime: st.ctimeMs, text: prev.text };
   // Opened without waiting: a FIFO swapped in would otherwise hold the runner.
   let fd: number | undefined;
   try {
     fd = fs.openSync(real, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
     const fst = fs.fstatSync(fd);
     if (!fst.isFile()) return { sha: 'odd', real, way, sig, ctime: fst.ctimeMs };
-    if (fst.size > MAX_HASHED_BYTES) return { sha: `big:${fst.size}:${fst.mtimeMs}:${fst.ino}`, real, way, sig, ctime: fst.ctimeMs };
+    // Too big to hash each time: any change to it at all, its ctime included.
+    if (fst.size > MAX_HASHED_BYTES) return { sha: `big:${fst.size}:${fst.mtimeMs}:${fst.ctimeMs}:${fst.ino}${x}`, real, way, sig: sig2, ctime: fst.ctimeMs };
     const buf = Buffer.alloc(fst.size);
     let got = 0;
     while (got < buf.length) {
@@ -145,7 +168,7 @@ function look(p: string, prev: Pin | undefined, keepText: boolean): Seen {
       got += n;
     }
     const bytes = buf.subarray(0, got);
-    return { sha: sha256(bytes), real, way, sig, ctime: fst.ctimeMs, ...(keepText && got <= MAX_TEXT ? { text: bytes.toString('utf8') } : {}), buf: bytes };
+    return { sha: sha256(bytes) + x, real, way, sig: sig2, ctime: fst.ctimeMs, ...(keepText && got <= MAX_TEXT ? { text: bytes.toString('utf8') } : {}), buf: bytes };
   } catch {
     return { sha: 'odd', real, way, sig, ctime: st.ctimeMs };
   } finally {
@@ -187,11 +210,20 @@ function changeable(p: string): boolean {
   }
 }
 
-// What a folder of scripts holds, every file under it (not through a link
-// to another folder), up to MAX_FILES.
+// What a folder of scripts holds, every file under it, through a link to
+// another folder too (an import goes through it; each real folder once),
+// up to MAX_FILES.
 function under(dir: string): { files: string[]; cut: boolean } {
   const files: string[] = [];
+  const visited = new Set<string>();
   const walk = (d: string): boolean => {
+    try {
+      const real = fs.realpathSync.native(d);
+      if (visited.has(real)) return true;
+      visited.add(real);
+    } catch {
+      return true;
+    }
     let names: fs.Dirent[];
     try {
       names = fs.readdirSync(d, { withFileTypes: true });
@@ -203,7 +235,15 @@ function under(dir: string): { files: string[]; cut: boolean } {
       const p = path.join(d, n.name);
       if (files.length >= MAX_FILES) return false;
       files.push(p);
-      if (n.isDirectory() && !walk(p)) return false;
+      let folder = n.isDirectory();
+      if (n.isSymbolicLink()) {
+        try {
+          folder = fs.statSync(p).isDirectory();
+        } catch {
+          folder = false;
+        }
+      }
+      if (folder && !walk(p)) return false;
     }
     return true;
   };
@@ -254,21 +294,29 @@ export class MailPins {
       scripts: Array.isArray(raw?.scripts) ? raw.scripts.filter((x) => typeof x === 'string') : [],
       decisions: Array.isArray(raw?.decisions) ? raw.decisions.filter((x) => typeof x === 'string') : [],
       files: raw?.files && typeof raw.files === 'object' ? raw.files : {},
+      ...(raw?.configs && typeof raw.configs === 'object' ? { configs: raw.configs } : {}),
     };
   }
 
   // Why the watcher's commands shouldn't run now, or undefined.
   scripts(): string | undefined {
     const roots = mailScriptProtection(this.o.home, this.userHome, this.o.envPath).trees.filter(changeable);
-    const held = this.check('scripts', roots);
+    let config = '';
+    try {
+      const mw = peekRunnerJson(this.o.home).mailWatch;
+      config = JSON.stringify([mw?.command, mw?.watchCommand, mw?.markCommand]);
+    } catch {
+      // Unreadable: as no commands.
+    }
+    const held = this.check('scripts', roots, config);
     if (!held.length) return undefined;
-    return `The email watcher's script ${held[0]} changed while a thread without Full access was running, so the watcher doesn't run it until that change is vouched for. If it's a change you meant, have a Full access thread look at it and touch the file (touch '${held[0]}'), or make the change again with no thread below Full access running.`;
+    return `The email watcher's script ${held[0]} changed while a thread without Full access was running, so the watcher doesn't run its commands until that change is vouched for. If it's a change you meant, have a Full access thread look at it and touch that file.`;
   }
 
   // Each decisions file's text as last vouched for (undefined: none).
   decisions(files: string[]): (string | undefined)[] {
     const paths = files.map((f) => path.resolve(this.userHome, f === '~' || f.startsWith('~/') ? path.join(this.userHome, f.slice(1)) : f));
-    this.check('decisions', paths);
+    this.check('decisions', paths, JSON.stringify(paths));
     return paths.map((p) => {
       const pin = this.state.files[`decisions:${p}`];
       return pin && pin.sha !== null ? pin.text : undefined;
@@ -290,7 +338,9 @@ export class MailPins {
   // and its result: one that names a pinned file or its folder is when a
   // change there is its. Checked again once it's done, so the change is
   // taken while that's known.
-  fullCall(id: string, input: unknown): void {
+  fullCall(id: string, input: unknown, kind?: string): void {
+    // Reading or searching changes nothing.
+    if (kind === 'read' || kind === 'search' || kind === 'web' || kind === 'todo' || kind === 'image') return;
     let text: string;
     try {
       text = (typeof input === 'string' ? input : JSON.stringify(input) ?? '').slice(0, 200_000).toLowerCase();
@@ -368,7 +418,9 @@ export class MailPins {
     const now = this.now();
     const names = this.namesFor(kind, p, root);
     for (const c of this.fullCalls.values()) {
-      if (t < c.start - this.slack || t > (c.end ?? now) + this.slack) continue;
+      // One whose result never came counts for an hour at most.
+      const end = c.end ?? Math.min(now, c.start + FULL_CALL_MAX_MS);
+      if (t < c.start - this.slack || t > end + this.slack) continue;
       for (const n of names) if (c.text.includes(n)) return true;
     }
     return false;
@@ -381,12 +433,26 @@ export class MailPins {
 
   // Looks at each root (a file, or a folder and everything under it) and
   // takes what changed that it can vouch for. The files held back.
-  private check(kind: 'scripts' | 'decisions', roots: string[]): string[] {
-    const known = new Set(this.state[kind]);
+  private check(kind: 'scripts' | 'decisions', roots: string[], config: string): string[] {
     const held: string[] = [];
     let dirty = false;
-    for (const root of [...new Set(roots)]) {
-      const first = !known.has(root);
+    // Named anew (an upgrade, or the commands changed in runner.json, which
+    // only Mike or a Full access thread can write): taken as they are.
+    const fresh = this.state.configs?.[kind] !== config;
+    if (fresh) {
+      this.state[kind] = [];
+      for (const key of Object.keys(this.state.files)) if (key.startsWith(`${kind}:`)) delete this.state.files[key];
+      this.state.configs = { ...this.state.configs, [kind]: config };
+      dirty = true;
+    }
+    const known = new Set(this.state[kind]);
+    for (const root of [...new Set([...roots, ...this.state[kind]])]) {
+      const first = fresh && !known.has(root);
+      if (!known.has(root)) {
+        this.state[kind].push(root);
+        known.add(root);
+        dirty = true;
+      }
       const seen = look(root, this.state.files[`${kind}:${root}`], kind === 'decisions');
       let paths = [root];
       if (kind === 'scripts' && seen.sha?.startsWith('dir:')) {
@@ -401,24 +467,18 @@ export class MailPins {
       const prefix = `${kind}:${root}${path.sep}`;
       for (const key of Object.keys(this.state.files)) if (key.startsWith(prefix)) paths.push(key.slice(kind.length + 1));
       paths = [...new Set(paths)];
-      if (first) {
-        this.state[kind].push(root);
-        known.add(root);
-        dirty = true;
-      }
       for (const p of paths) {
         const key = `${kind}:${p}`;
         const pin = this.state.files[key];
         const now = p === root ? seen : look(p, pin, kind === 'decisions');
         const keep = (): Pin => ({ sha: now.sha, ...(now.real ? { real: now.real } : {}), way: now.way, ...(now.sig ? { sig: now.sig } : {}), ...(now.text !== undefined ? { text: now.text } : {}) });
-        if (first || !pin) {
-          // Never seen: a root named for the first time is taken as it is;
-          // a new file in a pinned folder is a change from nothing.
-          if (first) {
-            this.state.files[key] = keep();
-            dirty = true;
-            continue;
-          }
+        // Never seen: a root named for the first time is taken as it is;
+        // a new file in a pinned folder is a change from nothing, and
+        // nothing still there is just noted.
+        if (first || (!pin && now.sha === null)) {
+          this.state.files[key] = keep();
+          dirty = true;
+          continue;
         }
         if (pin && pin.sha === now.sha && pin.real === now.real) {
           // The same bytes: a way or a time that moved is just noted.

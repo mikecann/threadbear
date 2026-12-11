@@ -198,22 +198,26 @@ export function mailCommandParts(command: string, userHome: string, base = userH
   for (const all of shellCommands(command)) {
     let words = all;
     let i = 0;
+    // `env -C` changes folder for its own command only.
+    let here = base;
     for (;;) {
       while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i])) i++;
       const name = path.basename(words[i] ?? '');
       const takes = WRAPPERS[name];
       if (!takes || i >= words.length) break;
+      // The wrapper is a program that runs too, found on PATH or named.
+      out.push({ words: [words[i]], program: words[i], base: here });
       i++;
       // `timeout 30 cmd`: its duration is a word of its own.
       let durations = name === 'timeout' ? 1 : 0;
       while (i < words.length) {
         const w = words[i];
         if (takes.includes(w)) {
-          if ((name === 'env' && (w === '-C' || w === '--chdir')) && words[i + 1]) base = path.resolve(base, tilde(words[i + 1]));
+          if ((name === 'env' && (w === '-C' || w === '--chdir')) && words[i + 1]) here = path.resolve(here, tilde(words[i + 1]));
           i += 2;
         } else if (w.startsWith('-') && w !== '-') {
           const chdir = /^--chdir=(.+)$/.exec(w);
-          if (name === 'env' && chdir) base = path.resolve(base, tilde(chdir[1]));
+          if (name === 'env' && chdir) here = path.resolve(here, tilde(chdir[1]));
           // `env -S 'python3 x.py'` splits its string into the command.
           if (name === 'env' && (w === '-S' || w === '--split-string') && words[i + 1] !== undefined) {
             words = [...words.slice(0, i), ...shellCommands(words[i + 1]).flat(), ...words.slice(i + 2)];
@@ -233,13 +237,13 @@ export function mailCommandParts(command: string, userHome: string, base = userH
       base = path.resolve(base, tilde(rest.find((w, n) => n > 0 && !w.startsWith('-')) ?? '~'));
       continue;
     }
-    out.push({ words: rest, program, base });
+    out.push({ words: rest, program, base: here });
     if (program && SHELLS.test(path.basename(program)) && depth < 3) {
       // The first option with a c in it (`-c`, `-lc`, `-ec`) takes the string.
       for (let n = 1; n < rest.length; n++) {
         if (!rest[n].startsWith('-')) break;
         if (/^-[a-z]*c[a-z]*$/i.test(rest[n]) && rest[n + 1] !== undefined) {
-          out.push(...mailCommandParts(rest[n + 1], userHome, base, depth + 1));
+          out.push(...mailCommandParts(rest[n + 1], userHome, here, depth + 1));
           break;
         }
       }

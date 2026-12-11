@@ -294,6 +294,15 @@ export class MailWatch {
   }
 
   start(): void {
+    // What the commands and decisions are now is pinned straight away, not
+    // at the first look a minute in (or the first email, for the decisions).
+    try {
+      this.d.pins?.scripts();
+      const settings = this.d.settings();
+      if (settings?.decisions?.length) this.d.pins?.decisions(settings.decisions);
+    } catch (e) {
+      this.d.log.warn('email watch: could not pin its scripts', { error: String((e as Error)?.message ?? e) });
+    }
     const tick = () => {
       if (this.stopped) return;
       void this.lookLogged().finally(() => {
@@ -613,7 +622,11 @@ export class MailWatch {
   }
 
   private async markDecisions(settings: MailWatchSettings, decisions: MailDecision[]): Promise<void> {
-    const command = settings.markCommand?.trim();
+    // As runner.json says now: one removed while the model sorted is no
+    // longer protected, so it isn't run (Codex's review, 11 Dec 2026).
+    const now = this.d.settings();
+    const command = now?.enabled === false ? undefined : now?.markCommand?.trim();
+    if (command !== settings.markCommand?.trim()) return;
     if (!command || !decisions.length || this.gaveUp) return;
     const env = { THREADBEAR_MAIL_STATE: path.join(this.d.home, 'runner', 'mail-watch-source.json') };
     let ran: (() => void) | undefined;
@@ -1040,7 +1053,8 @@ function readDecisions(files: string[], userHome = os.homedir(), pins?: { decisi
   const pinned = pins?.decisions(files);
   for (const [i, f] of files.entries()) {
     if (left <= 0) break;
-    const p = f.startsWith('~/') ? path.join(userHome, f.slice(2)) : f;
+    // From the user's home, as the pins and the path guard read it.
+    const p = path.resolve(userHome, f.startsWith('~/') ? path.join(userHome, f.slice(2)) : f);
     try {
       const text = (pinned ? (pinned[i] ?? '') : fs.readFileSync(p, 'utf8')).trim();
       if (!text) continue;

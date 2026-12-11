@@ -564,7 +564,12 @@ test("a mail command's script is found after a cd, on PATH, in sh -c and behind 
   set({ command: `cd ${mail} && python3 ./fetch.py`, watchCommand: `cd ${mail}; exec /usr/bin/env -i python3 bell.py` });
   let got = mailScriptProtection(data, userHome, '');
   assert.deepEqual(got.unknown, []);
-  assert.deepEqual(got.trees.sort(), [mail, path.join(mail, 'bell.py'), path.join(mail, 'fetch.py')].sort());
+  assert.deepEqual(got.trees.sort(), [mail, path.join(mail, 'bell.py'), path.join(mail, 'fetch.py'), '/usr/bin/env'].sort(), 'a wrapper named by its path runs too');
+  // `env -C` moves only its own command.
+  fs.writeFileSync(path.join(userHome, 'two.py'), '# two\n');
+  set({ command: `env -C ${mail} python3 fetch.py; python3 two.py` });
+  got = mailScriptProtection(data, userHome, '');
+  assert.ok(got.trees.includes(path.join(mail, 'fetch.py')) && got.trees.includes(path.join(userHome, 'two.py')), got.trees.join(' '));
   // A program found on PATH: that file, and its name in the PATH folders before it.
   set({ command: 'FOO=1 nice -n 5 fetch-mail --json' });
   got = mailScriptProtection(data, userHome, envPath);
