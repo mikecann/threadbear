@@ -340,10 +340,11 @@ function mailCommandParts(command: string, userHome: string, base = userHome, de
 // where one of that name made later would run instead.
 // A relative folder on it (`PATH=./bin:$PATH`) is from where the command
 // runs (`base`).
+// An empty entry is that folder too, as a shell has it (a PATH of nothing
+// at all has none).
 function onPath(name: string, envPath: string | undefined, base: string): { found?: string; before: string[] } {
   const before: string[] = [];
-  for (const entry of (envPath ?? '').split(path.delimiter)) {
-    if (!entry) continue;
+  for (const entry of envPath ? envPath.split(path.delimiter) : []) {
     const dir = path.resolve(base, entry);
     const file = path.join(dir, name);
     try {
@@ -467,13 +468,16 @@ export type Outside = { trees: string[]; links: string[] };
 // change by a side route isn't run. What a script loads from elsewhere
 // (installed packages, a virtual environment) isn't covered by either
 // (docs/protocol/outside.md).
-export function mailScriptProtection(home: string, userHome: string = os.homedir(), envPath: string | undefined = process.env.PATH): Outside & { shared: string[]; unknown: string[]; folders: string[] } {
+export function mailScriptProtection(home: string, userHome: string = os.homedir(), envPath: string | undefined = process.env.PATH): Outside & { shared: string[]; unknown: string[]; folders: string[]; commands?: unknown[] } {
   const trees = new Set<string>();
   const links = new Set<string>();
   const shared = new Set<string>();
   const folderSet = new Set<string>();
   const unknown: string[] = [];
-  const done = () => ({ trees: [...trees], links: [...links], shared: [...shared], unknown, folders: [...folderSet] });
+  // `commands`: runner.json's, from the same read (undefined: it couldn't
+  // be read), so the pins judge what was protected.
+  let commands: unknown[] | undefined;
+  const done = () => ({ trees: [...trees], links: [...links], shared: [...shared], unknown, folders: [...folderSet], ...(commands ? { commands } : {}) });
   let json: ReturnType<typeof peekRunnerJson>;
   try {
     json = peekRunnerJson(home);
@@ -481,6 +485,7 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
     return done();
   }
   const mw = json.mailWatch;
+  commands = [mw?.command, mw?.watchCommand, mw?.markCommand];
   if (!mw || typeof mw !== 'object') return done();
   const dataDirs = [path.resolve(home), resolved(home)];
   const inData = (p: string) => dataDirs.some((d) => exactlyInside(p, d));
@@ -535,7 +540,16 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
         if (inData(shadow)) continue;
         if (exists(dir)) {
           if (swappable(shadow)) trees.add(shadow);
-          for (const l of linksOnTheWay(shadow).links) if (!inData(l) && swappable(l)) links.add(l);
+          const way = linksOnTheWay(shadow);
+          for (const l of way.links) if (!inData(l) && swappable(l)) links.add(l);
+          // A PATH folder that's a link: the name where it leads too, and
+          // the first folder there that's missing (Gemini's fourth review).
+          if (way.end !== shadow && !inData(way.end)) {
+            let gone = way.end;
+            while (path.dirname(gone) !== gone && !exists(path.dirname(gone))) gone = path.dirname(gone);
+            if (exists(path.dirname(way.end))) trees.add(way.end);
+            else if (!tooWide(gone)) trees.add(gone);
+          }
           continue;
         }
         let missing = dir;

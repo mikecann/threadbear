@@ -64,7 +64,7 @@ type Pin = {
   // A decisions file's text as pinned.
   text?: string;
   // A change not vouched for: what it is, and when it was first made.
-  held?: { sha: string | null; at: number };
+  held?: { sha: string | null; at: number; own?: number };
 };
 
 // `configs`: what runner.json said each was pinned for (the commands, the
@@ -278,7 +278,15 @@ function compiledCopyIn(p: string, root: string): boolean {
   if (!/\.py[co](?:\.\d+)?$/i.test(p) || path.basename(path.dirname(p)) !== '__pycache__') return false;
   try {
     if (!fs.lstatSync(p).isFile()) return false;
-    if (!fs.statSync(path.join(path.dirname(path.dirname(p)), `${path.basename(p).split('.')[0]}.py`)).isFile()) return false;
+    // `audit.v2.cpython-312.opt-1.pyc` is `audit.v2.py`'s.
+    const source = path.basename(p).replace(/\.py[co](?:\.\d+)?$/i, '').replace(/\.[a-z]+-?\d+(?:\.opt-\d+)?$/i, '');
+    if (!fs.statSync(path.join(path.dirname(path.dirname(p)), `${source}.py`)).isFile()) return false;
+    // No link from the root down, the root included: one swapped in for
+    // the folder isn't where Python wrote (Codex's fourth review).
+    for (let q = path.dirname(p); ; q = path.dirname(q)) {
+      if (fs.lstatSync(q).isSymbolicLink()) return false;
+      if (q === root || path.dirname(q) === q) break;
+    }
     const real = fs.realpathSync.native(p);
     const top = fs.realpathSync.native(root);
     return real === path.join(top, path.relative(root, p)) && real.startsWith(top + path.sep);
@@ -290,8 +298,11 @@ function compiledCopyIn(p: string, root: string): boolean {
 // A data file: what a command may write beside itself as it runs (a state
 // file). Never something that reads as code by its name, its `#!` or its
 // mode.
+// Only by a name that reads as data, too: a `settings.conf` a shell script
+// sources is code (Codex's fourth review).
+const DATA_NAME = /\.(?:json|jsonl|ndjson|txt|log|db|sqlite|sqlite3|db-wal|db-shm|sqlite-wal|sqlite-shm|csv|tsv|state|lock|pid|cache|tmp|xml|eml|mbox|bak)$/i;
 function isData(p: string, buf: Buffer | undefined): boolean {
-  if (CODE_NAME.test(p)) return false;
+  if (CODE_NAME.test(p) || !DATA_NAME.test(p)) return false;
   if (buf && buf.length >= 2 && buf[0] === 0x23 && buf[1] === 0x21) return false;
   try {
     if (fs.statSync(p).mode & 0o111) return false;
@@ -336,21 +347,21 @@ export class MailPins {
   }
 
   // Why the watcher's commands shouldn't run now, or undefined.
-  scripts(): string | undefined {
+  // `run`: the command about to run, which has to be one runner.json has.
+  scripts(run?: string): string | undefined {
     // And each link on the way to one, by its own name: repointed, what
     // it leads to is a change (Codex's second review).
     this.reload();
-    let config: string;
-    try {
-      const mw = peekRunnerJson(this.o.home).mailWatch;
-      config = JSON.stringify([mw?.command, mw?.watchCommand, mw?.markCommand]);
-    } catch {
-      // Unreadable for a moment (being written): what's pinned, as it is.
-      config = this.state.configs?.scripts ?? '';
-    }
     const named = mailScriptProtection(this.o.home, this.userHome, this.o.envPath);
+    // Unreadable for a moment (being written): what's pinned, as it is.
+    const config = named.commands ? JSON.stringify(named.commands) : (this.state.configs?.scripts ?? '');
     const roots = [...named.trees, ...named.links].filter(changeable);
     const held = this.check('scripts', roots, config, named.folders);
+    // The command about to run, read before runner.json changed: not what
+    // was checked (Codex's fourth review). The next look runs the new one.
+    if (!held.length && run !== undefined && !(named.commands ?? []).some((c) => typeof c === 'string' && c.trim() === run.trim())) {
+      return "The email watcher's commands changed in runner.json as it looked; they run from its next look.";
+    }
     if (!held.length) return undefined;
     return `The email watcher's script ${held[0]} changed while a thread without Full access was running, so the watcher doesn't run its commands until that change is vouched for. If it's a change you meant, have a Full access thread look at it and touch that file.`;
   }
@@ -420,7 +431,8 @@ export class MailPins {
 
   // The runner wrote `file` itself with `data` (the memory vault's global
   // rules): that's a change to take.
-  vouch(file: string, data: string | Buffer): void {
+  // (`null`: it removed it.)
+  vouch(file: string, data: string | Buffer | null): void {
     let real: string;
     try {
       real = fs.realpathSync.native(file);
@@ -435,7 +447,7 @@ export class MailPins {
     } catch {
       // Gone: as written.
     }
-    this.vouched.set(real, new Set([sha256(data) + x]));
+    this.vouched.set(real, new Set([data === null ? 'gone' : sha256(data) + x]));
     try {
       this.decisions(mailDecisionFiles(this.o.home, this.userHome));
     } catch {
@@ -457,12 +469,19 @@ export class MailPins {
     // with its folder's in front (`bin/mail`): never a bare short word.
     const named = (q: string) => (path.basename(q).length >= 5 ? path.basename(q) : `${path.basename(path.dirname(q))}/${path.basename(q)}`);
     const out = new Set([named(p)]);
-    if (kind === 'scripts' && p !== root) {
-      out.add(named(root));
+    // And where it really is, by that name (a link to it named otherwise:
+    // Gemini's fourth review).
+    const real = this.state.files[`${kind}:${p}`]?.real;
+    if (real) out.add(named(real));
+    // Each folder of scripts it's in, whichever root's look this is (a
+    // script named by itself is in its folder's too: Gemini's fourth review).
+    const folders = kind === 'scripts' ? [root, ...this.state.scripts].filter((r) => p !== r && p.startsWith(r + path.sep)) : [];
+    for (const r of new Set(folders)) {
+      out.add(named(r));
       // The files straight in the folder (a test run of one), not deeper.
       for (const key of Object.keys(this.state.files)) {
         const q = key.slice('scripts:'.length);
-        if (key.startsWith('scripts:') && path.dirname(q) === root) out.add(named(q));
+        if (key.startsWith('scripts:') && path.dirname(q) === r) out.add(named(q));
       }
     }
     return [...out].filter((n) => n !== '__pycache__').map((n) => n.toLowerCase());
@@ -484,7 +503,7 @@ export class MailPins {
     const names = this.namesFor(kind, p, root);
     for (const c of this.fullCalls.values()) {
       // One whose result never came counts for an hour at most.
-      const end = c.end ?? Math.min(now, c.start + FULL_CALL_MAX_MS);
+      const end = Math.min(c.end ?? now, c.start + FULL_CALL_MAX_MS);
       if (t < c.start - this.slack || t > end + this.slack) continue;
       for (const n of names) if (c.text.includes(n)) return true;
     }
@@ -609,7 +628,7 @@ export class MailPins {
         // the first time it was held at.
         const covered = pin?.held && pin.held.sha === now.sha ? [pin.held.at] : times.filter((x) => this.o.restricted.covers(x));
         const since = covered.length ? Math.min(...covered) : t;
-        const vouched = now.sha !== null && now.real !== undefined && Boolean(this.vouched.get(now.real)?.has(now.sha));
+        const vouched = now.sha === null ? Boolean(pin?.real && this.vouched.get(pin.real)?.has('gone')) : now.real !== undefined && Boolean(this.vouched.get(now.real)?.has(now.sha));
         const cache = kind === 'scripts' && inCache(p);
         // A folder runs nothing itself: what's in it is judged (and a folder
         // put in another's place shows in each file's way). Not one put
@@ -628,7 +647,9 @@ export class MailPins {
         // latest (a Full access save beside a file new before it: both
         // third reviews). One held is vouched for by a change to the file
         // itself made since (a touch), never its folder's.
-        const each = (f: (x: number) => boolean) => (pin?.held && pin.held.sha === now.sha ? now.ctime > pin.held.at + this.slack && f(now.ctime) : covered.every(f));
+        // (Later than its own time when held, not the earliest of the times
+        // it was held for: Gemini's fourth review.)
+        const each = (f: (x: number) => boolean) => (pin?.held && pin.held.sha === now.sha ? now.sha !== null && now.ctime > (pin.held.own ?? Infinity) && f(now.ctime) : covered.every(f));
         const ok = folder || vouched || !covered.length || each((x) => this.fullCovers(kind, p, root, x)) || (kind === 'scripts' && !cache && !allRoots.has(p) && each((x) => this.ownCovers(x)) && isData(p, now.buf));
         if (ok) {
           if (pin?.held) this.o.log?.info('email watch: a held change is vouched for now', { file: p });
@@ -651,7 +672,7 @@ export class MailPins {
         }
         held.push(p);
         if (!pin?.held || pin.held.sha !== now.sha) {
-          this.state.files[key] = { ...(pin ?? { sha: null }), held: { sha: now.sha, at: since } };
+          this.state.files[key] = { ...(pin ?? { sha: null }), held: { sha: now.sha, at: since, own: now.ctime } };
           dirty = true;
         }
         const note = `${key}:${now.sha}`;

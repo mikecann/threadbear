@@ -232,7 +232,7 @@ export type MailWatchDeps = {
   // What the commands run and the decisions say, as last vouched for
   // (mail-pins.ts): `scripts` says why the commands mustn't run now,
   // `decisions` each file's text as pinned, `ownRun` brackets a run.
-  pins?: { scripts(): string | undefined; decisions(files: string[]): (string | undefined)[]; ownRun(): () => void };
+  pins?: { scripts(run?: string): string | undefined; decisions(files: string[]): (string | undefined)[]; ownRun(): () => void };
 };
 
 export type Bell = { stop(): void };
@@ -378,7 +378,7 @@ export class MailWatch {
     };
     let bell: Bell;
     try {
-      const held = this.d.pins?.scripts();
+      const held = this.d.pins?.scripts(command);
       if (held) throw new Error(held);
       const ran = this.d.pins?.ownRun();
       bell = this.d.bell ? this.d.bell(command, env, on) : spawnBell(command, env, on, this.d.userHome);
@@ -601,7 +601,7 @@ export class MailWatch {
 
   private async runCommand(command: string): Promise<string> {
     const env = { THREADBEAR_MAIL_STATE: path.join(this.d.home, 'runner', 'mail-watch-source.json') };
-    const held = this.d.pins?.scripts();
+    const held = this.d.pins?.scripts(command);
     if (held) throw new Error(held);
     const ran = this.d.pins?.ownRun();
     try {
@@ -631,7 +631,7 @@ export class MailWatch {
     const env = { THREADBEAR_MAIL_STATE: path.join(this.d.home, 'runner', 'mail-watch-source.json') };
     let ran: (() => void) | undefined;
     try {
-      const held = this.d.pins?.scripts();
+      const held = this.d.pins?.scripts(command);
       if (held) throw new Error(held);
       ran = this.d.pins?.ownRun();
       if (this.d.mark) await this.d.mark(command, decisions, env);

@@ -273,10 +273,14 @@ access's:
   script in a folder of them, the folder or any file straight in it), from
   the call to its result (an hour at most), and not a read or a search;
   checked again at the result, so it's taken then;
-- written by the runner itself (`vouch`: the memory vault's global rules,
-  its last write only);
-- a data file (never code by its name, its `#!` or its mode) changed while
-  the watcher's own command ran (the doorbell's first minute).
+- written or removed by the runner itself (`vouch`: the memory vault's
+  global rules, its last write only);
+- a data file (named as data, `.json`, `.txt`, `.db`..., and never code by
+  its `#!` or its mode) changed while the watcher's own command ran (the
+  doorbell's first minute).
+
+The command about to run has to be one runner.json has as it's checked:
+one read before runner.json changed waits for the next look.
 
 A compiled copy (`__pycache__`, `.pyc`) that can't be vouched for is
 deleted rather than held, so Python compiles the source again: one planted
@@ -342,6 +346,8 @@ These stay open:
   nothing tells it from one that writes);
 - two runners at a handover: each reads what the other saved before it
   looks, but a Full access call the old one saw isn't known to the new;
+- a data-named file a script sources as code (`. ./seen.txt`), changed by
+  a side route while the watcher's own command runs;
 - a script swapped between the check and its run (the next check holds
   it, after that one run), and what the doorbell, which keeps running,
   loads after it started;

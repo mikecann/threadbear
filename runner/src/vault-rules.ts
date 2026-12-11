@@ -1028,6 +1028,9 @@ export class VaultRules {
       if (seen.state === 'text' && seen.hash !== prev.hash && !this.propose(rel, entry, seen.text, '', pass)) return;
       if (!same(seen, look(entry))) return;
       if (seen.state === 'big' && !this.keep(rel, entry, { file: seen.real }, pass, `was over ${MAX_MEMORY_FILE} bytes`)) return;
+      // The email watcher may read it as standing decisions: its own
+      // removal (said while it's there, so by where it really is).
+      mailPins()?.vouch(entry, null);
       fs.rmSync(entry, { force: true });
       pass.removed.push(entry);
     } else if (seen.state === 'odd') {
