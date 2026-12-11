@@ -513,6 +513,35 @@ impl SidePane {
         }
     }
 
+    /// The auto-fix wand of the PR's own tab: the thread beside it, and the
+    /// wand as its Highlights row shows it (on, still switching). None when
+    /// that thread's Highlights has no row for the PR (a tab kept open across
+    /// threads, a project's list), so there's one place a wand is turned off,
+    /// and none for another machine's thread or a PR that's merged or closed.
+    pub(crate) fn pr_tab_watch(
+        &self,
+        url: &str,
+        thread: Option<ThreadSummary>,
+    ) -> Option<(String, bool, bool)> {
+        let open = matches!(self.prs.loads.get(url), Some(PrLoad::Ready(pr)) if matches!(pr.state, PrState::Open | PrState::Draft));
+        if !open {
+            return None;
+        }
+        let url = pr_url(url)?;
+        let thread = thread.filter(|t| !t.is_remote())?;
+        let row = self
+            .highlights
+            .get(&thread.id)?
+            .highlights
+            .iter()
+            .find(|h| {
+                h.kind == threadbear_core::highlights::HighlightKind::Pr
+                    && h.url.as_deref().and_then(pr_url).as_deref() == Some(url.as_str())
+            })?;
+        let (on, pending) = self.pr_watch_shown(&url, row.watched);
+        Some((thread.id, on, pending))
+    }
+
     /// The wand pressed: the runner watches the PR for this thread, or stops
     /// (`prWatch.set`), then Highlights is read again for every wand.
     pub(crate) fn press_pr_watch(
@@ -786,7 +815,11 @@ impl SidePane {
                 })),
             );
         }
-        let mut right = h_flex().gap(px(6.)).items_center();
+        // Wrapping, so a narrow pane puts Merge under the others, not off its edge.
+        let mut right = h_flex().flex_wrap().gap(px(6.)).items_center();
+        if let Some((thread_id, on, pending)) = self.pr_tab_watch(url, self.thread(cx)) {
+            right = right.child(self.auto_fix_button(url, thread_id, on, pending, p, cx));
+        }
         if pr.can_merge {
             let review_url = url.to_owned();
             right = right.child(self.menu_button(
@@ -870,6 +903,51 @@ impl SidePane {
                         )),
                 )
             })
+    }
+
+    /// Auto-fix, the wand of the PR's row in Highlights with its name beside
+    /// it: lit while on, faint while the runner answers a press.
+    fn auto_fix_button(
+        &self,
+        url: &str,
+        thread_id: String,
+        on: bool,
+        pending: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let (fill, text) = if on {
+            (style::primary_opacity(cx, 0.14), p.accent)
+        } else {
+            (style::button_fill(cx), p.fg)
+        };
+        let mut b = div()
+            .id("pr-auto-fix")
+            .h(px(24.))
+            .px(px(10.))
+            .gap(px(5.))
+            .flex()
+            .items_center()
+            .rounded(px(6.))
+            .bg(fill)
+            .text_size(px(style::size::LABEL))
+            .text_color(text)
+            .font_medium()
+            .child(icon("wand.and.stars", 12., text))
+            .child("Auto-fix");
+        if pending {
+            b = b.opacity(0.6);
+        } else {
+            b = b.cursor_pointer();
+        }
+        let url = url.to_owned();
+        tipped(b, auto_fix_tip(on, pending).to_owned()).on_click(cx.listener(
+            move |this, _: &ClickEvent, _, cx| {
+                if !pending {
+                    this.press_pr_watch(thread_id.clone(), url.clone(), !on, cx);
+                }
+            },
+        ))
     }
 
     /// Ready for review on a draft, in Merge's fill as it's what moves the
@@ -1896,6 +1974,7 @@ impl Threadbear {
                     "floating": dock.layout().is_floating(id),
                     "perThread": self.thread_panels.thread_tabs.contains_key(id),
                     "pr": side.prs.describe(url),
+                    "autoFix": side.pr_tab_watch(url, self.pane_thread()).map(|(_, on, pending)| json!({ "on": on, "pending": pending })),
                 }))
             })
             .collect();
@@ -1916,6 +1995,17 @@ fn field(name: &'static str, value: AnyElement, p: Palette) -> impl IntoElement 
                 .child(name),
         )
         .child(div().flex_1().min_w_0().text_color(p.fg).child(value))
+}
+
+/// What the PR tab's Auto-fix button says on hover, and the name the specs
+/// press it by.
+fn auto_fix_tip(on: bool, pending: bool) -> &'static str {
+    match (pending, on) {
+        (true, true) => "Auto-fix: switching on…",
+        (true, false) => "Auto-fix: switching off…",
+        (false, true) => "Auto-fix is on: a conflict, failing CI or new review comments are sent to this thread to fix. Click to turn off.",
+        (false, false) => "Auto-fix is off. Click to have this thread fix this PR's conflicts, failing CI and review comments as they come.",
+    }
 }
 
 /// A PR's colour by state: green while open, grey as a draft, purple

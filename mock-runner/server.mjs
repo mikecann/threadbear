@@ -888,6 +888,8 @@ function addLivePageDemo(page) {
 const MOCK_PR_URL = 'https://github.com/acme/app/pull/72';
 // Set once a TB_MOCK_PR_DRAFT draft is marked ready, so it stays open.
 let mockPrReadied = false;
+// The PRs whose auto-fix wand is on (`prWatch.set`).
+const mockPrWatched = new Set();
 const mockPr = {
   url: MOCK_PR_URL, owner: 'acme', repo: 'app', number: 72, title: 'Fewer approvals when a fork brings in a release', author: 'ianmacartney',
   state: 'open', head: 'approvals-fixes', base: 'main', additions: 33, deletions: 11, changedFiles: 2,
@@ -2061,7 +2063,22 @@ async function dispatch(client, method, p) {
         t.highlightsFailed = (t.highlightsFailed ?? 0) + 1;
         throw rpcError(-32000, 'Highlights are temporarily unavailable');
       }
-      return highlights.get(t.summary.id) ?? t.fixtureHighlights ?? { highlights: [], edited: [] };
+      const list = highlights.get(t.summary.id) ?? t.fixtureHighlights ?? { highlights: [], edited: [] };
+      // TB_MOCK_PR_ROW: the mock's PR as a link the thread mentioned, so its
+      // row and its tab have an auto-fix wand. Each PR row says whether its
+      // wand is on, as the runner's does on the way out.
+      const rows = process.env.TB_MOCK_PR_ROW && !list.highlights.some((h) => h.url === MOCK_PR_URL)
+        ? [...list.highlights, { id: `pr:${MOCK_PR_URL}`, kind: 'pr', title: 'acme/app#72', url: MOCK_PR_URL, how: 'mentioned', seq: 1, lastSeq: 1, at: iso() }]
+        : list.highlights;
+      return { ...list, highlights: rows.map((h) => (h.kind === 'pr' && mockPrWatched.has(h.url) ? { ...h, watched: true } : h)) };
+    }
+    case 'prWatch.set': {
+      need(p.threadId);
+      for (const url of p.urls ?? []) {
+        if (p.on) mockPrWatched.add(url);
+        else mockPrWatched.delete(url);
+      }
+      return { watched: [...mockPrWatched] };
     }
     case 'threads.removeHighlight':
     case 'mock.unpin': {

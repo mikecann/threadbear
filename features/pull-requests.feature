@@ -51,6 +51,23 @@ Feature: Pull requests open beside the thread
     Then the PR's button "ready" is busy
     And the PR's status reads "Open"
 
+  # The wand of the PR's row in Highlights, where a PR is looked at too
+  # (Mike looked for it there, 11 Dec 2026). One wand: both show the same.
+  @pane.prs @pr-row
+  Scenario: Auto-fix is turned on from the PR's tab, and its Highlights row shows it
+    When I follow the PR link "https://github.com/acme/app/pull/72" in the thread
+    Then the PR's auto-fix is off
+    When I press the PR's button "Auto-fix is off. Click to have this thread fix this PR's conflicts, failing CI and review comments as they come."
+    Then the PR's auto-fix is on
+    And the PR's row in Highlights has its wand on
+
+  # Without a row for it in the thread's Highlights there'd be nowhere to
+  # turn the wand off again once the tab is closed.
+  @pane.prs
+  Scenario: A PR the thread's Highlights doesn't list has no auto-fix button
+    When I follow the PR link "https://github.com/acme/app/pull/72" in the thread
+    Then the PR has no auto-fix button
+
   @pane.prs
   Scenario: A PR link in a reply shows whether it's open, and keeps up
     When a reply linking the PR "https://github.com/acme/app/pull/72" streams in

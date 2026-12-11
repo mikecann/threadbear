@@ -1364,8 +1364,9 @@ From the top, and only when there's something to show:
   under a "Show merged or closed" row. Threadbear asks the `gh` command
   you're signed into, at most every 30 seconds while Highlights shows.
   Without `gh`, the rows show without their status. Desktop app only.
-- **Auto-fix**: each open pull request has a wand. While it's on,
-  Threadbear looks at the PR every minute. A merge conflict, a failing
+- **Auto-fix**: each open pull request has a wand, at the right of its row
+  here and as an Auto-fix button at the top of the PR's own tab. While it's
+  on, Threadbear looks at the PR every minute. A merge conflict, a failing
   check, an open review thread, changes asked for, or a new review or
   comment from someone else goes to the thread as a message. The thread
   fixes what has an obvious fix, pushes, replies and resolves that review
