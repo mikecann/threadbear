@@ -157,11 +157,12 @@ impl AnythingBox {
     fn typed(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
         self.scroll.scroll_to_item(0);
-        // A question for the words before is dropped and the librarian's
-        // rows go, until the matches for these say what they need.
+        // A question for the words before is dropped. The librarian's rows
+        // stay as they read until the matches for these say what they need
+        // (`show`), as the box's own do: gone meanwhile, they blinked on
+        // every letter.
         self.asking_task = None;
         self.asking.typed();
-        self.list();
         self.search(cx);
         cx.notify();
     }
@@ -213,7 +214,9 @@ impl AnythingBox {
     /// background search hasn't caught up (Return straight after a letter).
     fn groups_now(&mut self, cx: &mut Context<Self>) -> Arc<Vec<Group>> {
         let query = self.query(cx);
-        if query != self.matched {
+        // Held: a letter typed and taken out again leaves the same words,
+        // with the librarian's rows not yet theirs.
+        if query != self.matched || self.asking.held() {
             self.searching = None;
             let groups = self.catalog.groups(&query, &self.recent);
             self.show(query, groups, cx);
