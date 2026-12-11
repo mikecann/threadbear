@@ -568,21 +568,7 @@ impl SettingsWindow {
                 }
             }),
         );
-        // Closing it saves what's typed and not yet sent (`onDisappear`).
-        let me = cx.entity().downgrade();
-        let closing_app = app.clone();
-        window.on_window_should_close(cx, move |window, cx| {
-            if let Some(me) = me.upgrade() {
-                me.update(cx, |this, cx| this.commit_instructions(window, cx));
-            }
-            // Gone, it isn't in front, whether or not it says so first.
-            crate::thread::set_looking(crate::thread::window_key(window), false);
-            // And no section is on show (Runners stops asking for figures).
-            if let Some(app) = closing_app.upgrade() {
-                cx.defer(move |cx| app.update(cx, |t, cx| t.settings_closed(cx)));
-            }
-            true
-        });
+        Self::on_close(&app, window, cx);
         // The ding's volume: kept as it's dragged, and heard when it's let go
         // (the Swift slider's `editing` ending).
         let volume_now = app.upgrade().map_or(completion_sound::DEFAULT_VOLUME, |a| {
@@ -735,6 +721,25 @@ impl SettingsWindow {
         this.follow_saved_instructions(instructions_now, window, cx);
         this.tell_app_showing(cx);
         this
+    }
+
+    /// Closing it saves what's typed and not yet sent (`onDisappear`), and
+    /// tells the app no section is on show (Runners stops asking for
+    /// figures).
+    fn on_close(app: &WeakEntity<Threadbear>, window: &mut Window, cx: &mut Context<Self>) {
+        let me = cx.entity().downgrade();
+        let app = app.clone();
+        window.on_window_should_close(cx, move |window, cx| {
+            if let Some(me) = me.upgrade() {
+                me.update(cx, |this, cx| this.commit_instructions(window, cx));
+            }
+            // Gone, it isn't in front, whether or not it says so first.
+            crate::thread::set_looking(crate::thread::window_key(window), false);
+            if let Some(app) = app.upgrade() {
+                cx.defer(move |cx| app.update(cx, |t, cx| t.settings_closed(cx)));
+            }
+            true
+        });
     }
 
     /// Tells the app which section is on show (`settings_section_shown`).
