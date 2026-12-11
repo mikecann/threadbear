@@ -2144,7 +2144,11 @@ uses reset times from the provider, without burn-rate predictions.
 If Claude reports an individual spend limit while the week still has room,
 Threadbear allows another attempt after 30 minutes unless a known limit
 gives a reset time. The spending cap can still refuse that attempt: each
-refusal in a row doubles the wait, up to six hours.
+refusal in a row doubles the wait, up to six hours. The wait covers the
+whole login, whichever model the turn ran on, and lasts its full length:
+usage readings measure the plan's windows, not the cap, so one that shows
+room doesn't end it. Another of your machines sharing the login shows the
+spend limit too.
 
 Threadbear learns these numbers from the threads it runs, so a login's bars
 fill in once it has run something. When the newest reading behind a row is

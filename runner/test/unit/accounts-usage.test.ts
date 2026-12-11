@@ -692,6 +692,26 @@ test('live readings that move less than a point are not a change', () => {
   assert.deepEqual(changes.at(-1), ['claude-7']);
 });
 
+test("another machine's spend-limit block shows as one here, not as a window's reset", () => {
+  const { make, accounts, clock } = setup();
+  const store = make();
+  const three = { ...accounts.three, email: 'three@example.com' };
+  const week: UsageWindow = { kind: 'weekly', title: 'Weekly', remainingPercent: 100, resetsAt: new Date(clock.now() + 7 * 86400000).toISOString() };
+  const shared = (notice?: string) => store.setShared([{ runnerId: 'bruce', provider: 'claude', email: 'three@example.com', byOwnerKey: true, usage: { windows: [week], readAt: new Date(clock.now()).toISOString(), source: 'live', blocked: true, ...(notice ? { notice } : {}) } }]);
+  shared('Individual spend limit reached · Token Stats is signed out');
+  const u = store.usageFor(three);
+  assert.equal(u?.blocked, true);
+  assert.equal(u?.notice, 'Individual spend limit reached');
+  assert.equal(usageLine(u, clock.now()), 'limit reached');
+  // An ordinary block from there still names the window's reset.
+  shared();
+  assert.equal(store.usageFor(three)?.notice, undefined);
+  // And once that machine's block has aged out here, the notice goes too.
+  shared('Individual spend limit reached');
+  clock.advance(31 * 60_000);
+  assert.equal(store.usageFor(three)?.notice, undefined);
+});
+
 test('usageLine', () => {
   const now = new Date(2026, 9, 27, 9, 0).getTime(); // a Tuesday, local time
   const at = (d: number, h: number, m = 0) => new Date(2026, 9, d, h, m).toISOString();

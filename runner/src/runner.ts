@@ -285,6 +285,8 @@ export type UsageSink = {
   record(accountId: string, reading: UsageReading): void;
   // When a live timed block expires, if still active (UsageStore.blockedUntil).
   blockedUntil?(accountId: string): number | undefined;
+  // Whether that block is a Claude spend limit's (UsageStore.spendLimitHeld).
+  spendLimitHeld?(accountId: string): boolean;
   // Fired when what it knows changes enough to tell clients (UsageStore's
   // onChange). The runner then sends accounts.updated through its throttle.
   onChange?(fn: (accountIds: string[]) => void): () => void;
@@ -4154,8 +4156,10 @@ export class Runner {
         // usage switched on, a limit lifted early): back. Nothing rechecks
         // it, so nothing else would lift an end markRanDry took, which can be
         // a reset days off. Not Grok's: its CLI can read room while billing
-        // refuses (a 402), so its block holds until its own end.
-        if (dry && provider === 'claude' && o.blocked === false) {
+        // refuses (a 402), so its block holds until its own end. Nor a
+        // spend limit's: the reading is of the plan's windows, which that
+        // cap isn't one of, so another session's "allowed" says nothing.
+        if (dry && provider === 'claude' && o.blocked === false && !this.usage?.spendLimitHeld?.(id)) {
           this.ranDry.delete(id);
           this.dryRoom.delete(id);
           this.dryEmail?.delete(id);

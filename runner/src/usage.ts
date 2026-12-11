@@ -303,8 +303,11 @@ export class UsageStore {
         // The windows at their limit say when the block ends. Without one,
         // the block holds until a reading says otherwise.
         const ends = decidingWindows(reading).filter((w) => w.remainingPercent < 1 && w.resetsAt).map((w) => Date.parse(w.resetsAt!));
-        if (ends.length) next.blockedUntil = Math.max(...ends);
-        else if (reading.blockedUntil !== undefined && Number.isFinite(reading.blockedUntil)) next.blockedUntil = reading.blockedUntil;
+        const given = reading.blockedUntil !== undefined && Number.isFinite(reading.blockedUntil) ? reading.blockedUntil : undefined;
+        // Under a spend limit no window measures the cap: one resetting
+        // sooner doesn't cut the wait the runner gave short.
+        if (ends.length) next.blockedUntil = next.spendLimit && given !== undefined ? Math.max(given, ...ends) : Math.max(...ends);
+        else if (given !== undefined) next.blockedUntil = given;
       } else delete next.blocked;
     }
     const identityChanged = Boolean(
@@ -369,6 +372,11 @@ export class UsageStore {
     const live = this.live.get(accountId);
     if (!live?.blocked || live.blockedUntil === undefined) return undefined;
     return live.blockedUntil > this.clock.now() ? live.blockedUntil : undefined;
+  }
+
+  // Whether the live block is a Claude spend limit's (markRanDry), still on.
+  spendLimitHeld(accountId: string): boolean {
+    return !!this.live.get(accountId)?.spendLimit && this.blockedUntil(accountId) !== undefined;
   }
 
   usageFor(account: KnownAccount): AccountUsage | undefined {
@@ -439,7 +447,10 @@ export class UsageStore {
     if (base && this.baseline && now - this.baseline.generatedAt > STALE_MS && !(live && now - live.at <= STALE_MS) && !(shared && now - shared.at <= STALE_MS)) usage.stale = true;
     if (blocked) usage.blocked = true;
     if (base?.notice) usage.notice = base.notice;
-    if (live?.spendLimit && live.blockedUntil && live.blockedUntil > now && blocked) {
+    // Another machine's block for the spend limit says so here too, or this
+    // one would name a window's reset the login isn't waiting on.
+    const sharedSpendLimit = sharedBlocked && !!shared?.usage.notice?.startsWith(SPEND_LIMIT_NOTICE);
+    if ((live?.spendLimit && live.blockedUntil && live.blockedUntil > now && blocked) || sharedSpendLimit) {
       usage.notice = [SPEND_LIMIT_NOTICE, usage.notice].filter(Boolean).join(' · ');
     }
     // The newest read of the login's resets, this runner's or another's
