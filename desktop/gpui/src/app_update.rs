@@ -1541,12 +1541,12 @@ impl Threadbear {
     /// Puts the list and the thread back. Only what differs is changed, so a
     /// handover's "go" that matches what's showing does nothing.
     pub(crate) fn restore_place(&mut self, mode: &str, selection: &str, cx: &mut Context<Self>) {
-        let mode = match mode {
-            "scheduled" => crate::shell::SidebarMode::Scheduled,
-            "projects" => crate::shell::SidebarMode::Projects,
-            "librarian" => crate::shell::SidebarMode::Librarian,
-            "recipes" => crate::shell::SidebarMode::Recipes,
-            _ => crate::shell::SidebarMode::Inbox,
+        let mode = match crate::shell::SidebarMode::from_name(mode) {
+            // Its list comes after the app's connected: the Inbox until then.
+            crate::shell::SidebarMode::LivePages if !self.live_pages.on => {
+                crate::shell::SidebarMode::Inbox
+            }
+            mode => mode,
         };
         if self.mode != mode {
             self.set_mode(mode, cx);

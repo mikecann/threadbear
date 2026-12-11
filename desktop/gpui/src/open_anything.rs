@@ -494,6 +494,14 @@ impl Threadbear {
             "Recipes",
             Some(ShortcutCommand::ShowRecipes),
         ));
+        // While the runner keeps the list (live_pages_list.rs).
+        if self.live_pages.on {
+            pages.push(entry(
+                Page::LivePages,
+                threadbear_core::live_pages::TITLE,
+                Some(ShortcutCommand::ShowLivePages),
+            ));
+        }
         pages.push(entry(
             Page::Settings(None),
             "Settings",
@@ -527,6 +535,7 @@ impl Threadbear {
             &tabs,
             &threadbear_core::sidebar::local_now(),
         )
+        .with_live_pages(&self.live_pages.pages)
     }
 
     /// Something picked: the box goes and the thing opens, straight away.
@@ -545,7 +554,10 @@ impl Threadbear {
         let field = window.focused(cx);
         let before = self.close_open_anything(false, window, cx);
         let key = item.kept_key().to_owned();
-        self.note_recent(key.clone(), cx);
+        // A live page is only ever found by its title, never under Recent.
+        if item.kind != Kind::LivePage {
+            self.note_recent(key.clone(), cx);
+        }
         // In the activity log as the menu-like pick it is: which kind, and
         // whether beside, so `tb activity` shows how the box gets used.
         let kind = match item.kind {
@@ -553,6 +565,7 @@ impl Threadbear {
             Kind::Thread => "a thread",
             Kind::Panel => "a panel",
             Kind::Project => "a project",
+            Kind::LivePage => "a live page",
             Kind::App => "a page",
             Kind::Ask => "the librarian",
         };
@@ -578,6 +591,7 @@ impl Threadbear {
                 }
             }
             Target::Project(id) => self.open_project_page(&id, cx),
+            Target::LivePage(id) => self.open_anything_live_page(&id, beside, window, cx),
             Target::Page(page) => self.open_anything_page(page, window, cx),
             Target::Panel {
                 id,
@@ -607,6 +621,7 @@ impl Threadbear {
             Page::Projects => Command::ShowProjects,
             Page::Librarian => Command::ShowLibrarian,
             Page::Recipes => Command::ShowRecipes,
+            Page::LivePages => Command::ShowLivePages,
             Page::Settings(tab) => {
                 self.open_settings(
                     tab.as_deref()
@@ -1235,6 +1250,10 @@ fn plain_tip(item: &Item) -> String {
             item.title
         ),
         Kind::Project => format!("Open the {} project's page", item.title),
+        Kind::LivePage => format!(
+            "Show {} on the Live pages page (⌘Return: beside this thread)",
+            item.title
+        ),
         Kind::App => format!("Go to {}", item.title),
         // Drawn by `render_ask_row`, with its own.
         Kind::Ask => item.title.clone(),

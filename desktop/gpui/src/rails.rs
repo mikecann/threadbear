@@ -618,6 +618,7 @@ impl Threadbear {
             SidebarMode::Projects => "rail-projects",
             SidebarMode::Librarian => "rail-librarian",
             SidebarMode::Recipes => "rail-recipes",
+            SidebarMode::LivePages => "rail-live-pages-page",
         }
         .into();
         let sliding = lit(Some(lit_id.clone()), cx.reduce_motion());
@@ -770,6 +771,32 @@ impl Threadbear {
                     this.unfold_threads(cx);
                     let page = this.recipes.open.clone();
                     this.show_recipes(page, cx);
+                    window.focus(&this.sidebar.focus, cx);
+                    crate::web_panels::keyboard_to_app(window);
+                },
+                cx,
+            ));
+        }
+        // Live pages (live_pages_list.rs), while the runner keeps the list
+        // (experiment livePagesList): how many pages are on it.
+        if self.live_pages.on {
+            let mut button = view_button(
+                "rail-live-pages-page",
+                "macwindow",
+                threadbear_core::live_pages::TITLE,
+                mode == SidebarMode::LivePages,
+            );
+            button.tip = self.shortcut_tip(
+                threadbear_core::live_pages::TITLE,
+                ShortcutCommand::ShowLivePages,
+            );
+            button.hint = self.shortcut_display(ShortcutCommand::ShowLivePages);
+            button.badge = Some(self.live_pages.pages.len()).filter(|n| *n > 0);
+            views.push(rail_button(
+                button,
+                |this, window, cx| {
+                    this.unfold_threads(cx);
+                    this.show_live_pages(None, cx);
                     window.focus(&this.sidebar.focus, cx);
                     crate::web_panels::keyboard_to_app(window);
                 },
@@ -948,6 +975,7 @@ impl Threadbear {
         let files_shown = showing(shell::FILES);
         let patches_shown = showing(shell::PATCHES);
         let browser_shown = showing(shell::BROWSER);
+        let live_pages_shown = showing(shell::LIVE_PAGES);
         // The accent dot while the last turn's asks aren't all ticked.
         let open_ask = thread
             .asks
@@ -1032,6 +1060,23 @@ impl Threadbear {
                 cx,
             ));
         }
+        // Its project's live pages (live_pages_list.rs): only for a thread in
+        // a project that has one.
+        let live_pages = self.live_pages_panel_count();
+        if live_pages > 0 {
+            let mut b = RailButton::new(
+                "rail-live-pages",
+                "macwindow",
+                crate::live_pages_list::PANEL_TIP,
+                live_pages_shown,
+            );
+            b.badge = Some(live_pages);
+            column.push(rail_button(
+                b,
+                |this, _, cx| this.click_rail(shell::LIVE_PAGES, cx),
+                cx,
+            ));
+        }
         if !project_page {
             column.push(rail_button(
                 RailButton::new("rail-files", "folder", "Files", files_shown),
@@ -1097,6 +1142,14 @@ impl Threadbear {
             "star": self.recipes.list.as_ref().is_some_and(|l| threadbear_core::recipes::attention_count(l) > 0),
             "active": mode == SidebarMode::Recipes,
         }));
+        if self.live_pages.on {
+            activity.push(json!({
+                "title": threadbear_core::live_pages::TITLE,
+                "tip": self.shortcut_tip(threadbear_core::live_pages::TITLE, ShortcutCommand::ShowLivePages),
+                "badge": self.live_pages.pages.len(),
+                "active": mode == SidebarMode::LivePages,
+            }));
+        }
         // The foot's panels, with their dots: `dot` the accent, `quietDot` the grey.
         activity.push(json!({ "title": "Updates", "dot": self.updates_dot(), "quietDot": self.updates_quiet_dot(), "nextVersion": format!("{:?}", self.next_version()).to_lowercase(), "active": self.activity_panel_showing(shell::UPDATES, cx) }));
         // The gear, whose dot is a Connectors service that needs signing in.
@@ -1126,6 +1179,10 @@ impl Threadbear {
                 self.browser_rail(&thread.id, cx).filter(|_| !project_page)
             {
                 right.push(json!({ "title": "Browser", "badge": pages, "dot": yours, "active": showing(shell::BROWSER) }));
+            }
+            let live_pages = self.live_pages_panel_count();
+            if live_pages > 0 {
+                right.push(json!({ "title": crate::live_pages_list::PANEL_TIP, "badge": live_pages, "active": showing(shell::LIVE_PAGES) }));
             }
             if !project_page {
                 right.push(json!({ "title": "Files", "active": showing(shell::FILES) }));

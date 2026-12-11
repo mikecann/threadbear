@@ -788,6 +788,9 @@ impl Threadbear {
     /// on first visit after launch). Run whenever the app changes, as that's
     /// every way the main panel can move on.
     pub(crate) fn main_context_maybe_changed(&mut self, cx: &mut Context<Self>) {
+        // The Live pages page's viewer lets go of its file once the main
+        // panel shows something else (live_pages_list.rs).
+        self.live_pages_page_left(cx);
         let now = self.current_main_context();
         let before = self.thread_panels.context.replace(now.clone());
         let Some(prev) = before else {

@@ -121,6 +121,9 @@ pub struct Saved {
     /// as the box's keys ("thread:<id>", "panel:<place>|<id>"). The GPUI
     /// app's own; the Swift app hasn't got the box.
     pub open_anything_recent: Option<Vec<String>>,
+    /// `livePagesHideOneOffs`: the Live pages list's filter, hiding pages
+    /// opened only once (live_pages_list.rs). None is off: every page shows.
+    pub live_pages_hide_one_offs: Option<bool>,
     /// `tourSeen`: the first-run tour was done or skipped, so it doesn't come
     /// up by itself again (tour.rs). Brought across from the Swift app's.
     pub tour_seen: Option<bool>,

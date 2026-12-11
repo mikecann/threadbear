@@ -510,6 +510,8 @@ pub(crate) enum MenuAction {
     RunSchedule(String),
     PauseSchedule(String, bool),
     DeleteSchedule(String),
+    /// A page's row menu on the Live pages list (live_pages_list.rs).
+    LivePage(crate::live_pages_list::PageAction),
 }
 
 /// The sidebar's own state; the app holds one of these (`Threadbear::sidebar`).
@@ -1557,6 +1559,7 @@ impl Threadbear {
                 return self.set_schedule_paused(id, paused, cx)
             }
             MenuAction::DeleteSchedule(id) => return self.delete_schedule(id, window, cx),
+            MenuAction::LivePage(action) => return self.run_live_page_action(action, window, cx),
             MenuAction::Project(action) => return self.run_project_action(action, window, cx),
             MenuAction::ProjectTask(action) => {
                 return self.run_project_task_menu(action, window, cx)
@@ -1661,6 +1664,7 @@ impl Threadbear {
             | MenuAction::RunSchedule(_)
             | MenuAction::PauseSchedule(..)
             | MenuAction::DeleteSchedule(_)
+            | MenuAction::LivePage(_)
             | MenuAction::Project(_)
             | MenuAction::ProjectTask(_) => {}
         }

@@ -322,6 +322,9 @@ pub fn try_symbol(name: &str) -> Option<Icon> {
         "task.decision" => return Some(Icon::default().data(TASK_DECISION)),
         "task.progress" => return Some(Icon::default().data(TASK_PROGRESS)),
         "arrow.left" => IconName::ArrowLeft,
+        // The Live pages page, its panel and its list's filter (live_pages_list.rs).
+        "macwindow" => IconName::AppWindow,
+        "line.3.horizontal.decrease" => IconName::ListFilter,
         "scope" => IconName::Target,
         _ => return None,
     };

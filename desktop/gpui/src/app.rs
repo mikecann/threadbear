@@ -217,6 +217,8 @@ pub struct Threadbear {
     pub(crate) librarian: crate::librarian::LibrarianState,
     /// The Recipes view (recipes.rs).
     pub(crate) recipes: crate::recipes::RecipesState,
+    /// The Live pages list and its views (live_pages_list.rs).
+    pub(crate) live_pages: crate::live_pages_list::LivePagesState,
     /// The Memory Vault browser view (memory_vault.rs, memoryVault experiment).
     pub(crate) memory_vault: crate::memory_vault::MemoryVaultState,
     /// Bumped on every `plugins.updated` notification so Settings › Plugins refreshes.
@@ -359,6 +361,7 @@ impl Threadbear {
             .open_anything_recent
             .clone()
             .unwrap_or_default();
+        let live_pages_hide_one_offs = settings.saved.live_pages_hide_one_offs == Some(true);
         // gpui-kit starts in its light theme whatever the system says; follow
         // the system's light or dark, and keep following it when it changes,
         // in the system's own window colours (style.rs). Scroll bars show only
@@ -730,6 +733,7 @@ impl Threadbear {
             restoring_place: false,
             librarian: crate::librarian::LibrarianState::new(),
             recipes: crate::recipes::RecipesState::new(),
+            live_pages: crate::live_pages_list::LivePagesState::new(live_pages_hide_one_offs),
             memory_vault: crate::memory_vault::MemoryVaultState::new(),
             agent_plugins_rev: 0,
             librarian_pokes: crate::home_page::Pokes::new(crate::home_page::Art::Librarian),
@@ -1008,7 +1012,9 @@ impl Threadbear {
             if let Some((path, title)) =
                 item.and_then(|i| i.path.clone().map(|p| (p, i.title.clone())))
             {
-                self.open_preview_panel(&path, Some(title), None, false, None, &thread, cx);
+                // The agent's showing, not Mike's opening: not counted on the
+                // Live pages list (the runner lists what agents show itself).
+                self.show_preview_panel(&path, Some(title), None, false, None, &thread, cx);
             }
             self.tell_panel_shown(&request, &thread);
             return;
@@ -1191,6 +1197,7 @@ impl Threadbear {
                     self.load_clis(cx);
                     self.load_connectors(cx);
                     self.load_recipes(cx);
+                    self.load_live_pages(false, cx);
                     self.load_memory_vault(cx);
                     self.load_artifact_access_requests(cx);
                     self.load_setup_devices(cx);
@@ -1337,6 +1344,7 @@ impl Threadbear {
                     ))
                 }
                 "recipes.updated" => self.load_recipes(cx),
+                "artifacts.updated" => self.live_pages_updated(&params["pages"], cx),
                 "artifacts.dataChanged" => {
                     if let Some(path) = params["path"].as_str() {
                         let path = path.to_owned();
@@ -1369,6 +1377,8 @@ impl Threadbear {
                     self.load_coordinators(cx);
                     self.load_memory_vault(cx);
                     self.load_project_tasks(cx);
+                    // The Live pages list's experiment may have been switched.
+                    self.load_live_pages(false, cx);
                 }
                 "starredModels.updated" => {
                     self.apply_starred_snapshot(&params, cx);
@@ -2662,6 +2672,7 @@ impl Threadbear {
             sidebar["sections"] = self.projects_sidebar_dump();
         }
         sidebar["recipes"] = self.recipes_dump();
+        sidebar["livePages"] = self.live_pages_dump(cx);
         if self.archive_on() {
             sidebar["archive"] = self.archive_search_dump(cx);
         }
@@ -2690,6 +2701,7 @@ impl Threadbear {
             "homePage": match self.home_page() {
                 Some(SidebarMode::Scheduled) => self.scheduled_home_dump(),
                 Some(SidebarMode::Projects) => json!({ "title": "Projects" }),
+                Some(SidebarMode::LivePages) => json!({ "title": threadbear_core::live_pages::TITLE }),
                 Some(_) => self.librarian_home_dump(),
                 None => Value::Null,
             },

@@ -91,6 +91,7 @@ mod installed;
 mod key_hints;
 mod librarian;
 mod live_pages;
+mod live_pages_list;
 mod mac_switch;
 mod media_view;
 mod memory_vault;
