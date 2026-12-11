@@ -471,7 +471,7 @@ export function inProtectedOutside(file: string, home: string, cwd?: string, use
   return links.some((l) => same(written, l) || same(entry, l) || same(entry, path.join(resolved(path.dirname(l)), path.basename(l))));
 }
 
-export const OUTSIDE_REASON = "Threadbear runs or reads this file by itself (the email watcher's script, or where a link in its data folder leads), so it can't be changed from a thread without Full access. Ask the user to switch this thread to Full access, or to make the change themselves.";
+const OUTSIDE_REASON = "Threadbear runs or reads this file by itself (the email watcher's script, or where a link in its data folder leads), so it can't be changed from a thread without Full access. Ask the user to switch this thread to Full access, or to make the change themselves.";
 
 // The native CLI reports its final merged settings, including user and
 // policy exclusions that an empty flag-layer array cannot erase.
