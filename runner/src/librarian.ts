@@ -1982,10 +1982,12 @@ export class Librarian {
 
   // One project: the best picture in its folders, copied again when it's
   // a different file or the file has changed; with none, a symbol from the
-  // small model. Never one Mike or an agent chose.
+  // small model. Never another in place of one Mike or an agent chose, but
+  // their picture is copied again when its file changes.
   private async keepIcon(projectId: string): Promise<void> {
     const rec = this.projects.record(projectId);
-    if (!rec || (rec.icon && rec.icon.by !== 'librarian')) return;
+    if (!rec) return;
+    if (rec.icon && rec.icon.by !== 'librarian') return this.followChosenIcon(rec);
     // The best picture that can be copied here, trying the next when one
     // can't (no converter for it, or it can't be made small).
     const found = rec.folders.length ? (await findIcons(rec.folders, [rec.title])).slice(0, ICON_TRIES) : [];
@@ -2026,6 +2028,25 @@ export class Librarian {
       // Its picture's folder went and there's no symbol yet: the app's letter.
       this.projects.chooseIcon(rec.id, {}, 'librarian').catch(() => {});
     }
+  }
+
+  // A chosen picture whose file has changed since: copied again, so a
+  // repo's new icon shows without being chosen again. One whose file has
+  // gone keeps its last copy.
+  private async followChosenIcon(rec: ProjectRecord): Promise<void> {
+    const from = rec.icon?.from;
+    if (!rec.icon?.image || !from) return;
+    const hash = await fileHash(from);
+    if (!hash || (hash === rec.icon.hash && (await storedIconOk(rec.icon.image)))) return;
+    let image: ImageRef;
+    try {
+      image = await storeIcon(from, this.projects.iconDir, rec.id, hash);
+    } catch (e) {
+      this.log.warn('librarian could not copy a chosen icon again', { projectId: rec.id, from, error: String(e) });
+      return;
+    }
+    if (this.stopped) return;
+    if (this.projects.refreshChosenIcon(rec.id, from, { image, hash })) this.log.info('librarian followed a chosen icon', { projectId: rec.id, from });
   }
 
   // A symbol for a project with no picture, from SYMBOLS. Not while paused,
