@@ -1416,6 +1416,20 @@ test("below Full no shell or edit may write the email watcher's scripts or a lin
     assert.equal(out?.hookSpecificOutput?.permissionDecision, 'deny', file);
     assert.match(out.hookSpecificOutput.permissionDecisionReason, /Full access/);
   }
+  // The owner points the watcher at another script while this CLI runs:
+  // the next shell call tells the sandbox before it goes (Codex's and
+  // Gemini's reviews: the list was only read as the CLI started).
+  const later = path.join(other, 'later', 'bell.sh');
+  fs.mkdirSync(path.dirname(later));
+  fs.writeFileSync(later, '#!/bin/sh\n');
+  fs.writeFileSync(target, JSON.stringify({ mailWatch: { command: script, watchCommand: later } }));
+  const before = state.flags.length;
+  const shell = await hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'b1', tool_input: { command: 'echo hi' } });
+  assert.notEqual(shell?.hookSpecificOutput?.permissionDecision, 'deny');
+  assert.equal(state.flags.length, before + 1, 'the sandbox was told once');
+  for (const p of [later, path.dirname(later), script]) assert.ok(state.nativeSandbox.filesystem.denyWrite.includes(p), p);
+  await hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'b2', tool_input: { command: 'echo hi' } });
+  assert.equal(state.flags.length, before + 1, 'and not again while nothing changes');
   state.close!();
   await session.end();
   // On Full access nothing is sandboxed or refused, as before.

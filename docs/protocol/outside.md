@@ -173,38 +173,72 @@ It's Mike's alone: `settings.update` with `outsideHold` from any thread's
 key, Full access included, is refused `notAllowed`
 (`OUTSIDE_HOLD_SETTING_REFUSED`, `rpc-gate.ts`), so neither an agent nor
 words in an email can switch it. A thread below Full, or held, can't write
-runner.json either (the sandbox keeps the runner's home read-only, and where
-a runner.json that's a link leads, each hop of it: `protectedOutside`,
-secrets-guard.ts), nor the scripts the email watcher runs (below); one on
+runner.json either (the sandbox keeps the runner's home read-only, and a
+runner.json that's a link the runner replaces with a plain copy as it
+reads it, below), nor the scripts the email watcher runs (below); one on
 Full access could edit the file from its shell, as it could anything of
 Mike's, which the Full pick already trusts it with. It's
 per runner: each runner reads its own runner.json, and nothing syncs it.
 
-### What the watcher runs
+### A linked runner.json, and what the watcher runs
+
+Both of these are outside the data folder, so its own denial didn't cover
+them (Codex's review of this switch, 11 Dec 2026).
+
+A `runner.json` that's a link (to a dotfiles folder, say) is read through
+the link, so the file it leads to was the setting. The runner's own
+process now puts a plain copy of what it read in the link's place as it
+reads it (`ownRunnerJson`, config.ts; any write of runner.json already did,
+as the rename replaces the link) and says so in its log; `tb` only reads.
+From then on the file it pointed at isn't read. Any other file or folder
+straight in the data folder that's a link (threads kept on a bigger disk)
+stays one, and where it leads is protected as below, unless that's the
+user's home or above.
 
 The watcher's commands (`mailWatch.command`, `watchCommand`, `markCommand`)
 run by themselves, as the runner's user, outside any sandbox, and it's
-their output the runner sorts and passes on. So what they run is kept from
-threads below Full access as the data folder is (`mailScriptProtection`,
-secrets-guard.ts; Codex's review, 11 Dec 2026): every file a command names
-by its path (absolute, `~/`, `$HOME/`, or from the user's home, where they
-run), by its name and its real place, and for a script (a text file, not a
-program) its whole folder too, as what it loads from beside itself, a
-module planted there under a standard one's name, or a compiled copy runs
-as surely. Not the folder when other work shares it: the user's home or
-above, the top of a git checkout, or the folder threads start in
-(`mailWatch.folder`, `defaults.cwd`) or one above; then only the file, and
-the runner's log says which as it starts. Claude's sandbox denies its
-shells these (the list as the CLI started), Claude's Edit, Write, MultiEdit
-and NotebookEdit are refused (`OUTSIDE_REASON`, read afresh each call), and
-the other CLIs' writes ask, with no Always allow (`writeRunsAsCode`).
+their output the runner sorts and passes on. So what they name is kept from
+threads below Full access (`mailScriptProtection`, secrets-guard.ts):
+every file a command names by its path (absolute, `~/`, `$HOME/`, or from
+the user's home, where they run; a script's bare name there too), by its
+name, its real place and each link on the way to it (a folder's too, by the
+link's own name). A script (by its name or its `#!`) brings its whole
+folder, as what it loads from beside itself, a module planted there under
+a standard one's name, or a compiled copy runs as surely; one named by its
+full path that isn't there yet is denied by name. Not the folder when
+other work shares it: the user's home or above, inside a git checkout, a
+`bin` folder, or the folder threads start in (`mailWatch.folder`,
+`defaults.cwd`) or one above; then only the file. A config or a log a
+command names is protected alone.
 
-What isn't covered: a command that reaches its script some other way (a
-`cd` first, a name found on `PATH`, a path made from another variable), a
-program a script starts from another folder, and Windows, which has no
-shell sandbox yet (docs/protocol/connection.md; the file tools are refused
-there too). The files in `mailWatch.decisions` aren't protected: agents
-keep those (a memory index, CLAUDE.md).
+How it's held (`protectedOutside`): Claude's sandbox denies its shells
+these (`outsideDenies`; read again before each restricted shell call and
+sent to the running CLI when it changed, `refreshOutside`, and the check of
+its effective settings asks for them), Claude's Edit, Write, MultiEdit and
+NotebookEdit are refused (`OUTSIDE_REASON`), and the other CLIs' writes
+ask, with no Always allow (`writeRunsAsCode`).
+
+This guards paths; it isn't a hash of what runs, so it's weaker than a
+schedule check's approval, and these stay open:
+
+- a command no script is found in (a `cd` first, a name found on `PATH`, a
+  nested `sh -c '...'`, a path made from another variable): nothing is
+  protected, and the runner's log says which command as it starts, as it
+  does for a script in a shared folder;
+- what a script loads from elsewhere: installed packages, a virtual
+  environment, `node_modules` above it, a program found on `PATH`;
+- Linux: its sandbox binds what a path leads to, so a link's own name isn't
+  denied there, and renaming a folder above a denied one and making it
+  again isn't stopped (true of the data folder too);
+- a hard link made to a protected file, written through its other name
+  (true of the data folder too);
+- another server's MCP tool that writes files, and the card reviewer
+  answering an edit's card on an ordinary Auto thread (as for the data
+  folder; a held thread's cards are never the reviewer's);
+- Windows, which has no shell sandbox yet (docs/protocol/connection.md;
+  the file tools are refused there too);
+- the files in `mailWatch.decisions`: agents keep those (a memory index,
+  CLAUDE.md).
 
 ### The hold's states
 

@@ -394,6 +394,42 @@ function jsonProblem(text: string, error: unknown): string {
 // structuredClone of a deeply nested file overflowed the stack).
 const lastGoodRunnerJson = new Map<string, string>();
 
+// A runner.json that's a link (to a dotfiles folder, say) is read through
+// it, so the file it leads to is the settings, and nothing kept a thread
+// below Full access from writing that file: only the data folder is denied
+// (Codex's review of the email hold, 11 Dec 2026). The runner's own
+// process (main.ts calls ownRunnerJson) therefore puts a plain copy of
+// what it read in the link's place, as any write of runner.json already
+// did (the rename in writeRunnerJson replaces the link), and from then on
+// the settings are the file in the data folder. `tb` and tests leave a
+// link alone. `told`: called once for each link replaced.
+let ownsRunnerJson = false;
+let unlinked = 0;
+let toldUnlinked: (() => void) | undefined;
+export function ownRunnerJson(told?: () => void): void {
+  ownsRunnerJson = true;
+  if (told) {
+    toldUnlinked = told;
+    for (; unlinked > 0; unlinked--) told();
+  }
+}
+export function disownRunnerJson(): void {
+  ownsRunnerJson = false;
+  toldUnlinked = undefined;
+  unlinked = 0;
+}
+
+function replaceLink(file: string, text: string): void {
+  try {
+    if (!fs.lstatSync(file).isSymbolicLink()) return;
+    atomicWriteFileSync(file, text);
+  } catch {
+    return; // can't be written here: it stays a link, read as before
+  }
+  if (toldUnlinked) toldUnlinked();
+  else unlinked++;
+}
+
 // runner.json, or {} when there's none yet. Throws RunnerJsonError when it's
 // there but broken, so a caller that writes it back can't wipe it.
 export function readRunnerJson(home: string): RunnerJson {
@@ -426,6 +462,7 @@ export function readRunnerJson(home: string): RunnerJson {
   }
   if (!json || typeof json !== 'object' || Array.isArray(json)) throw new RunnerJsonError(file, 'it holds JSON, but not an object in { }');
   lastGoodRunnerJson.set(home, text);
+  if (ownsRunnerJson) replaceLink(file, text);
   return json as RunnerJson;
 }
 

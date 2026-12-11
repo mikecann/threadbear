@@ -19,7 +19,7 @@ import { CallerGate } from './rpc-gate.ts';
 import { MARK_NAMES, ownThreadMarks, threadOfSocket } from './peer.ts';
 import { threadKey as makeThreadKey } from './rpc-auth.ts';
 import { makePrivate } from './win-acl.ts';
-import { loadConfig, ensureHome, readToken, readRegistryKey, paths, recordListening, defaultHome, DEFAULT_CWD, RUNNER_VERSION, RunnerJsonError, peekRunnerJson, expandHome } from './config.ts';
+import { loadConfig, ownRunnerJson, ensureHome, readToken, readRegistryKey, paths, recordListening, defaultHome, DEFAULT_CWD, RUNNER_VERSION, RunnerJsonError, peekRunnerJson, expandHome } from './config.ts';
 import { startHousekeeping } from './housekeeping.ts';
 import { BuildCacheCleaner } from './build-cache-cleanup.ts';
 import { startArchivedWorktreeSweep, startBorrowSweep } from './runner/worktrees.ts';
@@ -168,6 +168,8 @@ async function main(): Promise<void> {
     // And no repo's patch code in this process: each is read in a child of its own (patches.ts).
     isolatePatchCode();
   }
+  // A runner.json that's a link becomes a plain file as it's read (config.ts).
+  ownRunnerJson();
   const cfg = loadConfig();
   // A dev runner on a copy of the real data dir (real-copy.ts): whatever
   // came with the copy, it never syncs as Mike's runner (nor relays or
@@ -189,6 +191,7 @@ async function main(): Promise<void> {
   }
   ensureHome(cfg.home);
   const log = createLogger(cfg.logFile, { echo: process.env.THREADBEAR_LOG_STDERR === '1', debug: process.env.THREADBEAR_DEBUG === '1', onError: reportLoggedError, onWarn: reportLoggedWarning });
+  ownRunnerJson(() => log.info("runner.json was a link to a file outside the data folder, which threads below Full access could write; it's now a plain copy of that file here, and the file it pointed at is no longer read"));
   // Only the installed runner reports to Sentry (sentry.ts says why).
   const reporting = await startSentry(cfg.home);
   log.info('runner starting', { version: RUNNER_VERSION, home: cfg.home, port: cfg.port, pid: process.pid, sentry: reporting });
@@ -2625,10 +2628,12 @@ async function main(): Promise<void> {
     if (!box) spareWeek.start();
     if (!box && !copyOfReal) {
       // Its scripts are kept from threads below Full access with their
-      // folders (secrets-guard.ts, mailScriptProtection); one in a folder
-      // other work shares is protected only as a file, so say which.
-      const loose = mailScriptProtection(cfg.home).shared;
-      if (loose.length) log.info("email watch: a script shares its folder with other work, so threads below Full access are kept from the file itself but not from what it loads from beside it; give the watcher's scripts a folder of their own", { scripts: loose });
+      // folders (secrets-guard.ts, mailScriptProtection); say what isn't:
+      // a script in a folder other work shares is protected only as a
+      // file, and a command no script was found in not at all.
+      const mail = mailScriptProtection(cfg.home);
+      if (mail.shared.length) log.info("email watch: a script shares its folder with other work, so threads below Full access are kept from the file itself but not from what it loads from beside it; give the watcher's scripts a folder of their own", { scripts: mail.shared });
+      if (mail.unknown.length) log.info("email watch: can't tell which script a command runs, so nothing keeps threads below Full access from changing it; name the script by its full path in runner.json's mailWatch", { commands: mail.unknown });
       mailWatch.start();
     }
     if (!box && !copyOfReal) agentArchive.start();

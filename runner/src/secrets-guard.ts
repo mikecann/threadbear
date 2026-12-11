@@ -109,23 +109,25 @@ export function protectedRunnerPaths(home: string): { secrets: string[]; tools: 
 
 // A shell command's words, as a shell splits them: quotes taken off, and a
 // backslash before a character dropped (not on Windows, where it's the
-// separator). Enough to find the paths a command names; nothing is run.
+// separator), a line it continues onto joined. Enough to find the paths a
+// command names; nothing is run.
 function shellWords(command: string): string[] {
   const out: string[] = [];
   let word = '';
   let has = false;
   let quote = '';
-  for (let i = 0; i < command.length; i++) {
-    const c = command[i];
+  const text = path.sep === '/' ? command.replace(/\\\r?\n/g, '') : command;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
     if (quote) {
       if (c === quote) quote = '';
-      else if (c === '\\' && quote === '"' && path.sep === '/' && i + 1 < command.length) word += command[++i];
+      else if (c === '\\' && quote === '"' && path.sep === '/' && i + 1 < text.length) word += text[++i];
       else word += c;
     } else if (c === '"' || c === "'") {
       quote = c;
       has = true;
-    } else if (c === '\\' && path.sep === '/' && i + 1 < command.length) {
-      word += command[++i];
+    } else if (c === '\\' && path.sep === '/' && i + 1 < text.length) {
+      word += text[++i];
       has = true;
     } else if (/[\s;&|()<>=`]/.test(c)) {
       if (has || word) out.push(word);
@@ -139,29 +141,81 @@ function shellWords(command: string): string[] {
   return out;
 }
 
-function isFile(p: string): boolean {
+// Names that are code whatever they hold.
+const CODE_NAME = /\.(?:py|pyw|js|mjs|cjs|ts|mts|cts|tsx|jsx|sh|bash|zsh|fish|rb|pl|pm|php|lua|swift|ps1|psm1|bat|cmd|applescript|scpt|awk|tcl|exs?)$/i;
+
+// What a path names, opened without waiting (a FIFO swapped in for a file
+// would otherwise hold the runner at open): a `script` by its name or its
+// `#!`, some `other` file (a program, a config), or nothing to protect.
+function fileKind(file: string): 'script' | 'other' | undefined {
+  let fd: number | undefined;
   try {
-    return fs.statSync(p).isFile();
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+    if (!fs.fstatSync(fd).isFile()) return undefined;
+    if (CODE_NAME.test(file)) return 'script';
+    const buf = Buffer.alloc(2);
+    return fs.readSync(fd, buf, 0, 2, 0) === 2 && buf.toString('latin1') === '#!' ? 'script' : 'other';
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+// As written, letter for letter: for leaving out what the data folder's own
+// denial already covers, where folding case (as `inside` does, to refuse
+// more) would leave out a different folder on a disk that tells them apart.
+function exactlyInside(p: string, dir: string): boolean {
+  return p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+}
+
+// Every link met on the way to what `p` names, each by its own path, and
+// where it all ends up (as far as it exists). A link anywhere on the way
+// counts, a folder's too: swapping `current` in `~/current/fetch.py`
+// repoints the script as surely as swapping the file (both reviews of this,
+// 11 Dec 2026).
+function linksOnTheWay(p: string): { links: string[]; end: string } {
+  const links: string[] = [];
+  let rest = path.resolve(p).split(path.sep).filter(Boolean);
+  let at = path.parse(path.resolve(p)).root;
+  for (let hops = 0; rest.length && hops < 400; ) {
+    const next = path.join(at, rest[0]);
+    let to: string | undefined;
+    try {
+      if (fs.lstatSync(next).isSymbolicLink()) to = fs.readlinkSync(next);
+    } catch {
+      return { links, end: path.join(next, ...rest.slice(1)) };
+    }
+    if (to === undefined) {
+      at = next;
+      rest = rest.slice(1);
+      continue;
+    }
+    hops++;
+    links.push(next);
+    const target = path.resolve(at, to);
+    rest = [...target.split(path.sep).filter(Boolean), ...rest.slice(1)];
+    at = path.parse(target).root;
+  }
+  return { links, end: at };
+}
+
+// Whether the user can swap the entry at `p` (make, remove or rename it in
+// its folder): /tmp and /var on a Mac are links only root can change.
+function swappable(p: string): boolean {
+  try {
+    fs.accessSync(path.dirname(p), fs.constants.W_OK);
+    return true;
   } catch {
     return false;
   }
 }
 
-// Whether a file reads as text (a script) rather than a program: no NUL in
-// its first bytes. One that can't be read counts as a script, the careful way.
-function looksLikeScript(file: string): boolean {
-  let fd: number | undefined;
-  try {
-    fd = fs.openSync(file, 'r');
-    const buf = Buffer.alloc(1024);
-    const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    return !buf.subarray(0, n).includes(0);
-  } catch {
-    return true;
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
-}
+// What a thread below Full access may no more write than the data folder,
+// outside it. `trees`: a file, or a folder with everything under it.
+// `links`: a link on the way to one, itself only (not what's under the
+// folder it names).
+export type Outside = { trees: string[]; links: string[] };
 
 // What the email watcher's commands (runner.json `mailWatch.command`,
 // `watchCommand`, `markCommand`) run that isn't in the data folder: the
@@ -170,101 +224,167 @@ function looksLikeScript(file: string): boolean {
 // (Codex's review of the email hold, 11 Dec 2026).
 //
 // Every file a command names by its path (absolute, `~/`, `$HOME/`, or from
-// the user's home, where the commands run) is protected, by its name and
-// its real place. A script (not a program) brings its whole folder with it:
-// what it imports from beside itself, a module planted there under a
-// standard one's name, or a compiled copy (`__pycache__`), runs as surely
-// as the script does. Unless that folder is `shared`: the user's home or
-// above it, the top of a git checkout, or the folder the watcher's threads
-// start in (`mailWatch.folder`, `defaults.cwd`) or one above those, where
-// denying every write would stop ordinary work. Then only the file itself
-// is protected, and the runner says so as it starts (main.ts).
-export function mailScriptProtection(home: string, userHome: string = os.homedir()): { paths: string[]; shared: string[] } {
-  const json = peekRunnerJson(home);
-  const mw = json.mailWatch;
-  const paths = new Set<string>();
+// the user's home, where the commands run; a script's bare name there too)
+// is protected, by its name, its real place and each link on the way. A
+// script (by its name or its `#!`) brings its whole folder with it: what
+// it imports from beside itself, a module planted there under a standard
+// one's name, or a compiled copy (`__pycache__`), runs as surely as the
+// script does. One named by its full path that isn't there yet is denied
+// by its name, with its folder.
+// Unless that folder is `shared`: the user's home or above it, inside a
+// git checkout, a `bin` folder, or the folder the watcher's threads start
+// in (`mailWatch.folder`, `defaults.cwd`) or one above those, where denying
+// every write would stop ordinary work. Then only the file itself is
+// protected. `unknown`: the commands no script was found in (a `cd` first,
+// a name found on PATH, a nested `sh -c`), which nothing here protects.
+// The runner says both as it starts (main.ts).
+//
+// This is a guard on paths, not a hash of what runs: what a script loads
+// from elsewhere (installed packages, a virtual environment, PATH) isn't
+// covered, as for a schedule's check (docs/protocol/outside.md).
+export function mailScriptProtection(home: string, userHome: string = os.homedir()): Outside & { shared: string[]; unknown: string[] } {
+  const trees = new Set<string>();
+  const links = new Set<string>();
   const shared = new Set<string>();
-  if (!mw || typeof mw !== 'object') return { paths: [], shared: [] };
+  const unknown: string[] = [];
+  const done = () => ({ trees: [...trees], links: [...links], shared: [...shared], unknown });
+  let json: ReturnType<typeof peekRunnerJson>;
+  try {
+    json = peekRunnerJson(home);
+  } catch {
+    return done();
+  }
+  const mw = json.mailWatch;
+  if (!mw || typeof mw !== 'object') return done();
   const dataDirs = [path.resolve(home), resolved(home)];
+  const inData = (p: string) => dataDirs.some((d) => exactlyInside(p, d));
   const tilde = (p: string) => (p === '~' || p.startsWith('~/') || (path.sep === '\\' && p.startsWith('~\\')) ? path.join(userHome, p.slice(1)) : p);
   const busy = [userHome, mw.folder, json.defaults?.cwd].filter((f): f is string => typeof f === 'string' && f.length > 0).map((f) => resolved(tilde(f), userHome));
-  const isShared = (dir: string) => path.dirname(dir) === dir || busy.some((b) => inside(b, dir)) || fs.existsSync(path.join(dir, '.git'));
-  for (const command of [mw.command, mw.watchCommand, mw.markCommand]) {
+  const inCheckout = (dir: string) => {
+    for (let d = dir; ; d = path.dirname(d)) {
+      if (fs.existsSync(path.join(d, '.git'))) return true;
+      if (path.dirname(d) === d) return false;
+    }
+  };
+  const isShared = (dir: string) => path.dirname(dir) === dir || busy.some((b) => inside(b, dir)) || /^(?:s?bin|\.bin|shims)$/i.test(path.basename(dir)) || inCheckout(dir);
+  for (const key of ['command', 'watchCommand', 'markCommand'] as const) {
+    const command = mw[key];
     if (typeof command !== 'string' || !command.trim()) continue;
-    for (const raw of shellWords(command)) {
+    let script = false;
+    const words = shellWords(command);
+    // After a `cd`, a relative path is from some other folder than home.
+    const moved = words.some((w) => w === 'cd' || w === 'pushd');
+    for (const raw of words) {
       const word = tilde(raw.replace(/^\$(?:HOME\b|\{HOME\})/, userHome));
-      if (!/[\\/]/.test(word) || word.length > 4096) continue;
+      if (!word || word.length > 4096 || word.includes('\0')) continue;
+      const named = /[\\/]/.test(word);
+      // A bare name is a file only when it reads as a script: `python3
+      // fetch.py` runs the one in the user's home.
+      if (!named && !CODE_NAME.test(word)) continue;
+      if (moved && !path.isAbsolute(word)) continue;
       const written = path.resolve(userHome, word);
-      if (!isFile(written)) continue;
+      const way = linksOnTheWay(written);
       const real = resolved(written);
-      if (dataDirs.some((d) => inside(real, d))) continue;
-      paths.add(written);
-      paths.add(real);
-      if (!looksLikeScript(real)) continue;
+      let kind = fileKind(written);
+      if (!kind) {
+        // Not there yet (or a broken link): a script by its name is still
+        // what the command will run once something makes it.
+        let there = true;
+        try {
+          fs.statSync(written);
+        } catch {
+          there = false;
+        }
+        if (there || !path.isAbsolute(word) || !CODE_NAME.test(word)) continue;
+        kind = 'script';
+      }
+      for (const p of [written, real, way.end]) if (!inData(p)) trees.add(p);
+      for (const l of way.links) if (!inData(l) && swappable(l)) links.add(l);
+      if (kind !== 'script') continue;
+      script = true;
       const dir = path.dirname(real);
+      if (inData(dir)) continue;
       if (isShared(dir)) {
         shared.add(real);
         continue;
       }
-      paths.add(dir);
-      // The folder by the name the command gave it too, when that's a link
-      // to the real one and not a different folder holding a link to the file.
-      const writtenDir = path.dirname(written);
-      if (same(resolved(writtenDir), dir)) paths.add(writtenDir);
+      trees.add(dir);
     }
+    if (!script) unknown.push(key);
   }
-  return { paths: [...paths], shared: [...shared] };
+  for (const l of links) trees.delete(l);
+  return done();
 }
 
-// Where the links straight in the data folder lead: a runner.json (or any
-// other file or folder of the runner's) that's a link to somewhere else is
-// read through the link, so its target is the setting, and denying writes
-// to the data folder alone left the target open (Codex's review, 11 Dec
-// 2026). Each hop of a chain of links counts, as swapping a middle one
-// repoints it, and the real file at the end.
-function linkTargets(home: string): string[] {
-  const out = new Set<string>();
+// Where the links straight in the data folder lead: a file or folder of the
+// runner's that's a link to somewhere else is read through the link, so
+// its target is the runner's data, and denying writes to the data folder
+// alone left the target open (Codex's review, 11 Dec 2026). The real place
+// at the end, and each link on the way to it. Not one that leads to the
+// user's home or above, which can't be denied whole. (A linked runner.json
+// itself the runner replaces with a plain copy as it reads it: config.ts,
+// ownRunnerJson.)
+function linkTargets(home: string, userHome: string): Outside {
+  const trees = new Set<string>();
+  const links = new Set<string>();
   const dataDirs = [path.resolve(home), resolved(home)];
+  const inData = (p: string) => dataDirs.some((d) => exactlyInside(p, d));
   let names: fs.Dirent[];
   try {
     names = fs.readdirSync(home, { withFileTypes: true });
   } catch {
-    return [];
+    return { trees: [], links: [] };
   }
+  const mine = resolved(userHome);
   for (const d of names) {
     if (!d.isSymbolicLink()) continue;
-    let at = path.join(path.resolve(home), d.name);
-    for (let hops = 0; hops < 40; hops++) {
-      let to: string;
-      try {
-        to = fs.readlinkSync(at);
-      } catch {
-        break; // not a link: the end of the chain
-      }
-      at = path.resolve(path.dirname(at), to);
-      out.add(at);
-    }
-    out.add(resolved(path.join(home, d.name)));
+    // From the folder's real place: a relative link is read from there.
+    const way = linksOnTheWay(path.join(dataDirs[1], d.name));
+    const end = way.end;
+    if (inData(end) || path.dirname(end) === end || inside(mine, end)) continue;
+    trees.add(end);
+    for (const l of way.links) if (!inData(l) && swappable(l)) links.add(l);
   }
-  return [...out].filter((p) => !dataDirs.some((dir) => inside(p, dir)));
+  return { trees: [...trees], links: [...links] };
 }
 
 // Everything outside the data folder that a thread below Full access may no
 // more write than the folder itself: where its links lead, and what the
 // email watcher runs. Claude's sandbox denies its shells these (adapter.ts),
 // its file tools are refused (denySecrets), and the other CLIs' writes ask
-// (writeRunsAsCode).
-export function protectedOutside(home: string, userHome: string = os.homedir()): string[] {
-  return [...new Set([...linkTargets(home), ...mailScriptProtection(home, userHome).paths])];
+// (writeRunsAsCode). Never throws: what can't be read protects nothing more.
+export function protectedOutside(home: string, userHome: string = os.homedir()): Outside {
+  try {
+    const linked = linkTargets(home, userHome);
+    const mail = mailScriptProtection(home, userHome);
+    return { trees: [...new Set([...linked.trees, ...mail.trees])], links: [...new Set([...linked.links, ...mail.links])] };
+  } catch {
+    return { trees: [], links: [] };
+  }
+}
+
+// Those as Claude's sandbox takes them, for a shell's denyWrite. On a Mac a
+// link's own path denies swapping the link (the files under the folder it
+// names have other paths). Linux's sandbox binds what a path leads to, so
+// a link's path adds nothing there, and renaming a folder above a denied
+// one isn't stopped either (true of the data folder too): there the file
+// tools' refusal and the asking are what holds.
+export function outsideDenies(platform: NodeJS.Platform, home: string, userHome: string = os.homedir()): string[] {
+  if (platform === 'win32') return [];
+  const { trees, links } = protectedOutside(home, userHome);
+  return platform === 'darwin' ? [...new Set([...trees, ...links])] : trees;
 }
 
 // Whether `file` (as written, from `cwd`) is one of those, or in one.
 export function inProtectedOutside(file: string, home: string, cwd?: string, userHome: string = os.homedir()): boolean {
-  const outside = protectedOutside(home, userHome);
-  if (!outside.length) return false;
+  const { trees, links } = protectedOutside(home, userHome);
+  if (!trees.length && !links.length) return false;
   const written = path.resolve(cwd ?? process.cwd(), expand(file));
   const real = resolved(file, cwd);
-  return outside.some((p) => inside(real, resolved(p)) || inside(written, p) || inside(real, p));
+  if (trees.some((p) => inside(real, resolved(p)) || inside(written, p) || inside(real, p))) return true;
+  // A link by its own name: the folder it's in as the disk has it, and its name.
+  const entry = path.join(resolved(path.dirname(written)), path.basename(written));
+  return links.some((l) => same(written, l) || same(entry, l) || same(entry, path.join(resolved(path.dirname(l)), path.basename(l))));
 }
 
 export const OUTSIDE_REASON = "Threadbear runs or reads this file by itself (the email watcher's script, or where a link in its data folder leads), so it can't be changed from a thread without Full access. Ask the user to switch this thread to Full access, or to make the change themselves.";
@@ -272,8 +392,9 @@ export const OUTSIDE_REASON = "Threadbear runs or reads this file by itself (the
 // The native CLI reports its final merged settings, including user and
 // policy exclusions that an empty flag-layer array cannot erase.
 // `patchDenies`: the patch folders it must deny writing too
-// (code-writes.ts, patchFolderDenies), each as given.
-export function unsafeSecretsSandbox(settings: unknown, home: string, patchDenies: string[] = []): string | undefined {
+// (code-writes.ts, patchFolderDenies), each as given. `outside`: and what
+// the runner runs or reads outside its folder (outsideDenies).
+export function unsafeSecretsSandbox(settings: unknown, home: string, patchDenies: string[] = [], outside: string[] = []): string | undefined {
   const fail = "Claude's effective sandbox cannot protect the runner's secrets. Use Full access for this command, or remove the sandbox exception in Claude settings.";
   if (!settings || typeof settings !== 'object') return fail;
   const sandbox = (settings as { sandbox?: Record<string, unknown> }).sandbox;
@@ -286,7 +407,10 @@ export function unsafeSecretsSandbox(settings: unknown, home: string, patchDenie
   const writes = Array.isArray(filesystem.denyWrite) ? filesystem.denyWrite.filter((p): p is string => typeof p === 'string') : [];
   if (!protectedPaths.secrets.every((p) => reads.some((d) => inside(resolved(p), resolved(d))))) return fail;
   if (![...protectedPaths.secrets, ...protectedPaths.tools, ...protectedPaths.home].every((p) => writes.some((d) => inside(resolved(p), resolved(d))))) return fail;
-  if (!patchDenies.every((p) => writes.includes(p))) return "Claude's effective sandbox doesn't keep shell commands out of Threadbear's patch folders (.threadbear) or the files it runs by itself, so restricted shell tools are blocked. Remove the sandbox exception in Claude settings, or use Full access.";
+  if (!patchDenies.every((p) => writes.includes(p))) return "Claude's effective sandbox doesn't keep shell commands out of Threadbear's patch folders (.threadbear), so restricted shell tools are blocked. Remove the sandbox exception in Claude settings, or use Full access.";
+  // What the runner runs or reads outside its folder (outsideDenies): each
+  // denied as given, or by a folder above it.
+  if (!outside.every((p) => writes.some((d) => d === p || inside(resolved(p), resolved(d))))) return "Claude's effective sandbox doesn't keep shell commands out of the files Threadbear runs by itself (the email watcher's scripts), so restricted shell tools are blocked. Remove the sandbox exception in Claude settings, or use Full access.";
   const allowed = Array.isArray(filesystem.allowRead) ? filesystem.allowRead : [];
   if (allowed.some((p) => typeof p !== 'string' || !path.isAbsolute(p) || /^[/\\]{2}/.test(p) || /[*?[\]{}()!+@$%\\]/.test(p) || protectedPaths.secrets.some((s) => inside(resolved(s), resolved(p)) || inside(resolved(p), resolved(s))))) return fail;
   return undefined;

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { readYearToken } from '../../year-token.ts';
-import { denySecrets, protectedOutside, protectedRunnerPaths, unsafeSecretsSandbox } from '../../secrets-guard.ts';
+import { denySecrets, outsideDenies, protectedRunnerPaths, unsafeSecretsSandbox } from '../../secrets-guard.ts';
 import { FOLLOW_CHECKOUT_REFUSED, followCheckoutDenies, inProtectedFollowTarget } from '../../main-vouch.ts';
 import { defaultHome } from '../../config.ts';
 import { nativeSandboxProblem } from '../../sandbox-ready.ts';
@@ -988,16 +988,34 @@ class ClaudeSession implements AgentSession {
   }
 
   // What the runner runs or reads outside its data folder (where a link in
-  // it leads, the email watcher's scripts: secrets-guard.ts,
-  // protectedOutside), as they were when this CLI started: the sandbox is
-  // set once, and the check of its effective settings must ask for the same
-  // list. One added since is still refused the file tools (denySecrets reads
-  // afresh) and is denied the shells of every CLI started after.
-  private outsideAtStart: string[] | undefined;
+  // it leads, the email watcher's scripts: secrets-guard.ts, outsideDenies),
+  // as the CLI's sandbox was last told. Read again before each shell call
+  // (refreshOutside), as the owner can change the watcher's command, or
+  // its script can appear, while this CLI runs.
+  private outsideSent: string[] | undefined;
+  private outsideNow(): string[] {
+    return outsideDenies(this.platform, this.opts.env?.THREADBEAR_HOME ?? defaultHome());
+  }
   private outsideDenies(): string[] {
-    if (this.platform === 'win32') return [];
-    this.outsideAtStart ??= protectedOutside(this.opts.env?.THREADBEAR_HOME ?? defaultHome());
-    return this.outsideAtStart;
+    this.outsideSent ??= this.outsideNow();
+    return this.outsideSent;
+  }
+
+  // Before a restricted shell call: if that list changed since the sandbox
+  // was told, tell it again, in line with mode switches. A failure throws,
+  // and the caller refuses the call; the check of the effective settings
+  // after it asks for the new list either way.
+  private async refreshOutside(): Promise<void> {
+    const now = this.outsideNow();
+    const sent = this.outsideDenies();
+    if (now.length === sent.length && now.every((p, i) => p === sent[i])) return;
+    const change = this.modeChanges.then(async () => {
+      if (this.mode === 'full' || !this.secretsSandbox) return;
+      this.outsideSent = now;
+      await this.q.applyFlagSettings({ sandbox: this.sandboxSettings() });
+    });
+    this.modeChanges = change.catch(() => undefined);
+    await change;
   }
 
   // Edit calls below Full access whose result hasn't come: each a window
@@ -1052,10 +1070,11 @@ class ClaudeSession implements AgentSession {
         // CLI's get_settings control message; older versions fail closed.
         const q = this.q as Query & { getSettings?: () => Promise<{ effective?: unknown }> };
         if (!q.getSettings) throw new Error('No effective settings API');
+        await this.refreshOutside();
         let timer: NodeJS.Timeout | undefined;
         try {
           const settings = await Promise.race([q.getSettings(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Settings lookup timed out')), 2000); })]);
-          why = unsafeSecretsSandbox(settings.effective, home, [...this.patchDenies(), ...this.followDenies(), ...this.outsideDenies()]);
+          why = unsafeSecretsSandbox(settings.effective, home, [...this.patchDenies(), ...this.followDenies()], this.outsideDenies());
         } finally { if (timer) clearTimeout(timer); }
       } catch {
         why = "This Claude version could not confirm its effective sandbox settings. Restricted shell tools are blocked; update Claude or use Full access.";
@@ -1629,6 +1648,7 @@ class ClaudeSession implements AgentSession {
     // subsequent restriction. Hooks fail closed until the CLI acknowledges.
     const change = this.modeChanges.then(async () => {
       if (n !== this.modeSwitch) return;
+      if (mode !== 'full') this.outsideSent = undefined;
       await this.q.applyFlagSettings({ sandbox: mode === 'full' ? { enabled: false } : this.sandboxSettings() });
       if (n !== this.modeSwitch) return;
       this.secretsSandbox = mode !== 'full';
