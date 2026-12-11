@@ -2201,7 +2201,7 @@ otherwise that it's on track, or when it resets. At the right is what it's
 spent today.
 
 On the new-thread page itself, your pools sit as a compact strip directly
-under the message box — grouped by pool, with each login's provider logo
+under the message box, grouped by pool, with each login's provider logo
 beside its name and slim bars for its 5-hour and weekly limits (calm grey
 when empty, full numbers and reset times on hover; clicking a login still
 pins the new thread to it). Along the bottom edge is a collapsible activity
