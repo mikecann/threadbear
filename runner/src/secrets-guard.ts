@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { peekRunnerJson } from './config.ts';
+import { canonicalPath } from './code-writes.ts';
 
 const REASON = "The runner's secrets aren't readable from a thread without Full access. tb in this thread already works with its own key.";
 
@@ -269,12 +270,20 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
   // below Full access can't change once the folder is denied: the names in
   // runner.json as written (never where a link at one leads: swapping the
   // start folder for a link to the scripts' folder would otherwise undo its
-  // protection), the folder's own name, and a `.git` straight in it (one
-  // in a folder above could be made by anyone, to the same end: Gemini's
-  // review, 11 Dec 2026). So a script in a checkout's subfolder brings
-  // that subfolder.
+  // protection), the folder's own name, and a `.git` straight in it or in
+  // a folder straight in it (one in a folder above could be made by
+  // anyone, to the same end: Gemini's review, 11 Dec 2026). So a script in
+  // a checkout's subfolder brings that subfolder.
   const busy = [mw.folder, json.defaults?.cwd].filter((f): f is string => typeof f === 'string' && f.length > 0).map((f) => path.resolve(userHome, tilde(f)));
-  const isShared = (dir: string) => tooWide(dir) || busy.some((b) => exactlyInside(b, dir)) || /^(?:s?bin|\.bin|shims)$/i.test(path.basename(dir)) || fs.existsSync(path.join(dir, '.git'));
+  // A folder of checkouts (`~/dev`) is shared too: a `.git` one folder down.
+  const holdsCheckouts = (dir: string) => {
+    try {
+      return fs.readdirSync(dir, { withFileTypes: true }).some((d) => d.isDirectory() && fs.existsSync(path.join(dir, d.name, '.git')));
+    } catch {
+      return false;
+    }
+  };
+  const isShared = (dir: string) => tooWide(dir) || busy.some((b) => inside(b, dir)) || /^(?:s?bin|\.bin|shims)$/i.test(path.basename(dir)) || fs.existsSync(path.join(dir, '.git')) || holdsCheckouts(dir);
   const exists = (p: string) => {
     try {
       fs.lstatSync(p);
@@ -293,6 +302,8 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
     // A word, and what follows an `=` in it (`--config=/x`, `VAR=/x`): a
     // shell keeps `=` in a file's name, so both are tried.
     const tries = words.flatMap((w) => (w.includes('=') ? [w, w.slice(w.indexOf('=') + 1)] : [w]));
+    // What the command runs: its first word that isn't a `VAR=value`.
+    const program = words.find((w) => !/^[A-Za-z_]\w*=/.test(w));
     for (const raw of tries) {
       const word = tilde(raw.replace(/^\$(?:HOME\b|\{HOME\})/, userHome));
       if (!word || word.length > 4096 || word.includes('\0')) continue;
@@ -307,14 +318,26 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
       const add = (p: string) => {
         if (!inData(p) && !tooWide(p)) trees.add(p);
       };
-      for (const l of way.links) if (!inData(l) && swappable(l)) links.add(l);
+      // A script's folder as the disk has it, and the folder of the name
+      // it runs by when that's another (the script is a link, or reached
+      // through one): `$(dirname "$0")` and a script's own `__file__` are
+      // the name's folder.
+      const folders = (file: string) => {
+        for (const dir of new Set([path.dirname(file), resolved(path.dirname(written))])) {
+          if (inData(dir)) continue;
+          if (isShared(dir)) shared.add(file);
+          else trees.add(dir);
+        }
+      };
       const kind = fileKind(written);
       if (!kind) {
-        // Not there yet (or a link to nothing): a script named by its full
-        // path is still what the command runs once something makes it, so
-        // the first folder on the way that isn't there is denied, and
-        // nothing below Full access makes it (as a link to elsewhere, say).
-        if (!path.isAbsolute(word) || !CODE_NAME.test(word)) continue;
+        // Not there yet (or a link to nothing): what the command runs once
+        // something makes it, when it's named by its full path and reads
+        // as a script, or is the command's first word (the program
+        // itself). Its folder as for any script, and the first folder on
+        // the way that isn't there, so nothing below Full access makes one
+        // (as a link to elsewhere, say).
+        if (!path.isAbsolute(word) || !(CODE_NAME.test(word) || raw === program)) continue;
         let there = true;
         try {
           fs.statSync(written);
@@ -323,25 +346,20 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
         }
         if (there) continue;
         script = true;
+        for (const l of way.links) if (!inData(l) && swappable(l)) links.add(l);
         let missing = way.end;
         while (path.dirname(missing) !== missing && !exists(path.dirname(missing))) missing = path.dirname(missing);
         add(missing);
         add(way.end);
         if (!exists(written)) add(written);
+        if (exists(path.dirname(way.end))) folders(way.end);
         continue;
       }
+      for (const l of way.links) if (!inData(l) && swappable(l)) links.add(l);
       for (const p of [written, real, way.end]) add(p);
       if (kind !== 'script') continue;
       script = true;
-      // Its folder as the disk has it, and the folder of the name it was
-      // given by when that's a link to it somewhere else: `$(dirname "$0")`
-      // and a script's own `__file__` are the name's folder.
-      const viaLink = way.links.some((l) => same(l, written));
-      for (const dir of new Set([path.dirname(real), ...(viaLink ? [path.dirname(written)] : [])])) {
-        if (inData(dir)) continue;
-        if (isShared(dir)) shared.add(real);
-        else trees.add(dir);
-      }
+      folders(real);
     }
     if (!script) unknown.push(key);
   }
@@ -373,10 +391,21 @@ function linkTargets(home: string, userHome: string): Outside {
     if (!d.isSymbolicLink()) continue;
     // From the folder's real place: a relative link is read from there.
     const way = linksOnTheWay(path.join(dataDirs[1], d.name));
-    const end = way.end;
+    for (const l of way.links) if (!inData(l) && swappable(l)) links.add(l);
+    // Where it ends, or the first folder on the way that isn't there (so
+    // nothing below Full access makes one, as a link to elsewhere).
+    let end = way.end;
+    const there = (p: string) => {
+      try {
+        fs.lstatSync(p);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    while (path.dirname(end) !== end && !there(path.dirname(end))) end = path.dirname(end);
     if (inData(end) || path.dirname(end) === end || inside(mine, end)) continue;
     trees.add(end);
-    for (const l of way.links) if (!inData(l) && swappable(l)) links.add(l);
   }
   return { trees: [...trees], links: [...links] };
 }
@@ -414,7 +443,10 @@ export function inProtectedOutside(file: string, home: string, cwd?: string, use
   if (!trees.length && !links.length) return false;
   const written = path.resolve(cwd ?? process.cwd(), expand(file));
   const real = resolved(file, cwd);
-  if (trees.some((p) => inside(real, resolved(p)) || inside(written, p) || inside(real, p))) return true;
+  // And where a link to something not there yet leads: a Write through
+  // `notes.txt -> <scripts>/json.py` makes the module (Opus's review).
+  const made = canonicalPath(written);
+  if (trees.some((p) => [real, made].some((r) => inside(r, resolved(p)) || inside(r, p)) || inside(written, p))) return true;
   // A link by its own name: the folder it's in as the disk has it, and its name.
   const entry = path.join(resolved(path.dirname(written)), path.basename(written));
   return links.some((l) => same(written, l) || same(entry, l) || same(entry, path.join(resolved(path.dirname(l)), path.basename(l))));
@@ -446,7 +478,7 @@ export function unsafeSecretsSandbox(settings: unknown, home: string, patchDenie
   // (A link in the list is there by its own name, so it's looked up by the
   // folder it's in, never through to where it leads.)
   const named = (p: string) => path.join(resolved(path.dirname(p)), path.basename(p));
-  if (!outside.every((p) => writes.some((d) => d === p || inside(named(p), resolved(d))))) return "Claude's effective sandbox doesn't keep shell commands out of the files Threadbear runs by itself (the email watcher's scripts), so restricted shell tools are blocked. Remove the sandbox exception in Claude settings, or use Full access.";
+  if (!outside.every((p) => writes.some((d) => d === p || inside(named(p), named(d))))) return "Claude's effective sandbox doesn't keep shell commands out of the files Threadbear runs by itself (the email watcher's scripts), so restricted shell tools are blocked. Remove the sandbox exception in Claude settings, or use Full access.";
   const allowed = Array.isArray(filesystem.allowRead) ? filesystem.allowRead : [];
   if (allowed.some((p) => typeof p !== 'string' || !path.isAbsolute(p) || /^[/\\]{2}/.test(p) || /[*?[\]{}()!+@$%\\]/.test(p) || protectedPaths.secrets.some((s) => inside(resolved(s), resolved(p)) || inside(resolved(p), resolved(s))))) return fail;
   return undefined;
@@ -543,7 +575,7 @@ export function denySecrets(tool: string, input: Record<string, unknown>, home: 
       // A share is refused below before anything resolves it: looking one
       // up waits on the network and sends this machine's credentials.
       if (path.sep === '\\' && plain(path.resolve(cwd ?? process.cwd(), expand(value))).startsWith('\\\\')) return SHARE_REASON;
-      if ((inside(resolved(value, cwd), resolved(tools)) || inside(path.resolve(cwd ?? process.cwd(), expand(value)), tools))) return "The runner's data files cannot be changed directly from a thread without Full access. Use Threadbear's tools to change its state.";
+      if ((inside(resolved(value, cwd), resolved(tools)) || inside(path.resolve(cwd ?? process.cwd(), expand(value)), tools) || inside(canonicalPath(path.resolve(cwd ?? process.cwd(), expand(value))), resolved(tools)))) return "The runner's data files cannot be changed directly from a thread without Full access. Use Threadbear's tools to change its state.";
       if (inProtectedOutside(value, home, cwd)) return OUTSIDE_REASON;
     }
   }

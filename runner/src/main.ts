@@ -19,7 +19,7 @@ import { CallerGate } from './rpc-gate.ts';
 import { MARK_NAMES, ownThreadMarks, threadOfSocket } from './peer.ts';
 import { threadKey as makeThreadKey } from './rpc-auth.ts';
 import { makePrivate } from './win-acl.ts';
-import { loadConfig, ownRunnerJson, readRunnerJson, ensureHome, readToken, readRegistryKey, paths, recordListening, defaultHome, DEFAULT_CWD, RUNNER_VERSION, RunnerJsonError, peekRunnerJson, expandHome } from './config.ts';
+import { loadConfig, ownRunnerJson, disownRunnerJson, readRunnerJson, ensureHome, readToken, readRegistryKey, paths, recordListening, defaultHome, DEFAULT_CWD, RUNNER_VERSION, RunnerJsonError, peekRunnerJson, expandHome } from './config.ts';
 import { startHousekeeping } from './housekeeping.ts';
 import { BuildCacheCleaner } from './build-cache-cleanup.ts';
 import { startArchivedWorktreeSweep, startBorrowSweep } from './runner/worktrees.ts';
@@ -2638,6 +2638,8 @@ async function main(): Promise<void> {
       // file, and a command no script was found in not at all.
       const mail = mailScriptProtection(cfg.home);
       if (mail.shared.length) log.info("email watch: a script shares its folder with other work, so threads below Full access are kept from the file itself but not from what it loads from beside it; give the watcher's scripts a folder of their own", { scripts: mail.shared });
+      const whole = mail.trees.filter((p) => isDirectory(p));
+      if (whole.length) log.info('email watch: threads below Full access can write nothing in the folders its scripts are in', { folders: whole });
       if (mail.unknown.length) log.info("email watch: can't tell which script a command runs, so nothing keeps threads below Full access from changing it; name the script by its full path in runner.json's mailWatch", { commands: mail.unknown });
       mailWatch.start();
     }
@@ -2965,6 +2967,8 @@ async function main(): Promise<void> {
       writeDrainInfo(cfg.home, { pid: process.pid, port: drainPort, version: RUNNER_VERSION, release: RELEASE.release, since: new Date().toISOString(), threads: runner.keeping() ?? [], auth: 'challenge' });
       drainFileWritten = true;
       await server.close().catch(() => {});
+      // The folder is the new runner's from here: no more replacing a linked runner.json (config.ts).
+      disownRunnerJson(cfg.home);
       lock.release();
       // The agent tools reach the new runner over the port from here.
       primaryLink = new PrimaryLink(cfg.host, cfg.port, token);

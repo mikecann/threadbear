@@ -207,13 +207,16 @@ folder, as what it loads from beside itself, a module planted there under
 a standard one's name, or a compiled copy runs as surely (the folder of
 the name it runs by too, when that's a link to it); one named by its full
 path that isn't there yet is denied by name, from the first folder on the
-way that's missing. Not the folder when other work shares it: the user's
-home or above, the top of a git checkout, a `bin` folder, or the folder
-threads start in (`mailWatch.folder`, `defaults.cwd`) or one above; then
-only the file. That's judged only by what a thread below Full access can't
-change (the names in runner.json as written, the folder's own name, a
-`.git` straight in it), so making a `.git` above a protected folder, or
-swapping the start folder for a link to it, doesn't unprotect it. A config
+way that's missing; the command's first word, named by its full path, the
+same whatever its name. Not the folder when other work shares it: the
+user's home or above, the top of a git checkout or a folder of checkouts,
+a `bin` folder, or the folder threads start in (`mailWatch.folder`,
+`defaults.cwd`) or one above; then only the file. That's judged only by
+what a thread below Full access can't change once the folder is denied
+(the names in runner.json as written, the folder's own name, a `.git`
+straight in it or one folder down), so making a `.git` above a protected
+folder, or swapping the start folder for a link to it, doesn't unprotect
+it. The runner's log lists the folders denied whole as it starts. A config
 or a log a command names is protected alone.
 
 How it's held (`protectedOutside`): Claude's sandbox denies its shells
@@ -221,8 +224,14 @@ these (`outsideDenies`; read again before each restricted shell call and
 sent to the running CLI when it changed, `refreshOutside`, and the check of
 its effective settings asks for the list as it is now, so a call is refused
 while the CLI hasn't taken it), Claude's Edit, Write, MultiEdit and
-NotebookEdit are refused (`OUTSIDE_REASON`), and the other CLIs' writes
-ask, with no Always allow (`writeRunsAsCode`).
+NotebookEdit are refused (`OUTSIDE_REASON`; through a link to a file not
+there yet too, which the data folder's own check now also follows), and
+the other CLIs' writes ask, with no Always allow (`writeRunsAsCode`).
+Tried on a Mac with a real Auto thread (11 Dec 2026): appending to the
+script, making a file beside it, swapping a link on the way and hard
+linking the script were all refused, a file elsewhere was written, and a
+command added to runner.json mid-session was denied on the same CLI's next
+shell call.
 
 This guards paths; it isn't a hash of what runs, so it's weaker than a
 schedule check's approval, and these stay open:
@@ -236,8 +245,10 @@ schedule check's approval, and these stay open:
 - Linux: its sandbox binds what a path leads to, so a link's own name isn't
   denied there, and renaming a folder above a denied one and making it
   again isn't stopped (true of the data folder too);
-- a hard link made to a protected file, written through its other name
-  (true of the data folder too);
+- a hard link to a protected file that was there before it was protected,
+  written through its other name (Claude's sandbox refuses making one
+  after: tried on a Mac, 11 Dec 2026);
+- a zsh script's `~/.zshenv`, which zsh reads before any script;
 - another server's MCP tool that writes files, and the card reviewer
   answering an edit's card on an ordinary Auto thread (as for the data
   folder; a held thread's cards are never the reviewer's);

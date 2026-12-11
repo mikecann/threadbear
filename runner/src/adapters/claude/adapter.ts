@@ -1007,17 +1007,15 @@ class ClaudeSession implements AgentSession {
   // for: if a mode switch got in first, or the CLI didn't take it, that
   // check refuses the call (Gemini's review, 11 Dec 2026). The list counts
   // as sent only once the CLI has it, so a failure is tried again by the
-  // next call; a CLI that doesn't answer in 5 seconds is a failure.
+  // next call. Waited for as a mode switch's is, with no time limit: an
+  // update given up on could still land later, over a newer one.
   private async refreshOutside(): Promise<string[]> {
     const now = this.outsideNow();
     const sent = this.outsideDenies();
     if (now.length === sent.length && now.every((p, i) => p === sent[i])) return now;
     const change = this.modeChanges.then(async () => {
       if (this.mode === 'full' || !this.secretsSandbox) return;
-      let timer: NodeJS.Timeout | undefined;
-      try {
-        await Promise.race([this.q.applyFlagSettings({ sandbox: this.sandboxSettings(now) }), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Sandbox update timed out')), 5000); })]);
-      } finally { if (timer) clearTimeout(timer); }
+      await this.q.applyFlagSettings({ sandbox: this.sandboxSettings(now) });
       this.outsideSent = now;
     });
     this.modeChanges = change.catch(() => undefined);

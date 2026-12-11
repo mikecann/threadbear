@@ -350,12 +350,16 @@ test('a mail script in a folder other work shares is protected as a file, and sa
   const above = path.join(other, 'above');
   fs.mkdirSync(path.join(above, 'default'), { recursive: true });
   fs.writeFileSync(path.join(above, 'mark.sh'), '#!/bin/sh\n');
+  // A folder of checkouts.
+  const dev = path.join(other, 'dev');
+  fs.mkdirSync(path.join(dev, 'app', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(dev, 'check_mail.py'), '# check\n');
   // A wrapper in a bin folder, where installs write.
   fs.mkdirSync(path.join(other, 'bin'));
   fs.writeFileSync(path.join(other, 'bin', 'python-shim'), '#!/bin/sh\nexec python3 "$@"\n');
-  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ defaults: { cwd: path.join(above, 'default') }, mailWatch: { folder: work, command: path.join(repo, 'fetch.sh'), watchCommand: `sh ${path.join(work, 'bell.sh')}`, markCommand: `${path.join(other, 'bin', 'python-shim')} ${path.join(above, 'mark.sh')}` } }));
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ defaults: { cwd: path.join(above, 'default') }, mailWatch: { folder: work, command: path.join(repo, 'fetch.sh'), watchCommand: `sh ${path.join(work, 'bell.sh')}`, markCommand: `${path.join(other, 'bin', 'python-shim')} ${path.join(above, 'mark.sh')} ${path.join(dev, 'check_mail.py')}` } }));
   const got = mailScriptProtection(data);
-  const scripts = [path.join(repo, 'fetch.sh'), path.join(work, 'bell.sh'), path.join(above, 'mark.sh'), path.join(other, 'bin', 'python-shim')];
+  const scripts = [path.join(repo, 'fetch.sh'), path.join(work, 'bell.sh'), path.join(above, 'mark.sh'), path.join(other, 'bin', 'python-shim'), path.join(dev, 'check_mail.py')];
   assert.deepEqual(got.shared.sort(), [...scripts].sort());
   assert.deepEqual(got.trees.sort(), [...scripts].sort());
   assert.deepEqual(got.unknown, []);
@@ -363,6 +367,10 @@ test('a mail script in a folder other work shares is protected as a file, and sa
   assert.equal(denySecrets('Write', { file_path: path.join(repo, 'README.md') }, data), undefined);
   assert.equal(denySecrets('Write', { file_path: path.join(work, 'sub', 'notes.md') }, data), undefined);
   assert.equal(denySecrets('Write', { file_path: path.join(other, 'bin', 'new-tool') }, data), undefined);
+  assert.equal(denySecrets('Write', { file_path: path.join(dev, 'app', 'src.ts') }, data), undefined);
+  // The start folder in other letters is the same folder where the disk says so.
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch: { folder: work.toUpperCase(), command: `sh ${path.join(work, 'bell.sh')}` } }));
+  assert.deepEqual(mailScriptProtection(data).trees, [path.join(work, 'bell.sh')]);
 });
 
 // Gemini's review of the second cut: whether a folder is shared was read
@@ -392,6 +400,44 @@ test("a thread below Full access can't make a protected script folder count as s
   fs.rmdirSync(start);
   fs.symlinkSync(mail, start);
   holds();
+  // While the script is away (being put back, or not made yet), its folder is still denied.
+  fs.rmSync(path.join(mail, 'fetch.py'));
+  holds();
+  assert.ok(denySecrets('Write', { file_path: path.join(mail, '.git') }, data));
+  // A link elsewhere to a file not there yet in the folder: a Write through it would make the file (Opus's review).
+  const sly = path.join(other, 'notes.txt');
+  fs.symlinkSync(path.join(mail, 'json.py'), sly);
+  assert.ok(denySecrets('Write', { file_path: sly }, data));
+  assert.ok(inProtectedOutside(sly, data));
+  // The same into the data folder itself.
+  const sly2 = path.join(other, 'notes2.txt');
+  fs.symlinkSync(path.join(data, 'new.json'), sly2);
+  assert.ok(denySecrets('Write', { file_path: sly2 }, data));
+});
+
+test("a command's program named by its full path is protected before it's there, whatever its name", () => {
+  const { data, other } = scratch();
+  fs.mkdirSync(path.join(other, 'mail'));
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch: { command: `TZ=UTC ${path.join(other, 'mail', 'fetch-mail')} --new ${path.join(other, 'mail', 'state')}` } }));
+  const got = mailScriptProtection(data);
+  assert.deepEqual(got.trees.sort(), [path.join(other, 'mail'), path.join(other, 'mail', 'fetch-mail')].sort());
+  assert.deepEqual(got.unknown, []);
+});
+
+test("a script reached through a linked folder brings the folder of the name it runs by", { skip: noLinks }, () => {
+  const { data, other } = scratch();
+  // work -> ssd; ssd/mail-link/fetch.sh -> ssd/mail-impl/fetch.sh
+  const ssd = path.join(other, 'ssd');
+  fs.mkdirSync(path.join(ssd, 'mail-link'), { recursive: true });
+  fs.mkdirSync(path.join(ssd, 'mail-impl'));
+  fs.writeFileSync(path.join(ssd, 'mail-impl', 'fetch.sh'), '#!/bin/sh\n');
+  fs.symlinkSync(path.join(ssd, 'mail-impl', 'fetch.sh'), path.join(ssd, 'mail-link', 'fetch.sh'));
+  fs.symlinkSync(ssd, path.join(other, 'work'));
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch: { command: path.join(other, 'work', 'mail-link', 'fetch.sh') } }));
+  const got = mailScriptProtection(data);
+  assert.ok(got.trees.includes(path.join(ssd, 'mail-impl')));
+  assert.ok(got.trees.includes(path.join(ssd, 'mail-link')), 'where $0 says its helpers are');
+  assert.deepEqual(got.links.sort(), [path.join(other, 'work'), path.join(ssd, 'mail-link', 'fetch.sh')].sort());
 });
 
 test('links that go round in a circle protect their own names, never the whole disk', { skip: noLinks }, () => {
