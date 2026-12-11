@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { readYearToken } from '../../year-token.ts';
-import { denySecrets, protectedRunnerPaths, unsafeSecretsSandbox } from '../../secrets-guard.ts';
+import { denySecrets, protectedOutside, protectedRunnerPaths, unsafeSecretsSandbox } from '../../secrets-guard.ts';
 import { FOLLOW_CHECKOUT_REFUSED, followCheckoutDenies, inProtectedFollowTarget } from '../../main-vouch.ts';
 import { defaultHome } from '../../config.ts';
 import { nativeSandboxProblem } from '../../sandbox-ready.ts';
@@ -973,7 +973,7 @@ class ClaudeSession implements AgentSession {
       enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false,
       allowUnsandboxedCommands: false, excludedCommands: [],
       enableWeakerNestedSandbox: false, allowNestedUserNamespaces: false, allowAppleEvents: false,
-      filesystem: { allowWrite: [...new Set([path.parse(this.opts.cwd).root, path.parse(os.homedir()).root, path.parse(os.tmpdir()).root])], denyRead: protectedPaths.secrets, denyWrite: [...protectedPaths.secrets, ...protectedPaths.tools, ...protectedPaths.home, ...this.patchDenies(), ...this.followDenies()], disabled: false },
+      filesystem: { allowWrite: [...new Set([path.parse(this.opts.cwd).root, path.parse(os.homedir()).root, path.parse(os.tmpdir()).root])], denyRead: protectedPaths.secrets, denyWrite: [...protectedPaths.secrets, ...protectedPaths.tools, ...protectedPaths.home, ...this.patchDenies(), ...this.followDenies(), ...this.outsideDenies()], disabled: false },
       network: { allowedDomains: ['*'], allowAllUnixSockets: true, allowLocalBinding: true },
     };
   }
@@ -985,6 +985,19 @@ class ClaudeSession implements AgentSession {
 
   private followDenies(): string[] {
     return followCheckoutDenies(this.platform, this.opts.cwd, this.opts.followCheckout);
+  }
+
+  // What the runner runs or reads outside its data folder (where a link in
+  // it leads, the email watcher's scripts: secrets-guard.ts,
+  // protectedOutside), as they were when this CLI started: the sandbox is
+  // set once, and the check of its effective settings must ask for the same
+  // list. One added since is still refused the file tools (denySecrets reads
+  // afresh) and is denied the shells of every CLI started after.
+  private outsideAtStart: string[] | undefined;
+  private outsideDenies(): string[] {
+    if (this.platform === 'win32') return [];
+    this.outsideAtStart ??= protectedOutside(this.opts.env?.THREADBEAR_HOME ?? defaultHome());
+    return this.outsideAtStart;
   }
 
   // Edit calls below Full access whose result hasn't come: each a window
@@ -1042,7 +1055,7 @@ class ClaudeSession implements AgentSession {
         let timer: NodeJS.Timeout | undefined;
         try {
           const settings = await Promise.race([q.getSettings(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Settings lookup timed out')), 2000); })]);
-          why = unsafeSecretsSandbox(settings.effective, home, [...this.patchDenies(), ...this.followDenies()]);
+          why = unsafeSecretsSandbox(settings.effective, home, [...this.patchDenies(), ...this.followDenies(), ...this.outsideDenies()]);
         } finally { if (timer) clearTimeout(timer); }
       } catch {
         why = "This Claude version could not confirm its effective sandbox settings. Restricted shell tools are blocked; update Claude or use Full access.";

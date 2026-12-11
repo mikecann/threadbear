@@ -12,6 +12,7 @@ import { Projects } from '../projects.ts';
 import { threadEnv } from '../restart.ts';
 import { paths } from '../config.ts';
 import { isDirectory } from '../fsutil.ts';
+import { inProtectedOutside } from '../secrets-guard.ts';
 import { checkReach, commandFiles, isPatchFile, type ClaudeVerdict } from '../patch-trust.ts';
 import type { AgentWrite } from '../adapters/types.ts';
 import { CLAUDE_PATCH_ID, claudeCommands, claudeOptions, settingsCommands, settingsNamedPaths, type ClaudeOptions } from '../claude-trust.ts';
@@ -496,6 +497,11 @@ export const patchesPart = {
       const data = canonicalPath(this.cfg.home).toLowerCase();
       const rel = path.relative(data, real);
       if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) return true;
+      // And what the runner runs or reads outside it: where a link in the
+      // data dir leads (a linked runner.json's target is the setting), and
+      // the email watcher's scripts, which run by themselves as a
+      // schedule's check does (secrets-guard.ts, protectedOutside).
+      if (inProtectedOutside(file, this.cfg.home, cwd)) return true;
       if (same(path.join(os.homedir(), '.claude.json'))) return true;
       const logins = new Set([path.join(os.homedir(), '.claude'), ...this.accounts.list().filter((a) => a.provider === 'claude' && a.configDir).map((a) => a.configDir!)]);
       // A settings file straight in a login's folder by its name, there yet

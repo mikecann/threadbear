@@ -97,7 +97,7 @@ import { AppSeen } from './app-seen.ts';
 import { realClock } from './clock.ts';
 import { acquireLock } from './lock.ts';
 import { guardRunnerPaths, isDirectory, isRunnerSecret, removeTempFiles, removeTempFilesAsync } from './fsutil.ts';
-import { protectedRunnerPaths } from './secrets-guard.ts';
+import { mailScriptProtection, protectedRunnerPaths } from './secrets-guard.ts';
 import { useGitSnapshotHome } from './safe-git.ts';
 import { Models } from './models/index.ts';
 import { SettingsService, modelMethods, settingsMethods } from './settings.ts';
@@ -2623,7 +2623,14 @@ async function main(): Promise<void> {
     macScreen?.start();
     connectors.start();
     if (!box) spareWeek.start();
-    if (!box && !copyOfReal) mailWatch.start();
+    if (!box && !copyOfReal) {
+      // Its scripts are kept from threads below Full access with their
+      // folders (secrets-guard.ts, mailScriptProtection); one in a folder
+      // other work shares is protected only as a file, so say which.
+      const loose = mailScriptProtection(cfg.home).shared;
+      if (loose.length) log.info("email watch: a script shares its folder with other work, so threads below Full access are kept from the file itself but not from what it loads from beside it; give the watcher's scripts a folder of their own", { scripts: loose });
+      mailWatch.start();
+    }
     if (!box && !copyOfReal) agentArchive.start();
     if (!box && !copyOfReal) recipes.start();
     vaultRules?.start();

@@ -1392,6 +1392,39 @@ test('Ask shells use a mandatory secrets sandbox and refuse escape flags', async
   await session.end();
 });
 
+// What the runner runs or reads outside its data folder (the email
+// watcher's scripts, where a linked runner.json leads) is denied a shell
+// below Full access as the folder is, and its edit tools are refused
+// (secrets-guard.ts, protectedOutside; Codex's review, 11 Dec 2026).
+test("below Full no shell or edit may write the email watcher's scripts or a linked runner.json's target", async () => {
+  const home = fs.realpathSync(tmpDir());
+  const other = fs.realpathSync(tmpDir());
+  const script = path.join(other, 'mail', 'fetch.sh');
+  fs.mkdirSync(path.dirname(script));
+  fs.writeFileSync(script, '#!/bin/sh\n');
+  const target = path.join(other, 'dotfiles', 'runner.json');
+  fs.mkdirSync(path.dirname(target));
+  fs.writeFileSync(target, JSON.stringify({ mailWatch: { command: script } }));
+  fs.symlinkSync(target, path.join(home, 'runner.json'));
+  const { session, state } = start(['Edit', 'Write'], { env: { THREADBEAR_HOME: home } }, MAC);
+  const denied = state.options.sandbox.filesystem.denyWrite;
+  for (const p of [target, script, path.dirname(script)]) assert.ok(denied.includes(p), p);
+  assert.ok(!denied.includes(path.dirname(target)), "the target's folder is the user's own");
+  const hook = state.options.hooks.PreToolUse[0].hooks[0];
+  for (const [id, file] of [['w1', target], ['w2', script], ['w3', path.join(path.dirname(script), 'new.sh')]] as const) {
+    const out = await hook({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_use_id: id, tool_input: { file_path: file, content: 'x' } });
+    assert.equal(out?.hookSpecificOutput?.permissionDecision, 'deny', file);
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /Full access/);
+  }
+  state.close!();
+  await session.end();
+  // On Full access nothing is sandboxed or refused, as before.
+  const full = start(['Edit', 'Write'], { env: { THREADBEAR_HOME: home }, permissionMode: 'full' }, MAC);
+  assert.equal(full.state.options.sandbox, undefined);
+  full.state.close!();
+  await full.session.end();
+});
+
 // A trusted repo's patches load as they are, so below Full access nothing
 // may write a patch folder (code-writes.ts, inPatchFolder): the sandbox
 // denies a shell every `.threadbear`, and an edit tool or another server's

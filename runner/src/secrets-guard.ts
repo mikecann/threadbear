@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { peekRunnerJson } from './config.ts';
 
 const REASON = "The runner's secrets aren't readable from a thread without Full access. tb in this thread already works with its own key.";
 
@@ -106,6 +107,168 @@ export function protectedRunnerPaths(home: string): { secrets: string[]; tools: 
   return { secrets: [...forms('secrets'), ...forms(path.join('runner', 'git-snapshots'))], tools: forms('tools'), home: [...new Set([path.resolve(home), resolved(home)])] };
 }
 
+// A shell command's words, as a shell splits them: quotes taken off, and a
+// backslash before a character dropped (not on Windows, where it's the
+// separator). Enough to find the paths a command names; nothing is run.
+function shellWords(command: string): string[] {
+  const out: string[] = [];
+  let word = '';
+  let has = false;
+  let quote = '';
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote) {
+      if (c === quote) quote = '';
+      else if (c === '\\' && quote === '"' && path.sep === '/' && i + 1 < command.length) word += command[++i];
+      else word += c;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      has = true;
+    } else if (c === '\\' && path.sep === '/' && i + 1 < command.length) {
+      word += command[++i];
+      has = true;
+    } else if (/[\s;&|()<>=`]/.test(c)) {
+      if (has || word) out.push(word);
+      word = '';
+      has = false;
+    } else {
+      word += c;
+    }
+  }
+  if (has || word) out.push(word);
+  return out;
+}
+
+function isFile(p: string): boolean {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+// Whether a file reads as text (a script) rather than a program: no NUL in
+// its first bytes. One that can't be read counts as a script, the careful way.
+function looksLikeScript(file: string): boolean {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(1024);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    return !buf.subarray(0, n).includes(0);
+  } catch {
+    return true;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+// What the email watcher's commands (runner.json `mailWatch.command`,
+// `watchCommand`, `markCommand`) run that isn't in the data folder: the
+// runner runs them by itself, as its user, outside any sandbox, so a thread
+// below Full access that could change one would run anything unasked
+// (Codex's review of the email hold, 11 Dec 2026).
+//
+// Every file a command names by its path (absolute, `~/`, `$HOME/`, or from
+// the user's home, where the commands run) is protected, by its name and
+// its real place. A script (not a program) brings its whole folder with it:
+// what it imports from beside itself, a module planted there under a
+// standard one's name, or a compiled copy (`__pycache__`), runs as surely
+// as the script does. Unless that folder is `shared`: the user's home or
+// above it, the top of a git checkout, or the folder the watcher's threads
+// start in (`mailWatch.folder`, `defaults.cwd`) or one above those, where
+// denying every write would stop ordinary work. Then only the file itself
+// is protected, and the runner says so as it starts (main.ts).
+export function mailScriptProtection(home: string, userHome: string = os.homedir()): { paths: string[]; shared: string[] } {
+  const json = peekRunnerJson(home);
+  const mw = json.mailWatch;
+  const paths = new Set<string>();
+  const shared = new Set<string>();
+  if (!mw || typeof mw !== 'object') return { paths: [], shared: [] };
+  const dataDirs = [path.resolve(home), resolved(home)];
+  const tilde = (p: string) => (p === '~' || p.startsWith('~/') || (path.sep === '\\' && p.startsWith('~\\')) ? path.join(userHome, p.slice(1)) : p);
+  const busy = [userHome, mw.folder, json.defaults?.cwd].filter((f): f is string => typeof f === 'string' && f.length > 0).map((f) => resolved(tilde(f), userHome));
+  const isShared = (dir: string) => path.dirname(dir) === dir || busy.some((b) => inside(b, dir)) || fs.existsSync(path.join(dir, '.git'));
+  for (const command of [mw.command, mw.watchCommand, mw.markCommand]) {
+    if (typeof command !== 'string' || !command.trim()) continue;
+    for (const raw of shellWords(command)) {
+      const word = tilde(raw.replace(/^\$(?:HOME\b|\{HOME\})/, userHome));
+      if (!/[\\/]/.test(word) || word.length > 4096) continue;
+      const written = path.resolve(userHome, word);
+      if (!isFile(written)) continue;
+      const real = resolved(written);
+      if (dataDirs.some((d) => inside(real, d))) continue;
+      paths.add(written);
+      paths.add(real);
+      if (!looksLikeScript(real)) continue;
+      const dir = path.dirname(real);
+      if (isShared(dir)) {
+        shared.add(real);
+        continue;
+      }
+      paths.add(dir);
+      // The folder by the name the command gave it too, when that's a link
+      // to the real one and not a different folder holding a link to the file.
+      const writtenDir = path.dirname(written);
+      if (same(resolved(writtenDir), dir)) paths.add(writtenDir);
+    }
+  }
+  return { paths: [...paths], shared: [...shared] };
+}
+
+// Where the links straight in the data folder lead: a runner.json (or any
+// other file or folder of the runner's) that's a link to somewhere else is
+// read through the link, so its target is the setting, and denying writes
+// to the data folder alone left the target open (Codex's review, 11 Dec
+// 2026). Each hop of a chain of links counts, as swapping a middle one
+// repoints it, and the real file at the end.
+function linkTargets(home: string): string[] {
+  const out = new Set<string>();
+  const dataDirs = [path.resolve(home), resolved(home)];
+  let names: fs.Dirent[];
+  try {
+    names = fs.readdirSync(home, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  for (const d of names) {
+    if (!d.isSymbolicLink()) continue;
+    let at = path.join(path.resolve(home), d.name);
+    for (let hops = 0; hops < 40; hops++) {
+      let to: string;
+      try {
+        to = fs.readlinkSync(at);
+      } catch {
+        break; // not a link: the end of the chain
+      }
+      at = path.resolve(path.dirname(at), to);
+      out.add(at);
+    }
+    out.add(resolved(path.join(home, d.name)));
+  }
+  return [...out].filter((p) => !dataDirs.some((dir) => inside(p, dir)));
+}
+
+// Everything outside the data folder that a thread below Full access may no
+// more write than the folder itself: where its links lead, and what the
+// email watcher runs. Claude's sandbox denies its shells these (adapter.ts),
+// its file tools are refused (denySecrets), and the other CLIs' writes ask
+// (writeRunsAsCode).
+export function protectedOutside(home: string, userHome: string = os.homedir()): string[] {
+  return [...new Set([...linkTargets(home), ...mailScriptProtection(home, userHome).paths])];
+}
+
+// Whether `file` (as written, from `cwd`) is one of those, or in one.
+export function inProtectedOutside(file: string, home: string, cwd?: string, userHome: string = os.homedir()): boolean {
+  const outside = protectedOutside(home, userHome);
+  if (!outside.length) return false;
+  const written = path.resolve(cwd ?? process.cwd(), expand(file));
+  const real = resolved(file, cwd);
+  return outside.some((p) => inside(real, resolved(p)) || inside(written, p) || inside(real, p));
+}
+
+export const OUTSIDE_REASON = "Threadbear runs or reads this file by itself (the email watcher's script, or where a link in its data folder leads), so it can't be changed from a thread without Full access. Ask the user to switch this thread to Full access, or to make the change themselves.";
+
 // The native CLI reports its final merged settings, including user and
 // policy exclusions that an empty flag-layer array cannot erase.
 // `patchDenies`: the patch folders it must deny writing too
@@ -123,7 +286,7 @@ export function unsafeSecretsSandbox(settings: unknown, home: string, patchDenie
   const writes = Array.isArray(filesystem.denyWrite) ? filesystem.denyWrite.filter((p): p is string => typeof p === 'string') : [];
   if (!protectedPaths.secrets.every((p) => reads.some((d) => inside(resolved(p), resolved(d))))) return fail;
   if (![...protectedPaths.secrets, ...protectedPaths.tools, ...protectedPaths.home].every((p) => writes.some((d) => inside(resolved(p), resolved(d))))) return fail;
-  if (!patchDenies.every((p) => writes.includes(p))) return "Claude's effective sandbox doesn't keep shell commands out of Threadbear's patch folders (.threadbear), so restricted shell tools are blocked. Remove the sandbox exception in Claude settings, or use Full access.";
+  if (!patchDenies.every((p) => writes.includes(p))) return "Claude's effective sandbox doesn't keep shell commands out of Threadbear's patch folders (.threadbear) or the files it runs by itself, so restricted shell tools are blocked. Remove the sandbox exception in Claude settings, or use Full access.";
   const allowed = Array.isArray(filesystem.allowRead) ? filesystem.allowRead : [];
   if (allowed.some((p) => typeof p !== 'string' || !path.isAbsolute(p) || /^[/\\]{2}/.test(p) || /[*?[\]{}()!+@$%\\]/.test(p) || protectedPaths.secrets.some((s) => inside(resolved(s), resolved(p)) || inside(resolved(p), resolved(s))))) return fail;
   return undefined;
@@ -221,6 +384,7 @@ export function denySecrets(tool: string, input: Record<string, unknown>, home: 
       // up waits on the network and sends this machine's credentials.
       if (path.sep === '\\' && plain(path.resolve(cwd ?? process.cwd(), expand(value))).startsWith('\\\\')) return SHARE_REASON;
       if ((inside(resolved(value, cwd), resolved(tools)) || inside(path.resolve(cwd ?? process.cwd(), expand(value)), tools))) return "The runner's data files cannot be changed directly from a thread without Full access. Use Threadbear's tools to change its state.";
+      if (inProtectedOutside(value, home, cwd)) return OUTSIDE_REASON;
     }
   }
   const target = resolved(secrets);

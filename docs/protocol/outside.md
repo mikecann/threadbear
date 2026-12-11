@@ -173,10 +173,38 @@ It's Mike's alone: `settings.update` with `outsideHold` from any thread's
 key, Full access included, is refused `notAllowed`
 (`OUTSIDE_HOLD_SETTING_REFUSED`, `rpc-gate.ts`), so neither an agent nor
 words in an email can switch it. A thread below Full, or held, can't write
-runner.json either (the sandbox keeps the runner's home read-only); one on
+runner.json either (the sandbox keeps the runner's home read-only, and where
+a runner.json that's a link leads, each hop of it: `protectedOutside`,
+secrets-guard.ts), nor the scripts the email watcher runs (below); one on
 Full access could edit the file from its shell, as it could anything of
 Mike's, which the Full pick already trusts it with. It's
 per runner: each runner reads its own runner.json, and nothing syncs it.
+
+### What the watcher runs
+
+The watcher's commands (`mailWatch.command`, `watchCommand`, `markCommand`)
+run by themselves, as the runner's user, outside any sandbox, and it's
+their output the runner sorts and passes on. So what they run is kept from
+threads below Full access as the data folder is (`mailScriptProtection`,
+secrets-guard.ts; Codex's review, 11 Dec 2026): every file a command names
+by its path (absolute, `~/`, `$HOME/`, or from the user's home, where they
+run), by its name and its real place, and for a script (a text file, not a
+program) its whole folder too, as what it loads from beside itself, a
+module planted there under a standard one's name, or a compiled copy runs
+as surely. Not the folder when other work shares it: the user's home or
+above, the top of a git checkout, or the folder threads start in
+(`mailWatch.folder`, `defaults.cwd`) or one above; then only the file, and
+the runner's log says which as it starts. Claude's sandbox denies its
+shells these (the list as the CLI started), Claude's Edit, Write, MultiEdit
+and NotebookEdit are refused (`OUTSIDE_REASON`, read afresh each call), and
+the other CLIs' writes ask, with no Always allow (`writeRunsAsCode`).
+
+What isn't covered: a command that reaches its script some other way (a
+`cd` first, a name found on `PATH`, a path made from another variable), a
+program a script starts from another folder, and Windows, which has no
+shell sandbox yet (docs/protocol/connection.md; the file tools are refused
+there too). The files in `mailWatch.decisions` aren't protected: agents
+keep those (a memory index, CLAUDE.md).
 
 ### The hold's states
 

@@ -2719,6 +2719,10 @@ Looking every few minutes means an email can wait that long before its thread he
 
 What a doorbell does depends on your mail: for IMAP (iCloud, Fastmail, a work server, Gmail with an app password), log in, `SELECT INBOX`, send `IDLE` and print a line on each `EXISTS`, starting `IDLE` again every 25 minutes. With a Connectors gateway, call `gmail__wait_for_mail` in a loop, passing back the `historyId` each answer gives: it answers when a message lands, or after up to 100 seconds with nothing. **Recipes > Email watcher** sets one up for you.
 
+### Who can change the watcher's scripts
+
+The runner runs your mail commands by itself, so a thread that isn't on Full access can't change the scripts they name, or anything else in a script's folder: its edits are refused or ask you, and its shell commands can't write there. Keep the scripts in a folder of their own (the recipe does). If a script sits in a folder other work shares (your home folder, the top of a git checkout, or the folder the watcher's threads start in), only the script file itself is protected, and the runner's log says so when it starts. To change a script, do it yourself or from a thread on Full access. On Windows, shell commands aren't held back this way yet.
+
 ## The prompts macOS shows you
 <!-- slug: macos-prompts -->
 

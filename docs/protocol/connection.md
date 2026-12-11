@@ -570,7 +570,10 @@ deprecations, rather than sending a runner-wide `runner.notice`.
 
 Claude Ask/Auto sessions on macOS and Linux require the CLI's OS sandbox for shell
 commands: `failIfUnavailable`, no unsandboxed escape, and a read/write denial for the
-runner's secrets directory. Where it can't run (`sandbox-ready.ts`: Linux without
+runner's secrets directory, and a write denial for the rest of its data folder,
+for where a link straight in that folder leads (a linked `runner.json`'s target,
+each hop) and for the email watcher's scripts (`protectedOutside`,
+secrets-guard.ts; docs/protocol/outside.md, "What the watcher runs"). Where it can't run (`sandbox-ready.ts`: Linux without
 working bubblewrap and socat), no sandbox setting is sent, so the session starts,
 and restricted shell calls are refused with the reason. On Windows no sandbox
 setting is sent and shells keep only the command-text guard until Claude's Windows

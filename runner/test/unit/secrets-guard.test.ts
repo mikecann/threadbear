@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { denySecrets, protectedRunnerPaths, unsafeSecretsSandbox } from '../../src/secrets-guard.ts';
+import { denySecrets, inProtectedOutside, mailScriptProtection, protectedOutside, protectedRunnerPaths, unsafeSecretsSandbox } from '../../src/secrets-guard.ts';
 import { threadEnv } from '../../src/restart.ts';
 
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-guard-')));
@@ -169,4 +169,147 @@ test("Claude's file tools can't read the runner's copies of a repository's git c
   assert.ok(denySecrets('Read', { file_path: copy }, home));
   assert.ok(denySecrets('Grep', { pattern: '.', path: path.join(home, 'runner') }, home));
   assert.equal(denySecrets('Read', { file_path: path.join(home, 'runner', 'notes.txt') }, home), undefined);
+});
+
+// Codex's review of the email hold (11 Dec 2026): a runner.json that's a
+// link is read through it, so the file it leads to is the setting, and only
+// the data folder was kept from threads below Full access.
+// Windows needs Developer Mode to make a link, which CI's runners lack.
+const noLinks = process.platform === 'win32' && 'making a link needs Developer Mode on Windows';
+function scratch(): { data: string; other: string } {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-outside-')));
+  after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const data = path.join(root, 'Threadbear');
+  const other = path.join(root, 'elsewhere');
+  fs.mkdirSync(data);
+  fs.mkdirSync(other);
+  return { data, other };
+}
+
+test('a runner.json that is a link: where it leads is no more writable than the data folder', { skip: noLinks }, () => {
+  const { data, other } = scratch();
+  const target = path.join(other, 'dotfiles', 'runner.json');
+  fs.mkdirSync(path.dirname(target));
+  fs.writeFileSync(target, '{"outsideHold":true}');
+  // Nothing linked: nothing outside is protected, and a file there is anyone's.
+  fs.writeFileSync(path.join(data, 'runner.json'), '{}');
+  assert.deepEqual(protectedOutside(data), []);
+  assert.equal(denySecrets('Write', { file_path: target, content: '{}' }, data), undefined);
+  // Linked through a second link: each hop and the real file count.
+  fs.rmSync(path.join(data, 'runner.json'));
+  const hop = path.join(other, 'hop.json');
+  fs.symlinkSync(target, hop);
+  fs.symlinkSync(hop, path.join(data, 'runner.json'));
+  assert.deepEqual(protectedOutside(data).sort(), [hop, target].sort());
+  for (const tool of ['Write', 'Edit', 'MultiEdit']) {
+    assert.match(denySecrets(tool, { file_path: target }, data) ?? '', /Full access/, tool);
+    assert.match(denySecrets(tool, { file_path: hop }, data) ?? '', /Full access/, tool);
+  }
+  // By another spelling, and from the folder it's in.
+  assert.ok(denySecrets('Write', { file_path: path.join(other, 'dotfiles', '..', 'dotfiles', 'runner.json') }, data));
+  assert.ok(denySecrets('Edit', { file_path: 'runner.json' }, data, path.dirname(target)));
+  assert.ok(inProtectedOutside(target, data));
+  // Its neighbours aren't the runner's.
+  assert.equal(denySecrets('Write', { file_path: path.join(other, 'dotfiles', 'zshrc') }, data), undefined);
+  assert.equal(inProtectedOutside(path.join(other, 'dotfiles', 'zshrc'), data), false);
+  // Reading it is as before: only the secrets are unreadable.
+  assert.equal(denySecrets('Read', { file_path: target }, data), undefined);
+});
+
+test('a linked folder of the data folder counts the same, and a link that stays inside adds nothing', { skip: noLinks }, () => {
+  const { data, other } = scratch();
+  const big = path.join(other, 'big-disk', 'threads');
+  fs.mkdirSync(big, { recursive: true });
+  fs.symlinkSync(big, path.join(data, 'threads'));
+  fs.writeFileSync(path.join(data, 'real.json'), '{}');
+  fs.symlinkSync(path.join(data, 'real.json'), path.join(data, 'alias.json'));
+  assert.deepEqual(protectedOutside(data), [big]);
+  assert.ok(denySecrets('Write', { file_path: path.join(big, 'th1', 'thread.json') }, data));
+});
+
+// The same review: the email watcher's commands run by themselves, as the
+// runner's user, and their scripts sat outside the data folder.
+test("the email watcher's scripts, and the folder they load from, can't be written below Full access", () => {
+  const { data, other } = scratch();
+  const dir = path.join(other, 'my mail');
+  fs.mkdirSync(dir);
+  for (const f of ['fetch.py', 'doorbell.py', 'stamp.py', 'helper.py']) fs.writeFileSync(path.join(dir, f), '# script\n');
+  const program = path.join(other, 'bin', 'python3');
+  fs.mkdirSync(path.dirname(program));
+  fs.writeFileSync(program, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 1]));
+  fs.writeFileSync(path.join(other, 'bin', 'other-tool'), '#!/bin/sh\n');
+  const quoted = (f: string) => `${program} -I "${path.join(dir, f)}"`;
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch: { command: quoted('fetch.py'), watchCommand: quoted('doorbell.py'), markCommand: quoted('stamp.py') } }));
+  const { paths, shared } = mailScriptProtection(data);
+  assert.deepEqual(shared, []);
+  assert.deepEqual(paths.sort(), [dir, program, ...['fetch.py', 'doorbell.py', 'stamp.py'].map((f) => path.join(dir, f))].sort());
+  // Each script, what it imports from beside it, a module planted under a
+  // standard one's name, and a compiled copy.
+  for (const f of ['fetch.py', 'doorbell.py', 'stamp.py', 'helper.py', 'json.py', path.join('__pycache__', 'helper.cpython-313.pyc')]) {
+    assert.match(denySecrets('Write', { file_path: path.join(dir, f) }, data) ?? '', /email watcher/, f);
+  }
+  assert.ok(denySecrets('NotebookEdit', { notebook_path: path.join(dir, 'x.ipynb') }, data));
+  // The program it runs is protected as a file, not its whole folder.
+  assert.ok(denySecrets('Write', { file_path: program }, data));
+  assert.equal(denySecrets('Write', { file_path: path.join(other, 'bin', 'other-tool') }, data), undefined);
+  assert.equal(denySecrets('Write', { file_path: path.join(other, 'notes.md') }, data), undefined);
+  // Paused, the command is still there to be switched back on.
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch: { enabled: false, command: `'${path.join(dir, 'fetch.py')}'` } }));
+  assert.ok(denySecrets('Edit', { file_path: path.join(dir, 'fetch.py') }, data));
+  // No watcher, nothing protected.
+  fs.writeFileSync(path.join(data, 'runner.json'), '{}');
+  assert.deepEqual(protectedOutside(data), []);
+  assert.equal(denySecrets('Edit', { file_path: path.join(dir, 'fetch.py') }, data), undefined);
+});
+
+test("a mail script in a folder other work shares is protected as a file, and said to be", () => {
+  const { data, other } = scratch();
+  // The top of a checkout.
+  const repo = path.join(other, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'fetch.sh'), '#!/bin/sh\n');
+  // The folder the watcher's threads start in.
+  const work = path.join(other, 'work');
+  fs.mkdirSync(path.join(work, 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'bell.sh'), '#!/bin/sh\n');
+  // One above the default folder.
+  const above = path.join(other, 'above');
+  fs.mkdirSync(path.join(above, 'default'), { recursive: true });
+  fs.writeFileSync(path.join(above, 'mark.sh'), '#!/bin/sh\n');
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ defaults: { cwd: path.join(above, 'default') }, mailWatch: { folder: work, command: path.join(repo, 'fetch.sh'), watchCommand: `sh ${path.join(work, 'bell.sh')}`, markCommand: path.join(above, 'mark.sh') } }));
+  const { paths, shared } = mailScriptProtection(data);
+  const scripts = [path.join(repo, 'fetch.sh'), path.join(work, 'bell.sh'), path.join(above, 'mark.sh')];
+  assert.deepEqual(shared.sort(), [...scripts].sort());
+  assert.deepEqual(paths.sort(), [...scripts].sort());
+  for (const s of scripts) assert.ok(denySecrets('Write', { file_path: s }, data), s);
+  assert.equal(denySecrets('Write', { file_path: path.join(repo, 'README.md') }, data), undefined);
+  assert.equal(denySecrets('Write', { file_path: path.join(work, 'sub', 'notes.md') }, data), undefined);
+});
+
+test("a mail script named from the user's home, or through a link, is found", { skip: noLinks }, () => {
+  const { data, other } = scratch();
+  const userHome = path.join(other, 'me');
+  const real = path.join(other, 'real-mail');
+  fs.mkdirSync(path.join(userHome, 'mail'), { recursive: true });
+  fs.mkdirSync(real);
+  fs.writeFileSync(path.join(userHome, 'mail', 'a.sh'), '#!/bin/sh\n');
+  fs.writeFileSync(path.join(real, 'b.mjs'), '// b\n');
+  fs.symlinkSync(real, path.join(userHome, 'linked'));
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch: { command: '~/mail/a.sh --new', watchCommand: 'node $HOME/linked/b.mjs', markCommand: 'FOO=1 ${HOME}/mail/a.sh; mail/a.sh' } }));
+  const { paths } = mailScriptProtection(data, userHome);
+  assert.deepEqual(paths.sort(), [path.join(userHome, 'mail'), path.join(userHome, 'mail', 'a.sh'), real, path.join(real, 'b.mjs'), path.join(userHome, 'linked'), path.join(userHome, 'linked', 'b.mjs')].sort());
+  assert.ok(inProtectedOutside(path.join(real, 'new.mjs'), data, undefined, userHome));
+  assert.ok(inProtectedOutside(path.join(userHome, 'linked', 'new.mjs'), data, undefined, userHome));
+});
+
+test('the effective sandbox must deny writing what the runner runs outside its folder', { skip: process.platform === 'win32' && 'no native sandbox on Windows' }, () => {
+  const { data, other } = scratch();
+  const script = path.join(other, 'mail', 'fetch.sh');
+  fs.mkdirSync(path.dirname(script));
+  fs.writeFileSync(script, '#!/bin/sh\n');
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch: { command: script } }));
+  const outside = protectedOutside(data);
+  const settings = (extra: string[]) => ({ sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { denyRead: protectedRunnerPaths(data).secrets, denyWrite: [data, ...extra], allowRead: [] } } });
+  assert.ok(unsafeSecretsSandbox(settings([]), data, outside));
+  assert.equal(unsafeSecretsSandbox(settings(outside), data, outside), undefined);
 });

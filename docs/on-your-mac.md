@@ -1046,7 +1046,10 @@ output cannot renew image work. Rejected oversized output imports no images.
   each time it prints a line. If you set `mailWatch.markCommand`, it runs that
   command after each batch (and for dropped CI/build emails) with a JSON list
   of outcomes on stdin, so your script can stamp status labels back in your
-  mailbox. The runner holds no mail
+  mailbox. Threads below Full access can't change the scripts those
+  commands name, or anything in a script's folder (unless other work shares
+  the folder: your home, a git checkout's top, the folder threads start
+  in; then only the file), so keep them in a folder of their own. The runner holds no mail
   login and reads no mailbox itself. Automated CI/build run notifications
   (GitHub Actions and GitLab pipelines) are dropped before sorting; each other
   new email's sender, subject and first 1,500 characters go to the model, with
@@ -1609,7 +1612,10 @@ target. Probes run with an isolated home and minimal environment. Ask/Auto Claud
 shells on macOS and Linux require an OS sandbox that cannot read or write the runner
 secrets directory. If it can't run (a Linux machine without working bubblewrap and
 socat), sessions still start but restricted shell calls are refused with the reason;
-Full access remains available. On Windows, Claude's sandbox isn't available yet, so
+Full access remains available. The same sandbox keeps them from writing the
+rest of the data folder, the file a `runner.json` (or anything else straight
+in the data folder) that's a link leads to, and the email watcher's scripts.
+On Windows, Claude's sandbox isn't available yet, so
 Ask/Auto shells there keep only the command-text secrets guard (Mike's choice,
 1 Dec 2026) until it is.
 
