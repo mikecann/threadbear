@@ -39,8 +39,6 @@ pub enum Page {
     Settings(Option<String>),
     Usage,
     Updates,
-    Connectors,
-    Runners,
     /// A runner's screen (experiment runnerScreens), by the runner's id:
     /// opens its address in the browser.
     Screen(String),
@@ -58,8 +56,6 @@ impl Page {
             Page::Settings(Some(tab)) => format!("settings.{tab}"),
             Page::Usage => "usage".into(),
             Page::Updates => "updates".into(),
-            Page::Connectors => "connectors".into(),
-            Page::Runners => "runners".into(),
             Page::Screen(id) => format!("screen.{id}"),
         }
     }
@@ -74,8 +70,6 @@ impl Page {
             Page::Settings(_) => "gearshape",
             Page::Usage => "gauge.with.dots.needle.33percent",
             Page::Updates => "arrow.down.circle",
-            Page::Connectors => "powerplug",
-            Page::Runners => "server.rack",
             Page::Screen(_) => "display",
         }
     }

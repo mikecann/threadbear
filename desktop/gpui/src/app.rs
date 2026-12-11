@@ -298,8 +298,9 @@ pub struct Threadbear {
     pub(crate) new_thread: crate::new_thread::NewThreadState,
     /// Other runners' threads and logins (remote.rs).
     pub(crate) remote: crate::remote::RemoteState,
-    /// The activity bar's Runners, Updates and Connectors panels
-    /// (runners_panel.rs, updates_panel.rs, connectors_panel.rs).
+    /// The activity bar's Updates panel, and what Settings' Runners and
+    /// Connectors draw (runners_panel.rs, updates_panel.rs,
+    /// connectors_panel.rs: the two were panels until 11 Dec 2026).
     pub(crate) runners_panel: crate::runners_panel::RunnersPanelState,
     pub(crate) updates_panel: crate::updates_panel::UpdatesPanelState,
     pub(crate) connectors_panel: crate::connectors_panel::ConnectorsPanelState,
@@ -1058,7 +1059,10 @@ impl Threadbear {
             }
             RequestedPanel::Usage => shell::USAGE.to_owned(),
             RequestedPanel::Updates => shell::UPDATES.to_owned(),
-            RequestedPanel::Connectors => shell::CONNECTORS.to_owned(),
+            // A section of Settings since 11 Dec 2026, not a panel.
+            RequestedPanel::Connectors => {
+                return self.open_settings(Some(crate::settings_window::Tab::Connectors), cx)
+            }
         };
         if self.dock.read(cx).layout().contains(&id) {
             self.dock.update(cx, |m, cx| {
@@ -2717,7 +2721,7 @@ impl Threadbear {
             "archivedNote": self.archived_note.as_ref().map(|n| n.thread.clone()),
             "inboxEndNote": self.inbox_end_note.as_ref().map(|n| if n.empty { "empty" } else { "end" }),
             "rails": self.rails_dump(cx),
-            // What the activity bar's Runners, Updates and Connectors panels say.
+            // What Settings' Runners and Connectors and the Updates panel say.
             "runners": self.runners_dump(cx),
             "updates": self.updates_dump(cx),
             "connectors": self.connectors_dump(cx),

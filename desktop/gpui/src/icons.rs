@@ -218,7 +218,7 @@ pub fn try_symbol(name: &str) -> Option<Icon> {
         "arrow.down.circle" => IconName::CircleArrowDown,
         "checklist" => IconName::ListChecks,
         "powerplug" => IconName::Plug,
-        // The Runners, Updates and Connectors panels'.
+        // The Updates panel's, and Settings' Runners and Connectors.
         "line.3.horizontal" => IconName::Menu,
         "arrow.up.forward.square" => IconName::SquareArrowOutUpRight,
         "arrow.up.forward" => IconName::ArrowUpRight,

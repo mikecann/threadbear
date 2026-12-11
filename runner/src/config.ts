@@ -185,10 +185,10 @@ export type Config = {
   // The silent on-device secret check (src/secret-check.ts): off unless asked.
   secretCheck?: boolean;
   // Mike's Connectors gateway's base URL (connectors.ts), for the app's
-  // Connectors panel. Unset means there's none to watch.
+  // Settings > Connectors. Unset means there's none to watch.
   connectorsUrl?: string;
   // Why a configured gateway URL isn't used (plain http off this Mac,
-  // secure-url.ts): the Connectors panel's off state and the log say it.
+  // secure-url.ts): Settings > Connectors' off state and the log say it.
   connectorsRefused?: string;
 };
 
@@ -296,7 +296,7 @@ export type RunnerJson = {
   // Features still being tried out, each off unless it says (experiments.ts).
   experiments?: Record<string, boolean>;
   // Runner screens (experiment runnerScreens, runner-screens.ts): a web
-  // address for a runner's screen, by its name or id, for the Runners panel.
+  // address for a runner's screen, by its name or id, for Settings > Runners.
   screens?: Record<string, string>;
   // This Mac's own screen (experiment runnerScreens, screen.ts): the Runners
   // panel's Screen switch, and the port it's served on (6901 if left out).

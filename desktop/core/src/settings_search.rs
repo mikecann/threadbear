@@ -27,6 +27,7 @@ pub enum SettingsSection {
     PrivateFolders,
     Pools,
     Plugins,
+    Connectors,
     DefaultRunner,
     Runners,
     RunnerVersion,
@@ -39,7 +40,7 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::NewThreads,
         Self::Usage,
         Self::Sleep,
@@ -59,6 +60,7 @@ impl SettingsSection {
         Self::PrivateFolders,
         Self::Pools,
         Self::Plugins,
+        Self::Connectors,
         Self::DefaultRunner,
         Self::Runners,
         Self::RunnerVersion,
@@ -87,6 +89,7 @@ impl SettingsSection {
             Self::SmallJobs | Self::PrivateFolders => "models",
             Self::Pools => "pools",
             Self::Plugins => "plugins",
+            Self::Connectors => "connectors",
             Self::DefaultRunner | Self::Runners | Self::RunnerVersion => "runners",
             Self::DevicesAdd | Self::DevicesPaired | Self::FullSync => "devices",
             Self::Experiments | Self::ActivityLog | Self::WebRuntime => "advanced",
@@ -114,6 +117,7 @@ impl SettingsSection {
             Self::PrivateFolders => "Private folders",
             Self::Pools => "Pools",
             Self::Plugins => "Plugins",
+            Self::Connectors => "Connectors",
             Self::DefaultRunner => "Default runner",
             Self::Runners => "Runners",
             Self::RunnerVersion => "Runner",
@@ -173,8 +177,13 @@ impl SettingsSection {
             }
             Self::Pools => "pools accounts logins rotation failover backup claude codex",
             Self::Plugins => "plugins agent plugins mcp skills folders extensions",
+            Self::Connectors => {
+                "connectors gateway services signed in sign out connect plugbear notion sentry gmail"
+            }
             Self::DefaultRunner => "runners default runner new threads start on machine this mac",
-            Self::Runners => "runners machines order online remote sync",
+            Self::Runners => {
+                "runners machines order online offline remote sync cpu memory disk screen logins uptime build"
+            }
             Self::RunnerVersion => "runners runner version daemon background update",
             Self::DevicesAdd => {
                 "phone browser devices add pair iphone qr code website open signed in"

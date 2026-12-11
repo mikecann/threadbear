@@ -37,6 +37,7 @@ use threadbear_core::runner_settings::{
     experiment_about, BringIn, RunnerSettings, StandingInstructions,
 };
 
+mod connectors;
 pub(crate) mod devices;
 mod keyboard;
 mod plugins;
@@ -67,13 +68,14 @@ pub(crate) enum Tab {
     Models,
     Pools,
     Plugins,
+    Connectors,
     Runners,
     Devices,
     Advanced,
 }
 
 impl Tab {
-    pub(crate) const ALL: [Tab; 12] = [
+    pub(crate) const ALL: [Tab; 13] = [
         Tab::General,
         Tab::Appearance,
         Tab::Notifications,
@@ -83,6 +85,7 @@ impl Tab {
         Tab::Models,
         Tab::Pools,
         Tab::Plugins,
+        Tab::Connectors,
         Tab::Runners,
         Tab::Devices,
         Tab::Advanced,
@@ -99,6 +102,7 @@ impl Tab {
             Tab::Models => "Models",
             Tab::Pools => "Pools",
             Tab::Plugins => "Plugins",
+            Tab::Connectors => "Connectors",
             Tab::Runners => "Runners",
             Tab::Devices => "Phone & browser",
             Tab::Advanced => "Advanced",
@@ -116,6 +120,7 @@ impl Tab {
             Tab::Models => "sparkles",
             Tab::Pools => "square.stack",
             Tab::Plugins => "shippingbox",
+            Tab::Connectors => "powerplug",
             Tab::Runners => "server.rack",
             Tab::Devices => "iphone",
             Tab::Advanced => "slider.horizontal.3",
@@ -124,7 +129,7 @@ impl Tab {
 
     /// A subtle hairline divider sits above the start of each sidebar group.
     fn divider_before(self) -> bool {
-        matches!(self, Tab::Instructions | Tab::Runners)
+        matches!(self, Tab::Instructions | Tab::Connectors)
     }
 
     /// The tab's stable identifier, as scripts, deep links and Open Anything
@@ -140,6 +145,7 @@ impl Tab {
             Tab::Models => "models",
             Tab::Pools => "pools",
             Tab::Plugins => "plugins",
+            Tab::Connectors => "connectors",
             Tab::Runners => "runners",
             Tab::Devices => "devices",
             Tab::Advanced => "advanced",
@@ -218,6 +224,51 @@ impl Threadbear {
         });
         // What's in the Instructions box, fresh each time the window opens.
         self.load_standing_instructions(cx);
+    }
+
+    /// Whether Settings is open on `tab`.
+    pub(crate) fn settings_showing(&self, tab: Tab, cx: &App) -> bool {
+        self.settings_window
+            .as_ref()
+            .is_some_and(|(_, view)| view.read(cx).tab == tab)
+    }
+
+    /// The section Settings shows now, None once it's closed: Runners and
+    /// Connectors ask the runner while they're on show, as their panels did
+    /// (runners_panel.rs, connectors_panel.rs).
+    pub(crate) fn settings_section_shown(&mut self, now: Option<Tab>, cx: &mut Context<Self>) {
+        self.runners_panel_shown(now == Some(Tab::Runners), cx);
+        if now == Some(Tab::Connectors) {
+            self.refresh_connectors(false, cx);
+        }
+    }
+
+    /// Mike closed the window.
+    fn settings_closed(&mut self, cx: &mut Context<Self>) {
+        self.settings_window = None;
+        self.settings_section_shown(None, cx);
+    }
+
+    /// Closes the window, for a script: a person's close goes through the
+    /// window's own (`on_window_should_close`).
+    pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
+        if let Some((handle, _)) = self.settings_window.take() {
+            crate::thread::set_looking(handle.window_id().as_u64(), false);
+            handle
+                .update(cx, |_, window, _| window.remove_window())
+                .ok();
+        }
+        self.settings_section_shown(None, cx);
+    }
+
+    /// A script's `runners` or `connectors` with `show`: Settings on that
+    /// section, or closed.
+    pub(crate) fn show_settings_section(&mut self, tab: Tab, show: bool, cx: &mut Context<Self>) {
+        if show {
+            self.open_settings(Some(tab), cx);
+        } else {
+            self.close_settings(cx);
+        }
     }
 
     /// `loadStandingInstructions`: None from a runner without them (their
@@ -379,6 +430,7 @@ fn thread_button(id: &str, title: &str, cx: &App) -> AnyElement {
 fn section_doc_slug(id: &str) -> Option<&'static str> {
     match id {
         "settings-plugins" => Some("agent-plugins"),
+        "settings-connectors" => Some("connectors"),
         "settings-instructions-section" => Some("instructions"),
         "settings-experiments" => Some("experiments"),
         "settings-panels" => Some("panels"),
@@ -518,12 +570,17 @@ impl SettingsWindow {
         );
         // Closing it saves what's typed and not yet sent (`onDisappear`).
         let me = cx.entity().downgrade();
+        let closing_app = app.clone();
         window.on_window_should_close(cx, move |window, cx| {
             if let Some(me) = me.upgrade() {
                 me.update(cx, |this, cx| this.commit_instructions(window, cx));
             }
             // Gone, it isn't in front, whether or not it says so first.
             crate::thread::set_looking(crate::thread::window_key(window), false);
+            // And no section is on show (Runners stops asking for figures).
+            if let Some(app) = closing_app.upgrade() {
+                cx.defer(move |cx| app.update(cx, |t, cx| t.settings_closed(cx)));
+            }
             true
         });
         // The ding's volume: kept as it's dragged, and heard when it's let go
@@ -676,7 +733,20 @@ impl SettingsWindow {
         window.focus(&this.sidebar_focus, cx);
         crate::web_panels::keyboard_to_app(window);
         this.follow_saved_instructions(instructions_now, window, cx);
+        this.tell_app_showing(cx);
         this
+    }
+
+    /// Tells the app which section is on show (`settings_section_shown`).
+    /// Afterwards: the app can be the one opening the window or changing
+    /// its section.
+    fn tell_app_showing(&self, cx: &mut Context<Self>) {
+        let (app, tab) = (self.app.clone(), self.tab);
+        cx.defer(move |cx| {
+            if let Some(app) = app.upgrade() {
+                app.update(cx, |t, cx| t.settings_section_shown(Some(tab), cx));
+            }
+        });
     }
 
     pub(crate) fn show(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
@@ -692,6 +762,7 @@ impl SettingsWindow {
             self.devices_hidden();
             self.plugins_hidden();
             self.tab = tab;
+            self.tell_app_showing(cx);
         }
         if was_searching {
             self.clear_search(window, cx);
@@ -961,6 +1032,11 @@ impl SettingsWindow {
                 )
             });
 
+        // Connectors has the accent dot while a service needs signing in, as
+        // the gear on the activity bar has (rails.rs), and says which.
+        let connectors_need = self.app.upgrade().and_then(|a| {
+            threadbear_core::connectors::needs_you_line(a.read(cx).connectors_panel.status.as_ref())
+        });
         let mut nav_items: Vec<AnyElement> = Vec::new();
         for tab in Tab::ALL {
             if tab.divider_before() {
@@ -976,6 +1052,11 @@ impl SettingsWindow {
             }
             let on = !searching && tab == self.tab;
             let hovered = self.hovered == Some(tab);
+            let needs = connectors_need.as_ref().filter(|_| tab == Tab::Connectors);
+            let tip = match needs {
+                Some(line) => format!("{}\n{line}", tab.title()),
+                None => tab.title().to_owned(),
+            };
             nav_items.push(
                 crate::highlights::tipped(
                     h_flex()
@@ -985,7 +1066,7 @@ impl SettingsWindow {
                         .gap(px(9.))
                         .items_center()
                         .rounded(px(7.)),
-                    tab.title(),
+                    tip,
                 )
                 .when(on, |s| s.bg(on_fill))
                 .when(!on && hovered, |s| s.bg(hover))
@@ -1017,6 +1098,10 @@ impl SettingsWindow {
                         .when(on, |s| s.font_medium())
                         .child(tab.title()),
                 )
+                .when(needs.is_some(), |s| {
+                    s.child(div().flex_1())
+                        .child(crate::activity_panels::dot(style::accent(cx)).mr(px(2.)))
+                })
                 .into_any_element(),
             );
         }
@@ -3397,6 +3482,7 @@ impl Render for SettingsWindow {
                 Tab::Models => self.render_models(settings.as_ref(), cx),
                 Tab::Pools => self.render_pools(window, cx),
                 Tab::Plugins => self.render_plugins(window, cx),
+                Tab::Connectors => self.render_connectors(cx),
                 Tab::Runners => {
                     let mut out = self.render_runners(window, cx);
                     out.push(self.runner_version_section(None, cx));

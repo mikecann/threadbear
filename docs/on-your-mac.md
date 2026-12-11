@@ -591,8 +591,8 @@ output cannot renew image work. Rejected oversized output imports no images.
   changes as soon as it's made, and reads it and gives the token to that login's Claude Code as
   `CLAUDE_CODE_OAUTH_TOKEN`, and to nothing else. Delete the file to go back
   to the login's normal sign-in. For a login on another of your machines
-  (`runner/src/year-token-maker.ts`), only when you ask from the Runners
-  panel on your main Mac: that machine's runner runs `claude setup-token`
+  (`runner/src/year-token-maker.ts`), only when you ask from Settings >
+  Runners on your main Mac: that machine's runner runs `claude setup-token`
   itself, under a small Python helper (`python3`) in a pseudo-terminal, and
   sends back through your Convex backend only the claude.ai page to approve
   it on and whether it worked. The code you paste goes the other way and is
@@ -603,7 +603,7 @@ output cannot renew image work. Rejected oversized output imports no images.
   if you switch on Use this Mac's Claude logins for it (next).
 - **This Mac's Claude logins on another of your runners, if you switch it
   on** (`runner/src/login-share.ts`): Use this Mac's Claude logins on a
-  runner's card in the Runners panel, on your main Mac. Its runner then
+  runner's card in Settings > Runners, on your main Mac. Its runner then
   reads the year-long token and `.claude.json` profile of each Claude login
   here that has a token (not hidden ones, ones with a note like "Convex work
   only", or ones only in pools tied to folders), asks that runner through
@@ -628,7 +628,7 @@ output cannot renew image work. Rejected oversized output imports no images.
   runner checks so again.
 - **This Mac's screen, if you switch it on** (the `runnerScreens`
   experiment, off unless you turn it on; `runner/src/screen.ts`): the Screen
-  switch on a runner in the Runners panel (for another Mac, asked of its
+  switch on a runner in Settings > Runners (for another Mac, asked of its
   runner through your Convex backend, only with your main Mac's key, which
   that runner checks again) saves `screen: { on, port? }` in that Mac's
   `runner.json`, and its runner then, on an Apple silicon Mac only:

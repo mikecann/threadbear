@@ -35,12 +35,14 @@ pub(crate) const TASK_DETAIL: &str = "threadbear.task";
 /// The activity bar's other panels (activity_panels.rs), open until Mike
 /// closes them.
 pub(crate) const UPDATES: &str = "threadbear.updates";
-pub(crate) const CONNECTORS: &str = "threadbear.connectors";
-pub(crate) const RUNNERS: &str = "threadbear.runners";
+/// Connectors and Runners were panels here until 11 Dec 2026 and are sections
+/// of Settings now: a layout saved with one open comes back without it
+/// (`make_layout`).
+const RETIRED: [&str; 2] = ["threadbear.connectors", "threadbear.runners"];
 /// Finish setting up (setup_panel.rs), open until Mike closes it.
 pub(crate) const SETUP: &str = "threadbear.setup";
 /// The activity bar's panels, which open under the threads list.
-const UNDER_THREADS: [&str; 5] = [USAGE, UPDATES, SETUP, CONNECTORS, RUNNERS];
+const UNDER_THREADS: [&str; 3] = [USAGE, UPDATES, SETUP];
 
 /// How often the settings file is written during a burst of changes.
 const SAVE_THROTTLE_MS: i64 = 300;
@@ -133,6 +135,11 @@ pub(crate) fn make_layout(saved: Option<&Value>) -> DockLayout {
     let mut layout = saved
         .and_then(|v| serde_json::from_value::<DockLayout>(v.clone()).ok())
         .unwrap_or_else(default_layout);
+    for panel in RETIRED {
+        if layout.contains(panel) {
+            layout.close(panel);
+        }
+    }
     if !layout.contains(MAIN) {
         layout.add(MAIN, DockDrop::window(DockEdge::Right));
     }
@@ -391,8 +398,6 @@ fn panel_symbol(panel: &str) -> Option<&'static str> {
         MAIN => "text.alignleft",
         USAGE => "gauge.with.dots.needle.33percent",
         UPDATES => "arrow.down.circle",
-        CONNECTORS => "powerplug",
-        RUNNERS => "server.rack",
         SETUP => "checklist",
         TERMINAL => "terminal",
         TASK_DETAIL => "checklist",
@@ -702,8 +707,6 @@ impl Threadbear {
             MAIN => self.main_panel_title(),
             USAGE => "Usage".into(),
             UPDATES => "Updates".into(),
-            CONNECTORS => "Connectors".into(),
-            RUNNERS => "Runners".into(),
             SETUP => "Finish setting up".into(),
             TERMINAL => "Terminal".into(),
             TASK_DETAIL => self
@@ -759,15 +762,7 @@ impl Threadbear {
     pub(crate) fn is_pane_section(panel: &str) -> bool {
         !matches!(
             panel,
-            THREADS
-                | MAIN
-                | USAGE
-                | UPDATES
-                | CONNECTORS
-                | RUNNERS
-                | SETUP
-                | TERMINAL
-                | TASK_DETAIL
+            THREADS | MAIN | USAGE | UPDATES | SETUP | TERMINAL | TASK_DETAIL
         ) && crate::thread_panels::pinned_thread(panel).is_none()
             && crate::pinned_panels::pinned(panel).is_none()
             && threadbear_core::pull_requests::panel_url(panel).is_none()
@@ -883,7 +878,7 @@ impl Threadbear {
         }
     }
 
-    /// One of the activity bar's panels (Usage, Updates, Connectors, Runners):
+    /// One of the activity bar's panels (Usage, Updates, Finish setting up):
     /// as a tab beside another of them if one's open, else under the threads
     /// list (`setShownUnderThreads`).
     pub(crate) fn toggle_under_threads(&mut self, panel: &str, cx: &mut Context<Self>) {
@@ -942,8 +937,8 @@ impl Threadbear {
             return;
         }
         // Those in front of their tab group come back last, so each is in
-        // front again: Runners then Connectors share a group, and bringing
-        // them back in the list's order left Runners on top.
+        // front again: two that share a group, brought back in the list's
+        // order, left the wrong one on top.
         let (front, behind): (Vec<String>, Vec<String>) = open
             .into_iter()
             .partition(|p| self.activity_panel_showing(p, cx));
@@ -2589,9 +2584,7 @@ impl Threadbear {
                     .cached(StyleRefinement::default().size_full())
                     .into_any_element()
             }
-            RUNNERS => self.activity_panel_view(RUNNERS, ghost, window, cx),
             UPDATES => self.activity_panel_view(UPDATES, ghost, window, cx),
-            CONNECTORS => self.activity_panel_view(CONNECTORS, ghost, window, cx),
             SETUP => self.activity_panel_view(SETUP, ghost, window, cx),
             USAGE => self.usage_panel(ghost, window, cx),
             // The Terminal (terminal.rs): the open thread's shell. A drag's

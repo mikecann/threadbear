@@ -71,9 +71,9 @@ Feature: Open Anything
   @nav.openanything
   Scenario: A runner's own shared screen opens from the box
     Given laptop's screen is on
-    When I open the Runners panel
-    And I open laptop's details in the Runners panel
-    Then the Runners panel shows "Share its screen: on" under "laptop"
+    When I open Settings on "runners"
+    And I open laptop's details in Settings › Runners
+    Then Settings › Runners shows "Share its screen: on" under "laptop"
     When I press "k" with "cmd"
     And I type "laptop's screen" in the Open Anything box
     Then the box's pick is "laptop's screen"

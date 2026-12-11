@@ -601,10 +601,7 @@ impl Threadbear {
     fn activity_counts(&self) -> (usize, usize) {
         let views =
             2 + usize::from(self.schedules_supported) + 2 * usize::from(self.projects_supported);
-        let foot = 3
-            + usize::from(self.setup_shows_icon())
-            + usize::from(self.connectors_on())
-            + usize::from(self.remote.all_runners.len() > 1);
+        let foot = 3 + usize::from(self.setup_shows_icon());
         (views, foot)
     }
 
@@ -781,9 +778,12 @@ impl Threadbear {
         views
     }
 
-    /// Connectors, Runners and Updates at the foot (activity_panels.rs),
-    /// each with its dot: the accent when only Mike can do something, grey
-    /// while something sorts itself out. Then Usage and Settings.
+    /// Updates at the foot (activity_panels.rs), with its dot: the accent
+    /// when only Mike can do something, grey while something sorts itself
+    /// out. Then Usage and Settings. Connectors and Runners sat here too
+    /// until 11 Dec 2026: Mike rarely opened them, so they're sections of
+    /// Settings now, and a service that needs signing in puts its dot on the
+    /// gear.
     fn activity_foot(
         &mut self,
         names: bool,
@@ -805,44 +805,6 @@ impl Threadbear {
             foot.push(rail_button(
                 button,
                 |this, _, cx| this.toggle_under_threads(shell::SETUP, cx),
-                cx,
-            ));
-        }
-        if self.connectors_on() {
-            let status = self.connectors_panel.status.as_ref();
-            let mut button = RailButton::new(
-                "rail-connectors",
-                "powerplug",
-                threadbear_core::connectors::tooltip(status),
-                self.activity_panel_showing(shell::CONNECTORS, cx),
-            )
-            .named("Connectors", names);
-            button.dot = threadbear_core::connectors::needs_you(status);
-            button.quiet_dot = threadbear_core::connectors::quiet(status);
-            foot.push(rail_button(
-                button,
-                |this, _, cx| this.toggle_under_threads(shell::CONNECTORS, cx),
-                cx,
-            ));
-        }
-        // Only with more than one runner: a panel of just this Mac says
-        // nothing the app doesn't.
-        if self.remote.all_runners.len() > 1 {
-            let runners = &self.remote.all_runners;
-            let mut button = RailButton::new(
-                "rail-runners",
-                "server.rack",
-                threadbear_core::runners::tooltip(runners),
-                self.activity_panel_showing(shell::RUNNERS, cx),
-            )
-            .named("Runners", names);
-            // Worth a look, but not Mike's to fix from here.
-            button.quiet_dot = runners.iter().any(|r| {
-                threadbear_core::runners::state(r) != threadbear_core::runners::State::Online
-            });
-            foot.push(rail_button(
-                button,
-                |this, _, cx| this.toggle_under_threads(shell::RUNNERS, cx),
                 cx,
             ));
         }
@@ -886,13 +848,27 @@ impl Threadbear {
             |this, _, cx| this.toggle_under_threads(shell::USAGE, cx),
             cx,
         ));
+        // The gear has the accent dot while a Connectors service needs
+        // signing in, says which under its name, and opens Settings there.
+        let connectors_need =
+            threadbear_core::connectors::needs_you_line(self.connectors_panel.status.as_ref());
         let mut button = RailButton::new("rail-settings", "gearshape", "Settings", false)
             .named("Settings", names);
         button.tip = self.shortcut_tip("Settings", ShortcutCommand::Settings);
+        if let Some(line) = &connectors_need {
+            button.tip = format!("{}\n{line}", button.tip);
+        }
+        button.dot = connectors_need.is_some();
         button.hint = self.shortcut_display(ShortcutCommand::Settings);
         foot.push(rail_button(
             button,
-            |this, window, cx| this.run_command(shell::Command::Settings, window, cx),
+            move |this, window, cx| {
+                if connectors_need.is_some() {
+                    this.open_settings(Some(crate::settings_window::Tab::Connectors), cx);
+                } else {
+                    this.run_command(shell::Command::Settings, window, cx);
+                }
+            },
             cx,
         ));
         foot
@@ -1121,17 +1097,9 @@ impl Threadbear {
             "active": mode == SidebarMode::Recipes,
         }));
         // The foot's panels, with their dots: `dot` the accent, `quietDot` the grey.
-        if self.connectors_on() {
-            let status = self.connectors_panel.status.as_ref();
-            activity.push(json!({ "title": "Connectors", "dot": threadbear_core::connectors::needs_you(status), "quietDot": threadbear_core::connectors::quiet(status), "active": self.activity_panel_showing(shell::CONNECTORS, cx) }));
-        }
-        if self.remote.all_runners.len() > 1 {
-            let quiet = self.remote.all_runners.iter().any(|r| {
-                threadbear_core::runners::state(r) != threadbear_core::runners::State::Online
-            });
-            activity.push(json!({ "title": "Runners", "dot": false, "quietDot": quiet, "active": self.activity_panel_showing(shell::RUNNERS, cx) }));
-        }
         activity.push(json!({ "title": "Updates", "dot": self.updates_dot(), "quietDot": self.updates_quiet_dot(), "nextVersion": format!("{:?}", self.next_version()).to_lowercase(), "active": self.activity_panel_showing(shell::UPDATES, cx) }));
+        // The gear, whose dot is a Connectors service that needs signing in.
+        activity.push(json!({ "title": "Settings", "dot": threadbear_core::connectors::needs_you(self.connectors_panel.status.as_ref()), "quietDot": false, "active": false }));
         let mut right = vec![];
         if let Some(thread) = self.pane_thread() {
             let project_page = self.projects.open.is_some();

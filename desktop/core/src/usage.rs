@@ -2895,7 +2895,7 @@ pub const SIGN_IN_WARN_MS: i64 = 3 * DAY;
 pub const YEAR_MS: i64 = 365 * DAY;
 
 /// "Year-long token until 17 Nov 2027" for a login on one, None otherwise:
-/// its Usage row and, for another runner's, the Runners panel.
+/// its Usage row and, for another runner's, Settings > Runners.
 pub fn year_token_words<Tz: TimeZone>(account: &Account, zone: &Tz) -> Option<String> {
     account
         .year_token

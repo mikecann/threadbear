@@ -570,8 +570,9 @@ fn step(
     cx: &mut App,
 ) -> Result<Value, String> {
     match text(cmd, "cmd") {
-        "point" | "window" | "room" | "account-ids" | "streaming" | "debug-info"
-        | "runners-front" => crate::automation_compat::step(app, cmd, window, cx),
+        "point" | "window" | "room" | "account-ids" | "streaming" | "debug-info" => {
+            crate::automation_compat::step(app, cmd, window, cx)
+        }
         "size" => shell_step(app, cmd, window, cx),
         // Whether anything's on its way across the window (the panels
         // gliding, an archive flight), which the spec driver asks before
@@ -658,13 +659,7 @@ fn step(
         // `"close": true` closes it.
         "settings" => {
             if cmd["close"].as_bool() == Some(true) {
-                let open = app.update(cx, |t, _| t.settings_window.take());
-                if let Some((handle, _)) = open {
-                    crate::thread::set_looking(handle.window_id().as_u64(), false);
-                    handle
-                        .update(cx, |_, window, _| window.remove_window())
-                        .ok();
-                }
+                app.update(cx, |t, cx| t.close_settings(cx));
                 return Ok(json!("ok closed"));
             }
             let tab = match cmd["tab"].as_str() {
@@ -751,7 +746,7 @@ fn step(
             Ok(json!(format!("ok {}", crate::key_hints::showing())))
         }
         // The activity bar's panels, as the Swift app's commands of these names.
-        "runners" => crate::runners_panel::automation(app, cmd, window, cx),
+        "runners" => crate::runners_panel::automation(app, cmd, cx),
         "updates" => crate::updates_panel::automation(app, cmd, window, cx),
         "connectors" => crate::connectors_panel::automation(app, cmd, cx),
         "usage" => crate::usage::automation(app, cmd, cx),

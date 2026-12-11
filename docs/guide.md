@@ -1242,7 +1242,7 @@ of icons on the left stays, gives its room to the thread, and brings it
 back at the same width (clicking Threads, Scheduled, Projects or
 Librarian in that bar brings it back too),
 Show or Hide Sidebar Panels (⇧⌘B), which closes
-whichever of Runners, Connectors, Updates, Usage or Setup are open and
+whichever of Updates, Usage or Setup are open and
 keeps the list, then brings the same ones back,
 Show or Hide Panels (⌥⌘P) for the panels beside the thread, Show or Hide
 Terminal (⌘J), and Reset Panel Layout, which puts everything back how it
@@ -1793,8 +1793,8 @@ this one's threads themselves).
 To start a thread on another Mac, pick it with the machine chip on the composer: the
 folder, account and model are then that Mac's. New threads start on the
 starred one: change it under Default in that chip's menu, or in
-Settings > Runners, which also lists your runners and whether they're
-online, in your order: drag one to change it. The
+Settings > Runners, which also has a card for each of your runners, in your
+order: drag one to change it. The
 phone has the same order, and a new thread from it starts on the first
 runner that's online in it. Adding or renaming a runner is done on its own machine,
 so ask an agent to do it for you. Schedules need your
@@ -1814,17 +1814,16 @@ Mac's token appears when that login already has a year-long token here.
 The message waits and goes once it's set. If Claude later refuses the
 token, the same card comes back.
 
-With more than one runner, Runners (the rack icon near the bottom of the
-left-hand rail) opens a panel with each one: whether it's online and for
+Each runner's card in Settings > Runners says whether it's online and for
 how long, or when it was last heard from, the commit it runs, and the
-threads running there, which open with a click. A grey dot on the icon
-means one is offline or updating. Click a runner's name to see its CPU,
-memory and disk, what machine it is and how long that machine has been
-up. A bar turns orange when CPU or memory is 90% used, or disk is under 10 GB free.
-The figures come every 10 seconds while the details are open and the
-window can be seen; a runner too old to send them says so. The runners are
-in your order, the same as in Settings > Runners and on the phone: drag one
-to change it.
+threads running there, which open with a click. Click a runner's name to
+see its CPU, memory and disk, what machine it is and how long that machine
+has been up. A bar turns orange when CPU or memory is 90% used, or disk is
+under 10 GB free. The figures come every 10 seconds while the details are
+open and the window can be seen; a runner too old to send them says so. The
+cards are in your order, the same as on the phone: drag one to change it.
+(Until December 2026 the cards were a Runners panel, opened from a rack
+icon at the bottom of the left-hand bar.)
 
 A thread can move to another of your machines whole: the same thread, with
 its whole conversation, its pictures and Highlights, and the git work in
@@ -1972,15 +1971,15 @@ still do, and so do the usage numbers. To go back to signing in, delete
 that file.
 
 A login on another of your machines (a second Mac, a Linux box, a Windows PC) gets
-one from the Runners panel: open that machine's card, and its Claude logins
+one from Settings > Runners: open that machine's card, and its Claude logins
 are listed under its figures, each with Year-long token…. Your browser opens
 on claude.ai's page for it; click Authorize, then Copy code on the page it
-ends on, and Paste code back in the panel. That machine makes the token and
+ends on, and Paste code back on the card. That machine makes the token and
 keeps it, and it never leaves there. It needs `python3` on that machine,
 and your main Mac's app (it goes through your Convex backend).
 
 Or skip signing in there at all: a year-long token works on any machine, so
-that machine's card in the Runners panel also has Use this Mac's Claude
+that machine's card in Settings > Runners also has Use this Mac's Claude
 logins. Switch it on and your main Mac sends its Claude logins that have
 year-long tokens there, each sealed so only that machine can open it, and
 they show in its list of logins straight away. A renewed token goes again
@@ -2527,9 +2526,9 @@ groups: Panels, Threads, Projects and App. Letters in order are enough
 - A panel shows its count and the folder or project it comes from. If the
   open thread hasn't got it, it opens on the project's page when its folder
   is in a project, otherwise on the newest thread in that folder.
-- App has Inbox, Scheduled, Projects, Librarian, Usage, Updates, Connectors,
-  Runners and each section of Settings ("keyboard" finds Settings ›
-  Keyboard).
+- App has Inbox, Scheduled, Projects, Librarian, Usage, Updates and each
+  section of Settings ("keyboard" finds Settings › Keyboard, "runners"
+  Settings › Runners).
 - What Return opens is the first one named for what you typed, even below
   others: "usage" opens Usage, not a thread that only mentions usage.
 
@@ -2608,7 +2607,7 @@ key:
 - Actual Size: `actualSize`, ⌘0
 - Show Threads: `toggleThreads`, ⌃⌘S, and `toggleThreadsAlso`, ⌘B
 - Collapse Threads: `collapseThreads`, ⌘/
-- Show Sidebar Panels: `toggleSidebarPanels`, ⇧⌘B, closes Runners, Connectors, Updates, Usage and Setup and keeps the Threads list
+- Show Sidebar Panels: `toggleSidebarPanels`, ⇧⌘B, closes Updates, Usage and Setup and keeps the Threads list
 - Show Panels: `togglePanels`, ⌥⌘P
 - Show Terminal: `toggleTerminal`, ⌘J, and `toggleTerminalAlso`, ⌘` (it takes ⌘` from macOS's switching between Threadbear's own windows)
 - Reset Panel Layout: `resetPanelLayout`, no key
@@ -2651,7 +2650,7 @@ themselves so it stays true.
 ## Connectors
 <!-- slug: connectors -->
 
-<!-- picture: /docs-img/connectors.webp alt: The Connectors panel, bottom left: each service and whether it's signed in -->
+<!-- picture: /docs-img/connectors.webp alt: Connectors: each service and whether it's signed in -->
 
 Agents get services like Notion, Sentry and Cloudflare from your Connectors
 gateway, and Gmail, Drive and the like from claude.ai's connectors on each
@@ -2662,13 +2661,14 @@ The gateway is optional: it's a small server of your own
 service once for all your logins and Macs. Without one, agents use
 claude.ai's connectors alone.
 
-Once there's a gateway, the Connectors icon (the plug) near the bottom of
-the left-hand rail opens a panel listing the gateway's services and whether each is signed in. A blue
-dot on the icon means one is signed out: click Connect beside it, and its
-sign-in page opens in your browser. A grey dot means something's off that
-usually sorts itself out, such as the gateway not answering for a moment.
-The arrow in the panel checks again, and the ⓘ says more. If the gateway
-can't be reached at all, the panel says so.
+Once there's a gateway, Settings > Connectors lists its services and
+whether each is signed in. A blue dot on the Settings gear at the bottom of
+the left-hand bar means one is signed out, and the gear's tooltip says
+which: click the gear, then Connect beside the service, and its sign-in
+page opens in your browser. The round arrow beside the gateway's name
+checks again, and the ⓘ says more. If the gateway can't be reached, its
+row says so. (Until December 2026 this was a Connectors panel, opened from
+a plug icon on that bar.)
 
 When an agent runs into a service that needs signing in, it asks you in its
 reply, with a button that opens the page to do it on. That's only when the

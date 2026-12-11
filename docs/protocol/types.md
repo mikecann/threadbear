@@ -718,7 +718,7 @@ type RunnerInfo = {
   online: boolean       // heard from in the last 3 minutes
   lastSeenAt?: string
   self: boolean         // the runner answering
-  // What its last heartbeat said, for the app's Runners panel. Absent from
+  // What its last heartbeat said, for the app's Settings > Runners. Absent from
   // an older runner.
   version?: string      // RUNNER_VERSION
   release?: string      // the release it runs (release.ts), when it runs one

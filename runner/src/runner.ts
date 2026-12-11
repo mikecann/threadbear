@@ -1643,7 +1643,7 @@ export class Runner {
   }
 
   // accounts.yearToken (docs/protocol.md): Year-long token… for one of this
-  // runner's Claude logins, asked from a Mac's Runners panel.
+  // runner's Claude logins, asked from a Mac's Settings > Runners.
   async yearToken(accountId: string, p: YearTokenParams): Promise<YearTokenAnswer> {
     if (!this.tokenMaker) throw new RpcError(ErrorCode.methodNotFound, "This runner can't make tokens.");
     const account = this.safeAccounts().find((a) => a.id === accountId);

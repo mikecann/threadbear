@@ -154,6 +154,9 @@ impl SettingsWindow {
         if self.plugins_matches(query) {
             titles.push(SettingsSection::Plugins.title().to_owned());
         }
+        if self.connectors_matches(query, cx) {
+            titles.push(SettingsSection::Connectors.title().to_owned());
+        }
         if self.runners_matches(query, cx) {
             titles.push(SettingsSection::Runners.title().to_owned());
         }
@@ -351,6 +354,10 @@ impl SettingsWindow {
         out: &mut Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) {
+        if self.connectors_matches(query, cx) {
+            let sections = self.render_connectors(cx);
+            out.push(self.search_tab_group(Tab::Connectors, sections, cx));
+        }
         if self.runners_matches(query, cx) {
             let sections = self.render_runners(window, cx);
             out.push(self.search_tab_group(Tab::Runners, sections, cx));

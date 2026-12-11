@@ -5646,7 +5646,7 @@ pub(crate) fn automation(
             // lands on it (settings_window::scroll_into_view). Partly counts
             // as shown above, with its middle maybe past the pane's edge.
             // The same elsewhere, for one wholly out of sight: the PR tab's
-            // Close without merging and the Runners panel's Paste code sit
+            // Close without merging and Settings > Runners' Paste code sit
             // below their pane's bottom on GitHub's 1024 by 768 Macs. Each
             // scroll whose column it's in is tried till it shows.
             let pick_target = |elements: &[gpui_kit::base::test_support::ElementSnapshot]| {

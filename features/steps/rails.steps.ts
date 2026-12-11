@@ -38,6 +38,19 @@ Then('the activity bar has a {string} button', async function (this: ThreadbearW
   await this.until(`a ${title} button in the activity bar`, (d) => d.rails?.activity.some((b) => b.title === title));
 });
 
+// Once the bar is drawn (Updates is always on it), so a button that only
+// hasn't turned up yet isn't taken for one that's gone.
+Then('the activity bar has no {string} button', async function (this: ThreadbearWorld, title: string) {
+  await this.until('the activity bar drawn', (d) => d.rails?.activity.some((b) => b.title === 'Updates'));
+  const d = await this.app.dump();
+  assert.ok(!d.rails?.activity.some((b) => b.title === title), `the activity bar has a ${title} button`);
+});
+
+// Its tooltip starts with its name, then its key, then what needs doing.
+When('I click the Settings gear', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'click', tipPrefix: 'Settings' });
+});
+
 // The accent dot is something only Mike can do; the grey one something
 // that sorts itself out (ActivityButton's `dot` and `quietDot`).
 Then("the activity bar's {string} button has the accent dot", async function (this: ThreadbearWorld, title: string) {

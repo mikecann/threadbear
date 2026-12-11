@@ -206,8 +206,9 @@ or resizes a panel that's open: Mike's layout is his.
 
 `panel` is `highlights`, `browser` (`threadbear.browser`) or `patches` (the thread's own; Patches only when
 it has patches), one of the thread's `panels` by id or title (any case),
-or `usage`, `updates` or `connectors` (the app's Usage, Updates and
-Connectors panels). `reload: true` loads a
+or `usage`, `updates` or `connectors` (the app's Usage and Updates
+panels, and Settings > Connectors, which was a panel until 11 Dec 2026).
+`reload: true` loads a
 web panel's page afresh as it's shown, for an agent that has just changed
 it (a patch's page served from its folder, say). `where`
 says where a closed one opens: `tab` (a tab beside the thread, which
@@ -446,7 +447,7 @@ connectUrl? }`, and unknown fields are ignored. A service with no
 `connectUrl` of its own gets `<base>/admin/connect/<id>`. A relative one
 is made absolute against the base; anything but http(s) is dropped.
 
-The app's Connectors panel lists the services with their state and a
+The app's Settings > Connectors lists the services with their state and a
 Connect button (Reconnect for one in `error`) that opens `connectUrl` in
 the browser. Its icon in the activity bar gets the accent dot while a
 service is `signed_out` (only Mike can fix that), and a grey dot while the

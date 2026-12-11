@@ -309,7 +309,7 @@ async function main(): Promise<void> {
 
   if (!fs.existsSync(cfg.claudePath)) log.warn('claude CLI not found', { path: cfg.claudePath });
   // A sync or gateway URL that would send keys in the clear (secure-url.ts):
-  // left unused, and said here as well as in tb status and the Connectors panel.
+  // left unused, and said here as well as in tb status and Settings > Connectors.
   if (cfg.sync.urlRefused) log.warn('sync URL refused, so sync is off', { reason: cfg.sync.urlRefused });
   if (cfg.connectorsRefused) log.warn('Connectors gateway URL refused, so it is off', { reason: cfg.connectorsRefused });
 
@@ -858,7 +858,7 @@ async function main(): Promise<void> {
     return p;
   };
   // When this process started: the heartbeat sends it, and runners.list
-  // gives it for this runner too (the app's Runners panel says "up 3h").
+  // gives it for this runner too (the app's Settings > Runners says "up 3h").
   const startedAt = new Date().toISOString();
   // The kind of Mac this is, for its icon in lists (machine.ts).
   const runnerIcon = cfg.sync.icon ?? (await machineIcon(paths.run(cfg.home)));
@@ -961,7 +961,7 @@ async function main(): Promise<void> {
   const macScreen = process.platform === 'darwin' && macScreenSetting !== 'off' && (macScreenSetting === 'on' || readRelease())
     ? new MacScreen({ host: runner, clock: realClock, log, machine: cfg.sync.name ?? defaultRunnerName(), stateFile: path.join(cfg.home, 'mac-screen.json') })
     : undefined;
-  // The Connectors gateway's /health, for the app's Connectors panel
+  // The Connectors gateway's /health, for the app's Settings > Connectors
   // (docs/protocol/panels.md, "Connectors"). Off when there's no gateway.
   const connectors = new ConnectorsMonitor({
     url: cfg.connectorsUrl,
@@ -1276,7 +1276,7 @@ async function main(): Promise<void> {
       movePreview: async (p) => {
         return runner.previewMove({ ...p, self: syncRunnerId });
       },
-      // The Mac's Runners panel's Year-long token… (year-token-maker.ts); a
+      // The Mac's Settings > Runners' Year-long token… (year-token-maker.ts); a
       // box's login is its cloud token, so not there.
       ...(box ? {} : { yearToken: (accountId: string, p: { code?: string; check?: boolean; cancel?: boolean }) => runner.yearToken(accountId, p) }),
       // The main Mac's Use a reset for a login here that it has no twin of.
@@ -2006,7 +2006,7 @@ async function main(): Promise<void> {
     if (tools) return tools.list();
     return dressRemote(sync.remoteThreads());
   };
-  // Every runner's machine figures, for the Mac app's Runners panel.
+  // Every runner's machine figures, for the Mac app's Settings > Runners.
   methods['runners.stats'] = async () => ({ stats: await sync.runnerStats() });
   // Mike's runner order (docs/protocol/runners.md, "Other runners' threads"): every
   // runner's id, this one's too. The answer comes back as remoteThreads.updated.
@@ -2102,7 +2102,7 @@ async function main(): Promise<void> {
     log,
   }));
   // Use this Mac's Claude logins on another runner (login-share.ts): the
-  // Runners panel's switches, the main Mac's key only.
+  // switches in Settings > Runners, the main Mac's key only.
   const loginSharer = new LoginSharer({
     file: path.join(cfg.home, 'login-share.json'),
     accounts: () => runner.safeAccounts(),
