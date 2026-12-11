@@ -1484,7 +1484,16 @@ impl Threadbear {
                     .when(on, |el| el.bg(seg_active))
                     .when(!on, |el| el.hover(|s| s.text_color(pal.label)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.update_new_thread_stats(|p| p.view = v, cx);
+                        this.update_new_thread_stats(
+                            |p| {
+                                p.view = v;
+                                // The Grid is a calendar of days.
+                                if v == StatsView::Grid {
+                                    p.period = StatsPeriod::Day;
+                                }
+                            },
+                            cx,
+                        );
                     }))
                     .child(v.label())
             }));

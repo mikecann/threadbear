@@ -2198,9 +2198,9 @@ had spent by this time), in the last hour and over the last 7 days, with a
 chart by the hour or by the day, each login in its own colour. The menu on
 the chart picks Today, 7, 30 or 90 days (90 days by the week), and the third
 number follows it. Hover a bar
-to see who spent what. The tokens are read from the Claude, Codex and
-OpenCode transcripts on your Mac, so work done outside Threadbear counts
-too; the first read takes a minute or so after the runner updates.
+to see who spent what. The tokens are read from the Claude, Codex,
+OpenCode, Grok and Gemini (Antigravity) files on your Mac, so work done
+outside Threadbear counts too; the first read takes a minute or so after the runner updates.
 
 Below that, each pool has a card with a row for each login in it: a ring
 with how much of its week is left, the provider's logo and the login, and
@@ -2220,8 +2220,12 @@ started by you) and token counts (total, input, output, input vs output) in
 your Appearance accent colour: expand the floating pill to switch between
 the full-width calendar **Grid**, transparent **Tiles**, **Bars**, and
 **Graph**, break activity down by project, model, provider, pool or account,
-and pick the date range and periodicity (hour, day, week or month). Your
-choices are remembered across launches.
+and pick the date range and periodicity (hour, day, week or month). The
+numbers above the chart add up what it shows: pick **Active** and "opened
+(all time)" is every thread you have, pick **Last 7d** and it's the week,
+and an hourly chart counts its last 24 or 48 hours. Tokens are counted for
+Claude, Codex, OpenCode, Grok and Gemini (Antigravity) logins, going back
+about 90 days. Your choices are remembered across launches.
 
 Click a row to open it. Under it is a small chart of the last seven days,
 rolling, with the days along the bottom: last week's readings stay on it

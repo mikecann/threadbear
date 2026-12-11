@@ -1299,7 +1299,14 @@ output cannot renew image work. Rejected oversized output imports no images.
   when it has changed, reading only assistant steps' token counts, upstream
   provider/model IDs and estimated USD cost from `session_message` (or
   `message` on OpenCode 1), never credentials, tokens or prompt text
-  (`THREADBEAR_TOKEN_TALLY=off` turns it off). While an OpenCode thread has a
+  (`THREADBEAR_TOKEN_TALLY=off` turns it off). The same tally reads Grok's
+  `~/.grok/sessions/*/*/usage.json` (each ended turn's token counts and
+  time) and Antigravity's conversation files, `~/.gemini/antigravity-acp/conversations/*.db`
+  and `~/.gemini/antigravity-cli/conversations/*.db` (each model call's
+  token counts and time from `gen_metadata`), never prompts, answers or
+  sign-ins. It writes nothing there, except that reading an Antigravity
+  conversation with rows still in its write-ahead log can make SQLite's
+  `-shm` file beside it. While an OpenCode thread has a
   background sub-agent running, or when you open a sub-agent's transcript,
   `runner/src/adapters/acp/opencode-subagents.ts` also opens that same
   `opencode.db` read-only to check that child session's status (`session_v2`)

@@ -709,9 +709,90 @@ fn distribute_token_shares<K: Copy + Eq + std::hash::Hash + Ord>(
     }
 }
 
+/// What the headline numbers add up: the days or hours the chart shows.
+struct KpiScope {
+    /// "all time", "30d", "24h".
+    label: String,
+    opened: u64,
+    closed: u64,
+    mine: u64,
+    tokens: TokenNums,
+}
+
+/// The hours an hourly chart shows: two days of them on the 7-day range,
+/// one otherwise.
+fn hours_shown(range: StatsRange) -> i64 {
+    if range == StatsRange::Days7 {
+        48
+    } else {
+        24
+    }
+}
+
+/// Totals over what the chart shows, so the headline numbers follow the
+/// range and period picked. The Grid is always by day, whatever the period.
+fn kpi_scope(
+    data: &IndexedData,
+    prefs: &NewThreadStatsPrefs,
+    start_day: NaiveDate,
+    today: NaiveDate,
+    span_days: i64,
+    now_ms: i64,
+) -> KpiScope {
+    let mut scope = KpiScope {
+        label: String::new(),
+        opened: 0,
+        closed: 0,
+        mine: 0,
+        tokens: TokenNums::default(),
+    };
+    if prefs.period == StatsPeriod::Hour && prefs.view != StatsView::Grid {
+        let hours = hours_shown(prefs.range);
+        let now_hour = now_ms.div_euclid(HOUR_MS) * HOUR_MS;
+        for i in 0..hours {
+            let h_ms = now_hour - i * HOUR_MS;
+            if let Some(t) = data.thread_hours.get(&h_ms) {
+                scope.opened += t.opened;
+                scope.closed += t.closed;
+                scope.mine += t.mine;
+            }
+            if let Some(t) = data.token_hours.get(&h_ms) {
+                scope.tokens.add(*t);
+            }
+        }
+        scope.label = format!("{hours}h");
+        return scope;
+    }
+    let (opened, closed, mine, tokens, _) = aggregate_range(data, prefs.metric, start_day, today);
+    scope.opened = opened;
+    scope.closed = closed;
+    scope.mine = mine;
+    scope.tokens = tokens;
+    // The runner keeps about 90 days of tokens, so a token range reaching
+    // back that far may not be everything.
+    let earliest = if prefs.metric.is_token() {
+        data.token_days
+            .keys()
+            .next()
+            .copied()
+            .filter(|d| (today - *d).num_days() < 85)
+    } else {
+        data.thread_days.keys().next().copied()
+    };
+    scope.label = if earliest.is_some_and(|d| d >= start_day) {
+        "all time".to_owned()
+    } else if prefs.range == StatsRange::Year {
+        "1y".to_owned()
+    } else {
+        format!("{span_days}d")
+    };
+    scope
+}
+
 fn build_kpis_and_pill(
     data: &IndexedData,
     metric: StatsMetric,
+    scope: &KpiScope,
     today: NaiveDate,
 ) -> (Vec<KpiStat>, String, String, Vec<f32>) {
     let mut streak: u64 = 0;
@@ -725,71 +806,53 @@ fn build_kpis_and_pill(
         cursor -= Duration::days(1);
     }
 
+    // The collapsed pill stays on the last week, whatever is picked.
     let mut opened_7d: u64 = 0;
-    let mut closed_7d: u64 = 0;
     let mut tok_7d = TokenNums::default();
     for offset in 0..7 {
         let d = today - Duration::days(offset);
         if let Some(td) = data.thread_days.get(&d) {
             opened_7d += td.opened;
-            closed_7d += td.closed;
         }
         if let Some(tk) = data.token_days.get(&d) {
             tok_7d.add(*tk);
         }
     }
 
+    let stat = |value: String, label: String, accent: bool| KpiStat {
+        value,
+        label,
+        accent,
+    };
     let kpis = if metric.is_token() {
-        let tot = tok_7d.total();
+        let tok = scope.tokens;
+        let tot = tok.total();
         let hit = if tot > 0 {
-            ((tok_7d.cache as f64 / tot as f64) * 100.).round() as u64
+            ((tok.cache as f64 / tot as f64) * 100.).round() as u64
         } else {
             0
         };
         vec![
-            KpiStat {
-                value: format_tokens(tot),
-                label: "tokens (7d)".to_owned(),
-                accent: false,
-            },
-            KpiStat {
-                value: format_tokens(tok_7d.input),
-                label: "input".to_owned(),
-                accent: false,
-            },
-            KpiStat {
-                value: format_tokens(tok_7d.output),
-                label: "output".to_owned(),
-                accent: false,
-            },
-            KpiStat {
-                value: format!("{hit}%"),
-                label: "cached".to_owned(),
-                accent: true,
-            },
+            stat(
+                format_tokens(tot),
+                format!("tokens ({})", scope.label),
+                false,
+            ),
+            stat(format_tokens(tok.input), "input".to_owned(), false),
+            stat(format_tokens(tok.output), "output".to_owned(), false),
+            stat(format!("{hit}%"), "cached".to_owned(), true),
         ]
     } else {
         vec![
-            KpiStat {
-                value: format_int(opened_7d),
-                label: "opened (7d)".to_owned(),
-                accent: false,
-            },
-            KpiStat {
-                value: format_int(closed_7d),
-                label: "closed (7d)".to_owned(),
-                accent: false,
-            },
-            KpiStat {
-                value: format_int(data.open_now),
-                label: "open now".to_owned(),
-                accent: false,
-            },
-            KpiStat {
-                value: format!("{streak}d"),
-                label: "streak".to_owned(),
-                accent: true,
-            },
+            stat(
+                format_int(scope.opened),
+                format!("opened ({})", scope.label),
+                false,
+            ),
+            stat(format_int(scope.closed), "closed".to_owned(), false),
+            stat(format_int(scope.mine), "by you".to_owned(), false),
+            stat(format_int(data.open_now), "open now".to_owned(), false),
+            stat(format!("{streak}d"), "streak".to_owned(), true),
         ]
     };
 
@@ -923,11 +986,7 @@ fn build_buckets<Tz: TimeZone>(
     let mut buckets = Vec::new();
     match prefs.period {
         StatsPeriod::Hour => {
-            let hours_count: i64 = if prefs.range == StatsRange::Days7 {
-                48
-            } else {
-                24
-            };
+            let hours_count = hours_shown(prefs.range);
             let now_hour = now_ms.div_euclid(HOUR_MS) * HOUR_MS;
             let start_hour = now_hour - (hours_count - 1) * HOUR_MS;
             for i in 0..hours_count {
@@ -1239,20 +1298,26 @@ fn build_default_readout(
                 format_tokens(tot.output)
             )
         }
-    } else if let Some((best_day, best_td)) = data
-        .thread_days
-        .iter()
-        .filter(|(d, _)| **d >= start_day && **d <= today)
-        .max_by_key(|(d, t)| (t.opened, *d))
-        .filter(|(_, t)| t.opened > 0)
-    {
-        format!(
-            "Peak {} threads on {}",
-            format_int(best_td.opened),
-            format_date_long(*best_day)
-        )
     } else {
-        "No thread activity in this range".to_owned()
+        let (noun, pick): (&str, fn(&DayThreads) -> u64) = match metric {
+            StatsMetric::ThreadsClosed => ("closed", |t| t.closed),
+            StatsMetric::ThreadsMine => ("started by you", |t| t.mine),
+            _ => ("threads", |t| t.opened),
+        };
+        match data
+            .thread_days
+            .iter()
+            .filter(|(d, _)| **d >= start_day && **d <= today)
+            .max_by_key(|(d, t)| (pick(t), *d))
+            .filter(|(_, t)| pick(t) > 0)
+        {
+            Some((best_day, best_td)) => format!(
+                "Peak {} {noun} on {}",
+                format_int(pick(best_td)),
+                format_date_long(*best_day)
+            ),
+            None => "No thread activity in this range".to_owned(),
+        }
     }
 }
 
@@ -1272,9 +1337,6 @@ pub fn compute_snapshot<'a, Tz: TimeZone>(
     };
     let today = now_dt.date_naive();
     let data = index_activity(threads, usage_stats, logins, prefs, now_ms, tz);
-    let (kpis, pill_summary, pill_streak, pill_recent) =
-        build_kpis_and_pill(&data, prefs.metric, today);
-
     let earliest_active = if prefs.metric.is_token() {
         data.token_days
             .keys()
@@ -1298,6 +1360,9 @@ pub fn compute_snapshot<'a, Tz: TimeZone>(
         StatsRange::Year => 365,
     };
     let start_day = today - Duration::days(span_days - 1);
+    let scope = kpi_scope(&data, prefs, start_day, today, span_days, now_ms);
+    let (kpis, pill_summary, pill_streak, pill_recent) =
+        build_kpis_and_pill(&data, prefs.metric, &scope, today);
 
     let active_cats = pick_active_categories(&data, prefs, start_day, today, span_days, now_ms);
     let top_set: HashSet<&str> = active_cats
@@ -1475,14 +1540,91 @@ mod tests {
             &utc(),
         );
         assert_eq!(snap.kpis[0].value, "3");
+        // Seven days reach back past the first thread.
+        assert_eq!(snap.kpis[0].label, "opened (all time)");
         assert_eq!(snap.kpis[1].value, "2");
-        assert_eq!(snap.kpis[2].value, "1");
-        assert_eq!(snap.kpis[3].value, "3d");
+        assert_eq!(snap.kpis[2].value, "3");
+        assert_eq!(snap.kpis[2].label, "by you");
+        assert_eq!(snap.kpis[3].value, "1");
+        assert_eq!(snap.kpis[4].value, "3d");
         assert_eq!(snap.categories.len(), 2);
         assert_eq!(snap.categories[0].name, "Threadbear");
         assert_eq!(snap.categories[0].total, 2);
         assert_eq!(snap.categories[1].name, "Walkies");
         assert_eq!(snap.categories[1].total, 1);
+    }
+
+    #[test]
+    fn headline_numbers_follow_the_range_period_and_metric() {
+        let threads = [
+            thread(
+                "old",
+                "2026-10-01T10:00:00Z",
+                Some("2026-10-02T10:00:00Z"),
+                None,
+            ),
+            thread(
+                "t1",
+                "2026-12-01T10:00:00Z",
+                Some("2026-12-10T09:00:00Z"),
+                None,
+            ),
+            thread(
+                "t2",
+                "2026-12-10T10:00:00Z",
+                Some("2026-12-11T11:30:00Z"),
+                None,
+            ),
+            thread("t3", "2026-12-11T08:00:00Z", None, None),
+        ];
+        let snap_for = |prefs: &NewThreadStatsPrefs| {
+            compute_snapshot(
+                threads.iter(),
+                None,
+                &logins(),
+                prefs,
+                12,
+                ms(2026, 12, 11, 12),
+                &utc(),
+            )
+        };
+        let mut prefs = NewThreadStatsPrefs {
+            open: true,
+            range: StatsRange::Active,
+            ..Default::default()
+        };
+        // Active covers everything there is: the whole count shows.
+        let snap = snap_for(&prefs);
+        assert_eq!(snap.kpis[0].value, "4");
+        assert_eq!(snap.kpis[0].label, "opened (all time)");
+        assert_eq!(snap.kpis[1].value, "3");
+
+        prefs.range = StatsRange::Days7;
+        let snap = snap_for(&prefs);
+        assert_eq!(snap.kpis[0].value, "2");
+        assert_eq!(snap.kpis[0].label, "opened (7d)");
+        assert_eq!(snap.kpis[1].value, "2");
+
+        // An hourly chart shows the last day (two on the 7-day range).
+        prefs.range = StatsRange::Days30;
+        prefs.view = StatsView::Bars;
+        prefs.period = StatsPeriod::Hour;
+        let snap = snap_for(&prefs);
+        assert_eq!(snap.kpis[0].value, "1");
+        assert_eq!(snap.kpis[0].label, "opened (24h)");
+        assert_eq!(snap.kpis[1].value, "1");
+        // The Grid is by day whatever the period.
+        prefs.view = StatsView::Grid;
+        assert_eq!(snap_for(&prefs).kpis[0].label, "opened (30d)");
+
+        prefs.metric = StatsMetric::ThreadsClosed;
+        prefs.range = StatsRange::Active;
+        let snap = snap_for(&prefs);
+        assert!(
+            snap.default_readout.starts_with("Peak 1 closed on"),
+            "{}",
+            snap.default_readout
+        );
     }
 
     #[test]
