@@ -183,6 +183,10 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   // The Recipes view: seeds the mock's sample recipes and demo runs.
   if (pickle.tags.some((t) => t.name === '@recipes')) process.env.TB_MOCK_RECIPES = '1';
   else delete process.env.TB_MOCK_RECIPES;
+  // The Live pages list: the livePagesList experiment on, with the mock's
+  // made-up pages. Off otherwise, as it is for anyone not trying it.
+  if (pickle.tags.some((t) => t.name === '@live-pages')) process.env.TB_MOCK_PAGES_LIST = '1';
+  else delete process.env.TB_MOCK_PAGES_LIST;
   // The projectTasks experiment, on in the mock unless @project-tasks-off (or
   // @coordinators without @projects.tasks, since coordinator specs test the
   // legacy coordinator task board that projectTasks replaces).

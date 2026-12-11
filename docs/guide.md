@@ -626,6 +626,37 @@ To paste a picture instead, right-click it in the transcript and choose
 Copy image, or in the side pane and choose Copy Image. Reveal in Finder is
 in the panel's bar.
 
+#### Live pages
+
+With the `livePagesList` experiment on ([Experiments](#experiments)), the app
+keeps one list of every HTML page an agent has shown you in a reply or pinned,
+and every one you've opened, so you can find a page again without remembering
+its thread. **Live pages** in the left bar (⌘6) shows it where the threads
+usually are, with the pages under their projects, the newest first, and the
+ones in no project last. Each row says whether the page is **Shared** (anyone
+with the link), **Private** or **Not on the web**, whether it holds data, and
+when it was last opened; hover for where the file is and the threads it came
+from. Type in the search box to narrow the list by title. The icon beside the
+search hides the pages you only opened once, and stays how you left it.
+
+Click a page and it shows in the main area with the same bar it has in the
+side pane, so **Copy link**, the visibility menu, **Data** and **Open on web**
+are all there. A page whose file isn't on this Mac, or has been moved or
+deleted, opens its web copy in your browser instead, and can have that copy
+removed from there. One with no file and no web copy can only be taken off
+the list. Right-click a row to open it beside the thread you're in, copy its
+link, show its file in Finder, or remove it from the list (only when it has
+no web copy).
+
+A thread in a project also gets that project's pages on the right-edge rail,
+when it has any: click one to open it as a tab beside the thread. And Open
+Anything finds a page by its title.
+
+Looking at a page from the list doesn't count as opening it, so a page you
+opened once stays hidden by the filter however often you check on it there.
+The list is kept by the runner on your Mac. Only the web copies come from your
+deployment.
+
 ## Full access or Ask before edits
 <!-- slug: full-access -->
 
@@ -2529,6 +2560,10 @@ groups: Panels, Threads, Projects and App. Letters in order are enough
 - App has Inbox, Scheduled, Projects, Librarian, Usage, Updates and each
   section of Settings ("keyboard" finds Settings › Keyboard, "runners"
   Settings › Runners).
+- With the `livePagesList` experiment on, a Live pages group after Panels
+  finds an HTML page on the Live pages list by its title, with its project
+  and Shared or Private on the right. Return shows it on the Live pages page,
+  and ⌘Return opens it beside the thread you're in.
 - What Return opens is the first one named for what you typed, even below
   others: "usage" opens Usage, not a thread that only mentions usage.
 
@@ -2599,6 +2634,7 @@ key:
 - Show Projects: `showProjects`, ⌘3
 - Show Librarian: `showLibrarian`, ⌘4
 - Show Recipes: `showRecipes`, ⌘5
+- Show Live Pages: `showLivePages`, ⌘6, with the `livePagesList` experiment on
 - Show Hibernating: `showHibernating`, no key
 - Show Archived: `showArchived`, no key
 - Settings: `settings`, ⌘,
