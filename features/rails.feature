@@ -21,13 +21,16 @@ Feature: The rails down the window's edges
 
   # Mike picked a name under every icon from four sketches on 11 Dec, once
   # the bar had ten of them. The shortest window has no room for ten names,
-  # so there they all go, rather than some of them.
+  # so there they all go, rather than some of them. Later that day
+  # Connectors and Runners went into Settings, and the eight left fit even
+  # the shortest window until the app is zoomed in.
   @rail.activity
   Scenario: The activity bar's buttons have their names under them, in a window with room
     Then the activity bar's buttons have their names under them
     When the window is short
+    And I set the zoom to 160 percent
     Then the activity bar's buttons are bare icons
-    And the activity bar has a "Connectors" button
+    And the activity bar has a "Updates" button
 
   @rail.activity
   Scenario: The foot of the bar opens Updates under the threads

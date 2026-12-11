@@ -21,8 +21,9 @@ use threadbear_core::juice;
 use threadbear_core::shortcuts::ShortcutCommand;
 use threadbear_core::updates::NextVersion;
 
-/// The left bar's width: room for a name under each icon, the longest being
-/// "Connectors". The same in a short window, where the names go, so the
+/// The left bar's width: room for a name under each icon (set when the
+/// longest was "Connectors", a button here until later on 11 Dec 2026). The
+/// same in a short window, where the names go, so the
 /// panels beside it don't jump sideways as the window is resized.
 pub(crate) const BAR_WIDTH: f32 = 68.;
 /// The right rail's (`ActivityBar.width`): bare icons, as a patch's panel
@@ -1147,22 +1148,34 @@ mod corner_tests {
 
     #[test]
     fn the_names_show_in_a_window_with_room_for_every_button() {
-        // Mike's bar on 11 Dec: five views and a foot of five, 540 points.
+        // Mike's bar on the morning of 11 Dec: five views and a foot of five,
+        // 540 points.
         assert!(names_fit(917., 5, 5, plain));
         assert!(names_fit(540., 5, 5, plain));
         assert!(!names_fit(539., 5, 5, plain));
     }
 
     #[test]
-    fn the_shortest_window_has_room_for_no_names_on_a_full_bar() {
+    fn the_shortest_window_has_room_for_no_names_on_a_bar_of_ten() {
         // `window_min_size` is 480 tall (main.rs).
         assert!(!names_fit(480., 5, 5, plain));
         assert!(!names_fit(480., 5, 6, plain));
     }
 
     #[test]
+    fn the_bar_without_connectors_and_runners_keeps_its_names_in_the_shortest_window() {
+        // Five views, then Updates, Usage and Settings (Connectors and
+        // Runners went into Settings on 11 Dec 2026): 444 points. Finish
+        // setting up makes it 492, and zoomed in it needs more again.
+        assert!(names_fit(480., 5, 3, plain));
+        assert!(!names_fit(443., 5, 3, plain));
+        assert!(!names_fit(480., 5, 4, plain));
+        assert!(!names_fit(480., 5, 3, |size| size * 1.25));
+    }
+
+    #[test]
     fn a_bar_with_fewer_buttons_keeps_its_names_in_a_shorter_window() {
-        // No schedules, projects, connectors or other runners: 2 and 3.
+        // No schedules, projects or Finish setting up: 2 and 3.
         assert!(names_fit(300., 2, 3, plain));
         assert!(!names_fit(299., 2, 3, plain));
     }
