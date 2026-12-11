@@ -48,7 +48,7 @@ test('live pages: the pages an event shows, from a reply and from a pin', () => 
     { path: '/w/garden.html', title: 'Garden lights' },
   ]);
   assert.deepEqual(pagesInEvent(reply('![](<~/my page.HTM> "t") twice ![again](<~/my page.HTM>)'), undefined, HOME), [{ path: '/Users/ann/my page.HTM' }]);
-  assert.deepEqual(pagesInEvent(pin({ path: 'out/board.html', title: 'Thumbnail board' }), '/w', HOME), [{ path: '/w/out/board.html', title: 'Thumbnail board' }]);
+  assert.deepEqual(pagesInEvent(pin({ path: 'out/board.html', title: 'Thumbnail board' }), '/w', HOME), [{ path: path.resolve('/w', 'out/board.html'), title: 'Thumbnail board' }]);
   assert.deepEqual(pagesInEvent(pin({ path: 'out/board.html' }), undefined, HOME), []);
   assert.deepEqual(pagesInEvent(pin({ path: '/w/notes.md' }), '/w', HOME), []);
   assert.deepEqual(pagesInEvent(pin({ url: 'https://x.io/a.html' }), '/w', HOME), []);
