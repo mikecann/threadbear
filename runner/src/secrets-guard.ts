@@ -438,7 +438,8 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
         const where = onPath(program, envPath);
         for (const dir of where.before) {
           const shadow = path.join(dir, program);
-          if (!inData(shadow) && !exists(shadow) && swappable(shadow)) trees.add(shadow);
+          // A PATH folder that isn't there yet could be made with one in it.
+        if (!inData(shadow) && !exists(shadow) && (swappable(shadow) || !exists(dir))) trees.add(shadow);
         }
         if (where.found) {
           words = [where.found, ...words.slice(1)];

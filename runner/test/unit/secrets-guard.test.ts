@@ -559,7 +559,7 @@ test("a mail command's script is found after a cd, on PATH, in sh -c and behind 
   fs.writeFileSync(path.join(mail, 'bell.py'), '# bell\n');
   fs.writeFileSync(path.join(bin, 'fetch-mail'), '#!/bin/sh\n', { mode: 0o755 });
   const set = (mailWatch: Record<string, string>) => fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch }));
-  const envPath = [early, bin].join(path.delimiter);
+  const envPath = [early, path.join(other, 'not-made', 'bin'), bin].join(path.delimiter);
   // A cd first: the bare name and ./ are from where it went.
   set({ command: `cd ${mail} && python3 ./fetch.py`, watchCommand: `cd ${mail}; exec /usr/bin/env -i python3 bell.py` });
   let got = mailScriptProtection(data, userHome, '');
@@ -571,6 +571,7 @@ test("a mail command's script is found after a cd, on PATH, in sh -c and behind 
   assert.deepEqual(got.unknown, []);
   assert.ok(got.trees.includes(path.join(bin, 'fetch-mail')), got.trees.join(' '));
   assert.ok(got.trees.includes(path.join(early, 'fetch-mail')), 'a copy made earlier on PATH would run instead');
+  assert.ok(got.trees.includes(path.join(other, 'not-made', 'bin', 'fetch-mail')), 'so would one in a PATH folder made later');
   assert.ok(got.trees.includes(bin), 'a script found on PATH brings its folder, as any script');
   // A shell's -c string, a level down, with its own cd.
   set({ command: `bash -lc 'cd ${mail} && python3 fetch.py'`, watchCommand: `sh -c "timeout 30 sh -ec 'python3 ${path.join(mail, 'bell.py')}'"` });

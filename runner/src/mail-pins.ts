@@ -430,12 +430,22 @@ export class MailPins {
         }
         // Changed: when. The file's own ctime (or its folder's, gone), and
         // each part of the way that's new since.
+        // A file new in a pinned folder is judged by the folder's way, and
+        // each part of its way under the folder that's new (a file or a
+        // folder moved in keeps its old ctime; the rename that put it there
+        // sets its folder's), and the folder it's in.
+        const before = pin?.way ?? this.state.files[`${kind}:${root}`]?.way ?? {};
         const times = [now.ctime];
         for (const [q, id] of Object.entries(now.way)) {
-          if (pin?.way && pin.way[q] !== id) {
+          const known = q in before;
+          if ((known && before[q] !== id) || (!known && (q === root || q.startsWith(root + path.sep)))) {
             const t = ctimeOf(q);
             if (t !== undefined) times.push(t);
           }
+        }
+        if (!pin) {
+          const t = ctimeOf(path.dirname(p));
+          if (t !== undefined) times.push(t);
         }
         const t = Math.max(...times);
         const since = pin?.held && pin.held.sha === now.sha ? pin.held.at : t;
