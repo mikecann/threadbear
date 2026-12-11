@@ -32,6 +32,7 @@ import { phonePicture } from './project-icons.ts';
 import { RunnerStats, type MachineStats } from './runner-stats.ts';
 import { screenInfoOf, type ScreenInfo } from './screen.ts';
 import { draftFromPhone, mergePhoneMarks, phoneReview, reviewStills } from './phone-reviews.ts';
+import type { HostedPage } from './live-pages-store.ts';
 import { imagesInEvent, PAGE_TYPE, pastedImagesInEvent, readReplyImage, readShareImage, readShareMedia, replyImagesInEvent, type ReplyImage, type ShareImage } from './share-images.ts';
 import { extForMediaType, MAX_PHONE_VIDEO_BYTES, readVideoInfo, sniffImage, type PhoneVideoInput } from './media.ts';
 import { makeFunctionReference } from 'convex/server';
@@ -186,7 +187,9 @@ type SyncConfig = {
 // held back as it would here.
 // API 136: a `create` command can say an agent's thread asked for it (`by:
 // "agent"`, `starter`). relay.ts AGENT_CREATE_API.
-export const BACKEND_API_VERSION = 136;
+// API 137: sync:artifactsList, every hosted page for the Live pages list.
+export const BACKEND_API_VERSION = 137;
+export const ARTIFACT_LIST_API_VERSION = 137;
 const HELD_CREATE_API_VERSION = 135;
 // API 131: optional Linear-style metadata (`list`, `priority`, `kind`, `links`) on projectTasks.
 export const PROJECT_TASK_METADATA_API_VERSION = 131;
@@ -2577,6 +2580,17 @@ export class ConvexSync {
       url: this.rewriteArtifactUrl(result.url),
       visibility: result.visibility ?? (result.url ? 'public' : null),
     };
+  }
+
+  // Every hosted page, for the Live pages list (API 137): undefined when
+  // there is nothing to ask (sync off, not the owner's key, an older
+  // backend), and the list is then the runner's own record alone.
+  async artifactsList(): Promise<HostedPage[] | undefined> {
+    const key = this.deps.key;
+    if (this.off || !key || !this.ownerKey()) return undefined;
+    if (!this.backendHeard || (this.backendApiVersion ?? 0) < ARTIFACT_LIST_API_VERSION) return undefined;
+    const rows = (await this.backend('query', 'sync:artifactsList', { key })) as HostedPage[];
+    return rows.map((row) => ({ ...row, url: this.rewriteArtifactUrl(row.url) ?? row.url }));
   }
 
   // A hosted page's own tables, for its owner's Data view in the app

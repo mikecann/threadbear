@@ -55,6 +55,15 @@ the link serves only the uploaded file in an opaque sandbox isolated from
 Threadbear's sign-in, with background requests, subresources and forms blocked.
 Removing the web copy deletes the row and its stored file.
 
+The Live pages list is this Mac's own record, `live-pages.json` in the runner's
+data folder: the path of each HTML page an agent showed in a reply or pinned,
+or that you opened in the side pane, the title the agent gave it, which threads
+it came up in and how many times you opened it. None of that is uploaded: the
+path, the threads and the count stay on this Mac. To show each page's link the
+owner runner reads the list of your web copies from your own deployment
+(`sync:artifactsList`: link, title, visibility, size and the hash of the path)
+when it starts and when the list is refreshed.
+
 ## What setup and install add
 
 Tool-result image copies use owner-private `threadbear-tool-image-*` folders

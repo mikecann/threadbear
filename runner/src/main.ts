@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { readShareImage } from './share-images.ts';
+import { pagesInEvent, PIN_TOOL, readShareImage } from './share-images.ts';
 import { CallerGate } from './rpc-gate.ts';
 import { MARK_NAMES, ownThreadMarks, threadOfSocket } from './peer.ts';
 import { threadKey as makeThreadKey } from './rpc-auth.ts';
@@ -56,6 +56,7 @@ import { Reinstaller } from './reinstall.ts';
 import { MacScreen } from './mac-screen.ts';
 import { Projects, drainProjectMethods, projectMethods } from './projects.ts';
 import { ProjectTaskStore, drainTaskMethods, taskMethods, type TasksSource } from './project-tasks-store.ts';
+import { LivePagesStore, livePageMethods, type HostedPage } from './live-pages-store.ts';
 import { Coordinators, coordinatorMethods } from './coordinators.ts';
 import { Librarian, librarianMethods } from './librarian.ts';
 import { ConnectorsMonitor, connectorsMethods } from './connectors.ts';
@@ -132,7 +133,7 @@ import type { RemoteThreads } from './thread-index.ts';
 import { elsewhereInInbox } from './inbox-empty.ts';
 import { FarReports, ROWS as FAR_ROWS, TICK_MS as FAR_TICK_MS, type FarRow } from './far-reports.ts';
 import { ceilingMode, higherMode, lowerMode } from './runner/ceiling.ts';
-import { EFFORT_LEVELS, ErrorCode, RpcError, isPermissionMode, type EffortLevel, type PermissionMode } from './protocol.ts';
+import { EFFORT_LEVELS, ErrorCode, RpcError, isPermissionMode, type EffortLevel, type PermissionMode , type PersistedEvent } from './protocol.ts';
 import { ArtifactWatches } from './artifact-watch.ts';
 
 // Tells launch.mjs this runner calls its listening() hook (release.ts), so
@@ -579,6 +580,25 @@ async function main(): Promise<void> {
     publish: (n) => runner.publish(n),
     source: () => tasksSource(),
     projectExists: (id) => Boolean(projects.find(id)),
+  });
+  // The Live pages list (live-pages-store.ts): this Mac's record of the HTML
+  // pages it has shown or opened, with their web copies once sync is made.
+  let hostedPages: () => Promise<HostedPage[] | undefined> = () => Promise.resolve(undefined);
+  const livePagesOn = () => !box && experimentOn(cfg.home, 'livePagesList');
+  const livePages = new LivePagesStore({
+    file: path.join(cfg.home, 'live-pages.json'),
+    clock: realClock,
+    log,
+    thread: (id) => {
+      try {
+        const t = runner.peek(id);
+        return { title: t.title, projects: (t.projects ?? []).map((p) => ({ id: p.id, title: p.title })) };
+      } catch {
+        return undefined;
+      }
+    },
+    hosted: () => hostedPages(),
+    publish: (n) => runner.publish(n),
   });
   // What the task tools drive: the new runner's tasks once this one hands over.
   const taskControl = taskRouter(taskStore, () => primaryLink, { draining: () => draining });
@@ -1351,6 +1371,24 @@ async function main(): Promise<void> {
   runner.checkClockJump = () => {
     clockJumps.tick();
   };
+  // Pages an agent shows (a reply's ![title](page.html), a pinned .html)
+  // go on the Live pages list with their thread, opened or not.
+  runner.onNotification((n) => {
+    if (!livePagesOn()) return;
+    if (n.method === 'thread.event') {
+      const e = n.params.event as PersistedEvent;
+      // Most events can't show one: a reply naming no .htm file, any tool but pin.
+      if (!(e.type === 'assistant.text' && /\.html?/i.test(e.text)) && !(e.type === 'tool.call' && e.name === PIN_TOOL)) return;
+      let cwd: string | undefined;
+      try {
+        cwd = runner.peek(n.params.threadId).cwd;
+      } catch {
+        cwd = undefined;
+      }
+      const pages = pagesInEvent(e, cwd);
+      if (pages.length) livePages.shown(n.params.threadId, pages);
+    } else if (n.method === 'artifacts.visibilityChanged') livePages.visibilityChanged(n.params.slug, n.params.visibility);
+  });
   // Counts only, and off unless runner.json asks (src/secret-check.ts).
   const secretCheck = new SecretCheck({ home: cfg.home, enabled: cfg.secretCheck === true, log });
   if (secretCheck.on) {
@@ -1745,6 +1783,7 @@ async function main(): Promise<void> {
     ...scheduleMethods(scheduler),
     ...projectMethods(projects),
     ...taskMethods(taskStore),
+    ...livePageMethods(livePages, livePagesOn),
     ...coordinatorMethods(coordinators),
     ...drainProjectMethods(projects),
     ...drainTaskMethods(taskStore),
@@ -1875,10 +1914,8 @@ async function main(): Promise<void> {
     const expectedUpdatedAt = typeof p.expectedUpdatedAt === 'number' && Number.isFinite(p.expectedUpdatedAt) ? p.expectedUpdatedAt : undefined;
     return sync.resolveArtifactAccessRequest(p.id, p.action, expectedUpdatedAt);
   };
-  methods['artifacts.manage'] = (p) => {
-    if (typeof p.path !== 'string' || !path.isAbsolute(p.path) || !/\.html?$/i.test(p.path) || p.path.length > 4096) {
-      throw new RpcError(ErrorCode.badParams, 'Choose a local HTML file.');
-    }
+  // A page's web copy, by its file: looked up, synced, shared or taken down.
+  const manageFile = (p: Record<string, unknown> & { path: string }): unknown => {
     const source = crypto.createHash('sha256').update(p.path).digest('hex');
     const title = Array.from(path.basename(p.path, path.extname(p.path))).slice(0, 60).join('').trim() || 'HTML page';
     const visibility = p.visibility === 'private' || p.visibility === 'public' ? p.visibility : undefined;
@@ -1911,6 +1948,29 @@ async function main(): Promise<void> {
       return sync.syncArtifact(source, { title, bytes, digest, visibility: 'public', expected: p.expected });
     }
     throw new RpcError(ErrorCode.badParams, 'Choose a UTF-8 HTML file up to 10 MB.');
+  };
+  // What a change to a page's web copy answered goes on the Live pages list too.
+  const listed = async (source: string, file: string | undefined, result: unknown): Promise<unknown> => {
+    const r = await result;
+    if (livePagesOn()) livePages.managed(source, { ...(file !== undefined ? { path: file } : {}), result: r });
+    return r;
+  };
+  methods['artifacts.manage'] = (p) => {
+    // A web copy whose file isn't on this Mac (a row of the Live pages list
+    // with no path) is named by the hash of that path: it can be looked up,
+    // shared, made private or taken down, never synced.
+    if (p.path === undefined && typeof p.source === 'string' && /^[0-9a-f]{64}$/.test(p.source)) {
+      const visibility = p.visibility === 'private' || p.visibility === 'public' ? p.visibility : undefined;
+      const expected = typeof p.expected === 'string' ? p.expected : undefined;
+      if (p.action === 'status') return sync.manageArtifact(p.source, { action: 'status' });
+      if (p.action === 'unpublish' && expected) return listed(p.source, undefined, sync.manageArtifact(p.source, { action: 'unpublish', expected }));
+      if (p.action === 'setVisibility' && visibility) return listed(p.source, undefined, sync.manageArtifact(p.source, { action: 'setVisibility', visibility, ...(expected ? { expected } : {}) }));
+      throw new RpcError(ErrorCode.badParams, 'Open the HTML file to change its web copy.');
+    }
+    if (typeof p.path !== 'string' || !path.isAbsolute(p.path) || !/\.html?$/i.test(p.path) || p.path.length > 4096) {
+      throw new RpcError(ErrorCode.badParams, 'Choose a local HTML file.');
+    }
+    return listed(crypto.createHash('sha256').update(p.path).digest('hex'), p.path, manageFile(p as Record<string, unknown> & { path: string }));
   };
   // runner.status carries the CLI statuses too (protocol, "runner.status").
   const restartStatus = methods['runner.status'];
@@ -2536,6 +2596,7 @@ async function main(): Promise<void> {
   const handedOver = peers.status().length > 0;
   sync.start({ hold: handedOver });
   tasksSource = () => sync.tasksSource();
+  hostedPages = () => sync.artifactsList();
   taskStore.start();
   clockJumps.start();
   if (handedOver) {
@@ -2806,6 +2867,7 @@ async function main(): Promise<void> {
       connectors.stop();
       projects.freeze();
       taskStore.freeze();
+      livePages.stop();
       webRuntimeUpdates.stop();
       updates.stop();
       extraUpdates.stop();

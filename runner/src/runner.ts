@@ -222,6 +222,7 @@ export type Notification =
   | { method: 'artifacts.dataChanged'; params: { path: string } }
   | { method: 'artifacts.accessRequests'; params: { requests: import('./sync.ts').ArtifactAccessRequest[] } }
   | { method: 'artifacts.visibilityChanged'; params: { slug: string; visibility: 'public' | 'private' } }
+  | { method: 'artifacts.updated'; params: { pages: import('./live-pages-store.ts').LivePage[] } }
   | { method: 'recipes.updated'; params: Record<string, never> }
   | { method: 'memoryVault.updated'; params: Record<string, never> }
   | { method: 'plugins.updated'; params: import('./agent-plugins.ts').PluginsListResponse }
