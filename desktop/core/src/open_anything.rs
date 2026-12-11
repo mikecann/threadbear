@@ -417,6 +417,7 @@ impl Catalog {
                     kind: Kind::LivePage,
                     title: p.title.clone(),
                     detail: p.detail(),
+                    byline: None,
                     badge: None,
                     symbol: p.symbol(),
                     target: Target::LivePage(p.id.clone()),
