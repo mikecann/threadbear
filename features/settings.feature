@@ -76,6 +76,19 @@ Feature: Settings
     When I press "Turn on the auto-fix wand for each pull request a thread opens" in Settings
     Then Settings says pull requests a thread opens aren't fixed
 
+  # Which repos that's in: the gh login's own, plus the ones named here, less
+  # the ones named in Never (Settings.prAutoFixAlso and prAutoFixNever;
+  # Mike, 11 Dec 2026, after it turned itself on for a work repo's PR).
+  @settings.general
+  Scenario: Naming repos sets where pull requests a thread opens are fixed
+    When I open Settings on "code-review"
+    Then Settings says pull requests are also fixed in ""
+    When I type "acme, me/tools acme" as the repos pull requests are also fixed in
+    Then Settings says pull requests are also fixed in "acme | me/tools"
+    When I type "acme/secret" as the repos pull requests are never fixed in
+    Then Settings says pull requests are never fixed in "acme/secret"
+    And Settings says pull requests are also fixed in "acme | me/tools"
+
   # An email reaching a thread nobody is watching holds it on Auto
   # (Settings.outsideHold, on unless turned off; only Mike can change it,
   # never a thread's key; Mike, 11 Dec 2026).

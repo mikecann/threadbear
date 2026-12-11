@@ -1007,6 +1007,10 @@ impl SidePane {
                 vec![
                     choice("On for pull requests a thread opens", true),
                     choice("Off unless I turn it on", false),
+                    MenuItem::separator(),
+                    // Which repos that's in: your own, and the ones named
+                    // in Settings > Code review > Pull requests.
+                    MenuItem::action("Choose repos…", "gearshape", MenuAction::PrAutoFixRepos),
                 ],
             ));
         }

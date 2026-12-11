@@ -403,7 +403,7 @@ const devicesRefusal = () => {
 
 let mockInstructions = { text: '' };
 const settings = {
-  defaultCwd: defaults.cwd, idleMinutes: 30, maxLiveCLIs: 6, followMain: true, bulletReplies: true, oneReply: true, labReview: true, labReviewers: [{ provider: 'codex', model: 'gpt-6.1-sol' }, { provider: 'claude', effort: 'xhigh' }], labPanel: [], labPanelLines: 150, keepAwake: true, fullSync: false, spareWeek: true, quietInbox: false, prAutoFix: true, outsideHold: true,
+  defaultCwd: defaults.cwd, idleMinutes: 30, maxLiveCLIs: 6, followMain: true, bulletReplies: true, oneReply: true, labReview: true, labReviewers: [{ provider: 'codex', model: 'gpt-6.1-sol' }, { provider: 'claude', effort: 'xhigh' }], labPanel: [], labPanelLines: 150, keepAwake: true, fullSync: false, spareWeek: true, quietInbox: false, prAutoFix: true, prAutoFixAlso: [], prAutoFixNever: [], outsideHold: true,
   models: {
     pool: 'claude',
     privateFolders: ['~/dev/clients/acme'],
@@ -2551,6 +2551,14 @@ async function dispatch(client, method, p) {
       if (p.spareWeek !== undefined) settings.spareWeek = Boolean(p.spareWeek);
       if (p.quietInbox !== undefined) settings.quietInbox = Boolean(p.quietInbox);
       if (p.prAutoFix !== undefined) settings.prAutoFix = Boolean(p.prAutoFix);
+      for (const key of ['prAutoFixAlso', 'prAutoFixNever']) {
+        if (p[key] === undefined) continue;
+        // As the runner: owners (acme), repos (acme/api) or *.
+        if (!Array.isArray(p[key]) || p[key].some((e) => typeof e !== 'string' || !/^(?:\*|[A-Za-z0-9_.][A-Za-z0-9_.-]*(?:\/(?:\*|[A-Za-z0-9_.][A-Za-z0-9_.-]*))?)$/.test(e))) {
+          throw rpcError(-32602, `${key} must be a list of up to 100 owners (acme), repos (acme/api) or *`);
+        }
+        settings[key] = [...new Set(p[key])];
+      }
       if (p.outsideHold !== undefined) settings.outsideHold = Boolean(p.outsideHold);
       const m = p.models ?? {};
       if (m.pool !== undefined) {

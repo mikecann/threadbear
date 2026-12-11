@@ -433,6 +433,8 @@ pub(crate) enum MenuAction {
     PrAutoFixDefault {
         on: bool,
     },
+    // Settings > Code review, where the repos it starts in are named.
+    PrAutoFixRepos,
 }
 
 /// The app's window of files read so far and folders looked at lives in
@@ -1288,13 +1290,22 @@ impl SidePane {
             MenuAction::PrReview { url, action } => {
                 self.pr_menu_action(&url, &action, None, window, cx)
             }
-            // Only a change: the one it's on already, picked again, asks nothing.
+            // Off picked while it's off asks nothing. On picked while it's on
+            // still does: one the runner turned on by itself becomes one you
+            // turned on, kept whatever the default is changed to.
             MenuAction::PrAutoFix { url, thread_id, on } => {
                 let changes = self
                     .pr_tab_watch(&url, self.thread(cx))
-                    .is_some_and(|(_, now, pending)| !pending && now != on);
+                    .is_some_and(|(_, now, pending)| !pending && (on || now));
                 if changes {
                     self.press_pr_watch(thread_id, url, on, cx);
+                }
+            }
+            MenuAction::PrAutoFixRepos => {
+                if let Some(app) = self.app.upgrade() {
+                    app.update(cx, |app, cx| {
+                        app.open_settings(Some(crate::settings_window::Tab::CodeReview), cx)
+                    });
                 }
             }
             MenuAction::PrAutoFixDefault { on } => {

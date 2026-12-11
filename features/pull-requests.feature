@@ -73,6 +73,8 @@ Feature: Pull requests open beside the thread
     When I choose "Off unless I turn it on" from the PR's Auto-fix menu
     Then the PR's auto-fix default is off
     And the PR's auto-fix is off
+    When I choose "Choose repos…" from the PR's Auto-fix menu
+    Then Settings shows "code-review"
 
   # Without a row for it in the thread's Highlights there'd be nowhere to
   # turn the wand off again once the tab is closed.

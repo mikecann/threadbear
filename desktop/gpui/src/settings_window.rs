@@ -41,6 +41,7 @@ pub(crate) mod devices;
 mod keyboard;
 mod plugins;
 mod pools;
+mod pr_repos;
 // Pools for the specs: the list as it's drawn, and a drag of one row onto
 // another's place (features/settings-pools.feature).
 #[cfg(feature = "automation")]
@@ -277,6 +278,8 @@ pub(crate) struct SettingsWindow {
     pools: pools::PoolsDraft,
     /// Agent Plugins (`settings_window/plugins.rs`).
     plugins: plugins::PluginsDraft,
+    /// Pull requests' two repo boxes (`settings_window/pr_repos.rs`).
+    pr_repos: pr_repos::PrReposDraft,
     /// Phone & browser's list and pairing (`settings_window/devices.rs`).
     devices: devices::DevicesDraft,
     /// Keyboard's search and the key being listened for (`settings_window/keyboard.rs`).
@@ -653,6 +656,7 @@ impl SettingsWindow {
             resolve_error: None,
             pools: Default::default(),
             plugins: Default::default(),
+            pr_repos: Default::default(),
             devices: Default::default(),
             keyboard: Default::default(),
             search,
@@ -1329,10 +1333,16 @@ impl SettingsWindow {
         Some(section_in(
             "settings-pull-requests",
             "Pull requests",
-            "With this on, a pull request a thread opens has its auto-fix wand on from the start: the runner looks at it every minute, and a failing check, a merge conflict or a review comment goes to that thread, even one you've archived. The thread fixes what's obvious and asks you about the rest. It never merges by itself. Comments from people who can't push to the repo start nothing. Turn a pull request's wand off in its thread's Highlights; you can turn one on there for any other pull request.",
-            "explain what a pull request's auto-fix did, or turn it on or off for you.",
+            "With this on, a pull request a thread opens in one of your own repos has its auto-fix wand on from the start: the runner looks at it every minute at first and less often the longer it's quiet, and a failing check, a merge conflict or a review comment goes to that thread, even one you've archived. The thread fixes what's obvious and asks you about the rest. It never merges by itself. Comments from people who can't push to the repo start nothing, and a pull request quiet for 30 days is let go. Your own repos are the ones under the login gh is signed in as; name others to have it there too, or ones where it never should. Turn a pull request's wand off in its thread's Highlights or its own tab; you can turn one on there for any pull request, in any repo.",
+            "explain what a pull request's auto-fix did, turn it on or off, or change which repos it starts in.",
             crumb,
-            vec![row("Fix pull requests a thread opens", switch, cx)],
+            {
+                let mut rows = vec![row("Fix pull requests a thread opens", switch, cx)];
+                if on {
+                    rows.extend(self.pr_repo_rows(cx));
+                }
+                rows
+            },
             cx,
         ))
     }
@@ -3333,6 +3343,7 @@ impl Render for SettingsWindow {
             }
             None => (None, None),
         };
+        self.follow_pr_repos(settings.as_ref(), window, cx);
         let query = self.search_query(cx);
         let searching = !query.is_empty();
         let sidebar = self.render_sidebar(cx);
@@ -3494,6 +3505,8 @@ impl SettingsWindow {
             "spareWeek": settings.as_ref().and_then(|s| s.spare_week),
             "quietInbox": settings.as_ref().and_then(|s| s.quiet_inbox),
             "prAutoFix": settings.as_ref().and_then(|s| s.pr_auto_fix),
+            "prAutoFixAlso": settings.as_ref().and_then(|s| s.pr_auto_fix_also.clone()),
+            "prAutoFixNever": settings.as_ref().and_then(|s| s.pr_auto_fix_never.clone()),
             "outsideHold": settings.as_ref().and_then(|s| s.outside_hold),
             // Usage's switch for a model's own week, while a login has one.
             "modelWeeks": self.app.upgrade().and_then(|a| {
@@ -3537,6 +3550,25 @@ pub(crate) fn automation(
                 view.update(cx, |this, cx| this.set_search_text(&query, window, cx));
             })
             .map_err(|e| e.to_string())?;
+        return Ok(Some(json!("ok")));
+    }
+    if cmd["prAutoFixAlso"].is_string() || cmd["prAutoFixNever"].is_string() {
+        let (also, never) = (
+            cmd["prAutoFixAlso"].as_str().map(str::to_owned),
+            cmd["prAutoFixNever"].as_str().map(str::to_owned),
+        );
+        let (handle, view) = app
+            .read(cx)
+            .settings_window
+            .clone()
+            .ok_or("the Settings window isn't open")?;
+        handle
+            .update(cx, |_, window, cx| {
+                view.update(cx, |this, cx| {
+                    this.type_pr_repos(also.as_deref(), never.as_deref(), window, cx)
+                })
+            })
+            .map_err(|e| e.to_string())??;
         return Ok(Some(json!("ok")));
     }
     if let Some(done) = runners::automation(app, cmd, cx)? {

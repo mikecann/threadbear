@@ -271,6 +271,10 @@ export type RunnerJson = {
   // as if its auto-fix wand had been clicked (runner/pr-watch.ts). On when
   // absent.
   prAutoFix?: boolean;
+  // Where that happens by itself beyond the gh login's own repos, and where
+  // it never does: owners ("acme"), repos ("acme/api") or "*".
+  prAutoFixAlso?: string[];
+  prAutoFixNever?: string[];
   // bringIn: how often a fork's runner starts a thread to bring in Mike's
   // releases (bring-in.ts): every so many days, 'important' or 'off'.
   // checkup: false stops that thread offering Mike a check-up (checkup.ts).

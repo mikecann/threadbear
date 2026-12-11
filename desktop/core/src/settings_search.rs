@@ -163,7 +163,7 @@ impl SettingsSection {
                 "code review lab reviewers panel every change big risky changes codex gemini claude grok opencode"
             }
             Self::PullRequests => {
-                "code review pull requests pr github auto-fix wand watch comments failing checks ci merge conflict"
+                "code review pull requests pr github auto-fix wand watch comments failing checks ci merge conflict repos repositories owner organisation organization also never allow exclude"
             }
             Self::SmallJobs => {
                 "models small jobs run on titles librarian haiku pool provider order"

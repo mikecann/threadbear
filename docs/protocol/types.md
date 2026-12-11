@@ -815,6 +815,13 @@ type Settings = {
                         // (runner/src/runner/pr-watch.ts); runner.json
                         // prAutoFix, on unless false. Absent from an older
                         // runner: clients show no switch
+  prAutoFixAlso?: string[]   // where that happens by itself, beyond the gh
+  prAutoFixNever?: string[]  // login's own repos: each entry an owner
+                        // ("acme"), a repo ("acme/api") or "*" for every
+                        // repo. Never wins over Also and over your own.
+                        // runner.json prAutoFixAlso and prAutoFixNever,
+                        // empty unless set. Absent from an older runner:
+                        // clients show no boxes
   outsideHold?: boolean // outside content (an email) reaching a thread with
                         // nobody watching holds it back (docs/protocol/
                         // outside.md); runner.json outsideHold, on unless

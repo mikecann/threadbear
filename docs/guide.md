@@ -1371,7 +1371,10 @@ From the top, and only when there's something to show:
   Auto-fix on, in green, or Auto-fix off, and its menu turns it on or off
   for that PR; the menu's Default sets whether a pull request a thread opens
   starts with it on (the same switch as Settings > Code review > Pull
-  requests). While it's on, Threadbear looks at the PR every minute. A merge conflict, a failing
+  requests), and its Choose repos opens that setting. While it's on,
+  Threadbear looks at the PR every minute at first, and less often the
+  longer it has been quiet: every 5 minutes after an hour, every 15 after a
+  day, hourly after a week. A merge conflict, a failing
   check, an open review thread, changes asked for, or a new review or
   comment from someone else goes to the thread as a message. The thread
   fixes what has an obvious fix, pushes, replies and resolves that review
@@ -1384,11 +1387,18 @@ From the top, and only when there's something to show:
   itself. The wand stays on until you turn it off or the PR is merged or
   closed: an archived thread is brought back for a new problem, and archives
   itself again when it's dealt with.
-  A pull request a thread opens itself (with `gh pr create`) has its wand on
-  from the start, unless you turn off Settings > Code review > Pull requests
-  (`"prAutoFix": false` in `runner.json`). For those, comments from people
-  who can't push to the repo start nothing, as on a public repo that is
-  anyone. Turning the setting off lets go of the ones it turned on. A wand
+  A pull request a thread opens itself (with `gh pr create`) in one of your
+  own repos has its wand on from the start, unless you turn off Settings >
+  Code review > Pull requests (`"prAutoFix": false` in `runner.json`). Your
+  own repos are the ones under the login `gh` is signed in as. Under the
+  switch, "Also in these repos" names others where it should start by itself
+  and "Never in these repos" ones where it shouldn't, each an owner (`acme`)
+  or a repo (`acme/api`) with commas between; `*` in the first means every
+  repo, and Never wins (`prAutoFixAlso` and `prAutoFixNever` in
+  `runner.json`). For those, comments from people who can't push to the repo
+  start nothing, as on a public repo that is anyone, and one whose PR has
+  been quiet for 30 days is let go. Turning the setting off, or taking a
+  repo out, lets go of the ones it turned on there. A wand
   you click works for any PR the thread links to; there, while all the PRs
   the thread watches wait for review, the thread snoozes for a day. A thread
   on Auto can turn the wand on for its own PRs.

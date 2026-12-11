@@ -355,8 +355,10 @@ app asks `github.prStatus` for them: one `gh api graphql` call for up to 40 PRs,
 each answer kept 30 seconds (`PrStatus`: `title`, `state`, `ci`, `review`,
 `mergeable`, `unresolved`, `updatedAt`). Each open PR row has an auto-fix wand
 (`prWatch.set`, `prWatch.list`, kept in `pr-watch.json`). While any PR is
-watched, the runner checks GitHub every minute and sends the thread a message
-for new problems (conflict, failing CI, unresolved review threads, changes
+watched, the runner checks GitHub for the ones due a look (a minute apart for
+a PR's first quiet hour, 5 minutes up to a day, 15 up to a week, hourly
+after; quiet is since it last changed on GitHub, its wand went on or a
+message was sent for it) and sends the thread a message for new problems (conflict, failing CI, unresolved review threads, changes
 requested, or new non-bot reviews/comments), asks whether to merge once
 approved, and snoozes for a day while all watched PRs wait for review. The
 message has the thread fix what's obvious and ask about the rest. An archived
@@ -370,6 +372,23 @@ stays with it. An `auto` watch leaves out review threads, reviews and comments
 whose author can't push to the repo (`authorAssociation` other than `OWNER`,
 `MEMBER` or `COLLABORATOR`, and not a bot or you), and never snoozes its
 thread. With the setting off, the next look drops the `auto` watches.
+
+An `auto` watch is only kept in a repo whose owner is the login `gh` is signed
+in as, or one `Settings.prAutoFixAlso` names, and never in one
+`Settings.prAutoFixNever` names (an owner, `owner/repo`, or `*`; `owner/*`
+is the owner). A PR opened where the login of the last look, or
+`prAutoFixAlso`, says it may be is watched at once; anywhere else `gh` is
+asked who it is first, and the PR is watched only if that makes the repo its
+own (so not at all when `gh` can't say). Every look re-checks the watches
+against the login and both lists before anything is sent, so a change to
+either, or `gh auth switch`, takes effect at the next look. An `auto` watch
+is also let go once its PR has been quiet for 30 days, or GitHub has left
+it out three looks running with nothing known to have happened on it for
+that long (a repo deleted). A wand turned on by hand is kept
+in any repo, for as long as the PR is open, and clicking the wand of an
+`auto` watch on makes it one. A thread's watched PRs are looked at together,
+at the pace of its least quiet one. In a hand-edited `runner.json` an entry
+of either list that isn't an owner or a repo is ignored, the rest kept.
 
 ## Connectors
 

@@ -167,7 +167,7 @@ import { isInside, withThreadId } from './patches.ts';
 import { highlightsPart, type HighlightsPart } from './runner/highlights.ts';
 import { ciRunsPart, type CiRunsPart, type CiShell } from './runner/ci-runs.ts';
 import { prWatchPart, type PrWatchPart } from './runner/pr-watch.ts';
-import type { PrWatchState } from './pr-watch.ts';
+import type { Looked, PrWatchState } from './pr-watch.ts';
 import type { Gh } from './land-gate.ts';
 import { titlesPart, type TitlesPart } from './runner/titles.ts';
 import { commandsPart, type CommandsPart } from './runner/commands.ts';
@@ -1040,6 +1040,12 @@ export class Runner {
   prWatchTimer?: TimerHandle;
   prWatchBusy?: boolean;
   prWatchGh?: Gh;
+  // When each watched PR was last looked at (pr-watch.ts, `due`), and the
+  // login gh is signed in as, once a look has said: whose repos are "mine".
+  prWatchLooked?: Looked;
+  prWatchMe?: string;
+  prWatchAsks?: number;
+  prWatchAsking?: Set<string>;
   // Runs `gh` and `git` for GitHub Actions runs (runner/ci-runs.ts); tests
   // set a fake.
   ciShell?: CiShell;
