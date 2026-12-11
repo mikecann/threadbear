@@ -218,13 +218,17 @@ what a thread below Full access can't change once the folder is denied
 straight in it or one folder down), so making a `.git` above a protected
 folder, or swapping the start folder for a link to it, doesn't unprotect
 it. The runner's log lists the folders denied whole as it starts. A config
-or a log a command names is protected alone. A command is read as the
+a command names is protected alone; where its output goes (`>> x.log`) is
+written as it runs, so it isn't. A command is read as the
 simple commands it runs (`mailCommandParts`): after `;`, `&&`, a pipe or a
 new line, past a wrapper in front (`env`, `exec`, `nice`, `timeout`,
-`nohup`...), and into a shell's `-c` string, three deep. A program named
-without a folder is the one the runner's PATH finds, protected as if named
-by its full path, and its name in each folder before that on PATH is
-denied, so a copy made there doesn't run instead.
+`nohup`...; the wrapper is a program too), into a shell's `-c` string,
+three deep, and with a `cd` in a `( )` or `{ }` group ending with it. A
+program named without a folder is the one PATH finds (the runner's, or one
+the command sets in front of it or exports), protected as if named by its
+full path, and its name in each folder before that on PATH is denied
+(whatever's there now, and a PATH folder not made yet from the first
+missing folder), so a copy made there doesn't run instead.
 
 The files in `mailWatch.decisions` (`mailDecisionProtection`) are what the
 watcher may act on by itself, so they're kept the same way, each file
@@ -260,10 +264,11 @@ access's:
 - made while no thread below Full access had a CLI running (the
   restricted windows in `runner/restricted-exposure.json`, which the
   self-update's vouching uses too);
-- made during a Full access thread's tool call that names the file (for a
-  script in a folder of them, the folder or any file in it), from the call
-  to its result (an hour at most), and not a read or a search; checked
-  again at the result, so it's taken then;
+- made during a Full access thread's tool call that names the file (by a
+  name of five letters or more, or with its folder's in front; for a
+  script in a folder of them, the folder or any file straight in it), from
+  the call to its result (an hour at most), and not a read or a search;
+  checked again at the result, so it's taken then;
 - written by the runner itself (`vouch`: the memory vault's global rules,
   its last write only);
 - a data file (never code by its name, its `#!` or its mode) changed while
@@ -319,7 +324,10 @@ These stay open:
   by something a thread left behind: another server's MCP process, a
   background process (sandboxed, with the list it started with);
 - a change made through a side route during a Full access thread's call
-  that names the same file;
+  that names the same file (a shell command that only reads it counts:
+  nothing tells it from one that writes);
+- two runners at a handover: each reads what the other saved before it
+  looks, but a Full access call the old one saw isn't known to the new;
 - a script swapped between the check and its run (the next check holds
   it, after that one run), and what the doorbell, which keeps running,
   loads after it started;

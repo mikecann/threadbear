@@ -35,7 +35,7 @@ import path from 'node:path';
 import { atomicWriteFileSync, readJsonSync } from './fsutil.ts';
 import type { Logger } from './log.ts';
 import { peekRunnerJson } from './config.ts';
-import { mailDecisionFiles, mailScriptProtection } from './secrets-guard.ts';
+import { decisionPaths, mailDecisionFiles, mailScriptProtection } from './secrets-guard.ts';
 
 // A ctime and the runner's clock can be a little apart (a write lands just
 // after a tool's result is read, a coarse disk rounds), as for patch trust.
@@ -114,11 +114,17 @@ function wayTo(p: string): Record<string, string> {
   return out;
 }
 
-function ctimeOf(p: string): number | undefined {
+// A link by its own entry (`follow`: a folder through a link to it, where
+// an entry made or removed shows).
+function ctimeOf(p: string, follow = false): number | undefined {
   try {
-    return fs.lstatSync(p).ctimeMs;
+    return (follow ? fs.statSync(p) : fs.lstatSync(p)).ctimeMs;
   } catch {
-    return undefined;
+    try {
+      return fs.lstatSync(p).ctimeMs;
+    } catch {
+      return undefined;
+    }
   }
 }
 
@@ -131,10 +137,10 @@ function look(p: string, prev: Pin | undefined, keepText: boolean): Seen {
   } catch {
     // Gone, or a link to nothing: when its folder last changed.
     let up = path.dirname(p);
-    let ctime = ctimeOf(up);
+    let ctime = ctimeOf(up, true);
     while (ctime === undefined && path.dirname(up) !== up) {
       up = path.dirname(up);
-      ctime = ctimeOf(up);
+      ctime = ctimeOf(up, true);
     }
     return { sha: null, way: wayTo(p), ctime: ctime ?? 0 };
   }
@@ -261,6 +267,21 @@ function inCache(p: string): boolean {
   return p.split(path.sep).includes('__pycache__') || /\.py[co]$/i.test(p);
 }
 
+// One Python made and makes again: a plain `.pyc` file in a `__pycache__`
+// folder really inside the scripts' folder (never through a link to
+// elsewhere, never a sourceless `.pyc` beside the source), safe to delete.
+function compiledCopyIn(p: string, root: string): boolean {
+  if (!/\.py[co]$/i.test(p) || path.basename(path.dirname(p)) !== '__pycache__') return false;
+  try {
+    if (!fs.lstatSync(p).isFile()) return false;
+    const real = fs.realpathSync.native(p);
+    const top = fs.realpathSync.native(root);
+    return real === path.join(top, path.relative(root, p)) && real.startsWith(top + path.sep);
+  } catch {
+    return false;
+  }
+}
+
 // A data file: what a command may write beside itself as it runs (a state
 // file). Never something that reads as code by its name, its `#!` or its
 // mode.
@@ -310,7 +331,10 @@ export class MailPins {
 
   // Why the watcher's commands shouldn't run now, or undefined.
   scripts(): string | undefined {
-    const roots = mailScriptProtection(this.o.home, this.userHome, this.o.envPath).trees.filter(changeable);
+    // And each link on the way to one, by its own name: repointed, what
+    // it leads to is a change (Codex's second review).
+    const named = mailScriptProtection(this.o.home, this.userHome, this.o.envPath);
+    const roots = [...named.trees, ...named.links].filter(changeable);
     let config = '';
     try {
       const mw = peekRunnerJson(this.o.home).mailWatch;
@@ -325,10 +349,11 @@ export class MailPins {
 
   // Each decisions file's text as last vouched for (undefined: none).
   decisions(files: string[]): (string | undefined)[] {
-    const paths = files.map((f) => path.resolve(this.userHome, f === '~' || f.startsWith('~/') ? path.join(this.userHome, f.slice(1)) : f));
+    const each = decisionPaths(files, this.userHome);
+    const paths = each.filter((p): p is string => p !== undefined);
     this.check('decisions', paths, JSON.stringify(paths));
-    return paths.map((p) => {
-      const pin = this.state.files[`decisions:${p}`];
+    return each.map((p) => {
+      const pin = p === undefined ? undefined : this.state.files[`decisions:${p}`];
       return pin && pin.sha !== null ? pin.text : undefined;
     });
   }
@@ -384,7 +409,14 @@ export class MailPins {
       real = path.resolve(file);
     }
     // Only what it wrote last: an older one put back isn't the runner's.
-    this.vouched.set(real, new Set([sha256(data)]));
+    // (Fingerprinted as look() does, its mode too.)
+    let x = '';
+    try {
+      x = fs.statSync(real).mode & 0o111 ? ':x' : '';
+    } catch {
+      // Gone: as written.
+    }
+    this.vouched.set(real, new Set([sha256(data) + x]));
     try {
       this.decisions(mailDecisionFiles(this.o.home, this.userHome));
     } catch {
@@ -402,23 +434,29 @@ export class MailPins {
   // in it (a test run there, a copy into it). Never a folder above (`misc`,
   // `.claude`, `memory`), which ordinary calls name all the time.
   private namesFor(kind: 'scripts' | 'decisions', p: string, root: string): string[] {
-    const out = new Set([path.basename(p)]);
+    // A name long enough to mean the file (`fetch.py`, `memory.md`), or
+    // with its folder's in front (`bin/mail`): never a bare short word.
+    const named = (q: string) => (path.basename(q).length >= 5 ? path.basename(q) : `${path.basename(path.dirname(q))}/${path.basename(q)}`);
+    const out = new Set([named(p)]);
     if (kind === 'scripts' && p !== root) {
-      out.add(path.basename(root));
+      out.add(named(root));
+      // The files straight in the folder (a test run of one), not deeper.
       for (const key of Object.keys(this.state.files)) {
-        if (key.startsWith(`scripts:${root}${path.sep}`)) out.add(path.basename(key.slice('scripts:'.length)));
+        const q = key.slice('scripts:'.length);
+        if (key.startsWith('scripts:') && path.dirname(q) === root) out.add(named(q));
       }
     }
-    return [...out].filter((n) => n.length >= 5 && n !== '__pycache__').map((n) => n.toLowerCase());
+    return [...out].filter((n) => n !== '__pycache__').map((n) => n.toLowerCase());
   }
 
   private names(): string[] {
     const out = new Set<string>();
     for (const key of Object.keys(this.state.files)) {
+      const kind = key.slice(0, key.indexOf(':')) as 'scripts' | 'decisions';
       const p = key.slice(key.indexOf(':') + 1);
-      if (path.basename(p).length >= 5) out.add(path.basename(p).toLowerCase());
+      const root = this.state[kind].find((r) => p === r || p.startsWith(r + path.sep)) ?? p;
+      for (const n of this.namesFor(kind, p, root)) out.add(n);
     }
-    for (const root of this.state.scripts) if (path.basename(root).length >= 5) out.add(path.basename(root).toLowerCase());
     return [...out];
   }
 
@@ -442,6 +480,7 @@ export class MailPins {
   // Looks at each root (a file, or a folder and everything under it) and
   // takes what changed that it can vouch for. The files held back.
   private check(kind: 'scripts' | 'decisions', roots: string[], config: string): string[] {
+    this.reload();
     const held: string[] = [];
     let dirty = false;
     // Named anew (an upgrade, or the commands changed in runner.json, which
@@ -511,24 +550,35 @@ export class MailPins {
         const before = pin?.way ?? this.state.files[`${kind}:${root}`]?.way ?? {};
         const times = [now.ctime];
         for (const [q, id] of Object.entries(now.way)) {
-          const known = q in before;
-          if ((known && before[q] !== id) || (!known && (q === root || q.startsWith(root + path.sep)))) {
+          if (before[q] !== id) {
             const t = ctimeOf(q);
             if (t !== undefined) times.push(t);
           }
         }
         if (!pin) {
-          const t = ctimeOf(path.dirname(p));
+          const t = ctimeOf(path.dirname(p), true);
           if (t !== undefined) times.push(t);
         }
         const t = Math.max(...times);
-        const since = pin?.held && pin.held.sha === now.sha ? pin.held.at : t;
+        // Each time on its own: a later change beside it (its folder's)
+        // doesn't stand for the file's own (Codex's second review). Held,
+        // the first time it was held at.
+        const covered = pin?.held && pin.held.sha === now.sha ? [pin.held.at] : times.filter((x) => this.o.restricted.covers(x));
+        const since = covered.length ? Math.min(...covered) : t;
         const vouched = now.sha !== null && now.real !== undefined && Boolean(this.vouched.get(now.real)?.has(now.sha));
         const cache = kind === 'scripts' && inCache(p);
         // A folder runs nothing itself: what's in it is judged (and a folder
         // put in another's place shows in each file's way).
-        const folder = now.sha?.startsWith('dir:') === true;
-        const ok = folder || vouched || this.fullCovers(kind, p, root, t) || !this.o.restricted.covers(since) || (kind === 'scripts' && !cache && this.ownCovers(t) && isData(p, now.buf));
+        let folder = now.sha?.startsWith('dir:') === true;
+        // Never a link to a folder: where it leads is the change.
+        try {
+          if (folder && fs.lstatSync(p).isSymbolicLink()) folder = false;
+        } catch {
+          folder = false;
+        }
+        // The watcher's own run vouches only for a data file it found in a
+        // folder, never one a command names (a config it sources).
+        const ok = folder || vouched || this.fullCovers(kind, p, root, t) || !covered.length || (kind === 'scripts' && !cache && p !== root && this.ownCovers(t) && isData(p, now.buf));
         if (ok) {
           if (pin?.held) this.o.log?.info('email watch: a held change is vouched for now', { file: p });
           this.state.files[key] = keep();
@@ -538,7 +588,7 @@ export class MailPins {
         // A compiled copy (Python's own, as the watcher's command runs, or
         // one planted to match its source's header) isn't vouched for: it
         // goes, and Python compiles the source again (Gemini's review).
-        if (cache && now.sha !== null && now.sha !== 'odd' && !now.sha.startsWith('dir:')) {
+        if (cache && now.sha !== null && now.sha !== 'odd' && !now.sha.startsWith('dir:') && compiledCopyIn(p, root)) {
           try {
             fs.unlinkSync(p);
             delete this.state.files[key];
@@ -564,10 +614,34 @@ export class MailPins {
     return held;
   }
 
+  // What another runner (one finishing turns after a handover) saved
+  // since: its pins are as good as these.
+  private savedMtime: number | undefined;
+  private reload(): void {
+    let mtime: number | undefined;
+    try {
+      mtime = fs.statSync(this.file).mtimeMs;
+    } catch {
+      return;
+    }
+    if (mtime === this.savedMtime) return;
+    this.savedMtime = mtime;
+    const raw = readJsonSync<Partial<FileShape>>(this.file);
+    if (!raw || typeof raw !== 'object' || !raw.files || typeof raw.files !== 'object') return;
+    this.state = {
+      version: 1,
+      scripts: Array.isArray(raw.scripts) ? raw.scripts.filter((x) => typeof x === 'string') : [],
+      decisions: Array.isArray(raw.decisions) ? raw.decisions.filter((x) => typeof x === 'string') : [],
+      files: raw.files,
+      ...(raw.configs && typeof raw.configs === 'object' ? { configs: raw.configs } : {}),
+    };
+  }
+
   private save(): void {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       atomicWriteFileSync(this.file, JSON.stringify(this.state) + '\n', 0o600);
+      this.savedMtime = fs.statSync(this.file).mtimeMs;
     } catch (e) {
       this.o.log?.warn('email watch: could not save what its scripts were pinned at', { error: String(e) });
     }

@@ -2131,3 +2131,17 @@ test("mail pins: a Full access thread only reading the file vouches for nothing"
   p.pins.fullResult('t1:read');
   assert.match(p.pins.scripts() ?? '', /fetch\.py/);
 });
+
+test("mail pins: a __pycache__ that's a link to another folder deletes nothing there; it's held", { skip: process.platform === 'win32' && 'links' }, () => {
+  const p = pinned();
+  const elsewhere = path.join(path.dirname(p.mail), 'documents');
+  fs.mkdirSync(elsewhere);
+  fs.writeFileSync(path.join(elsewhere, 'taxes.pyc'), 'not a cache');
+  fs.writeFileSync(path.join(elsewhere, 'notes.txt'), 'mine');
+  p.pins.scripts();
+  const close = p.below();
+  fs.symlinkSync(elsewhere, path.join(p.mail, '__pycache__'));
+  assert.match(p.pins.scripts() ?? '', /changed while a thread without Full access/);
+  assert.ok(fs.existsSync(path.join(elsewhere, 'taxes.pyc')) && fs.existsSync(path.join(elsewhere, 'notes.txt')));
+  close();
+});

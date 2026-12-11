@@ -141,8 +141,12 @@ function shellCommands(command: string): string[][] {
   let has = false;
   let quote = '';
   const text = path.sep === '/' ? command.replace(/\\\r?\n/g, '') : command;
+  // The word after `>`, `>>`, `<`, `>&`...: where output goes, not
+  // something the command runs (a log the doorbell writes as it goes).
+  let redirect = false;
   const end = () => {
-    if (has || word) out[out.length - 1].push(word);
+    if ((has || word) && !redirect) out[out.length - 1].push(word);
+    if (has || word) redirect = false;
     word = '';
     has = false;
   };
@@ -163,7 +167,13 @@ function shellCommands(command: string): string[][] {
       if (out[out.length - 1].length) out.push([]);
       // A bracket's group: where a `cd` in it stops counting.
       if (c === '(' || c === ')') out.splice(out.length - 1, 0, [GROUP + c]);
-    } else if (/[\s<>]/.test(c)) {
+    } else if (c === '<' || c === '>') {
+      // A file descriptor's number in front (`2>`) goes with it.
+      if (/^\d+$/.test(word)) word = '';
+      end();
+      while (i + 1 < text.length && /[<>&|]/.test(text[i + 1])) i++;
+      redirect = true;
+    } else if (/\s/.test(c)) {
       end();
     } else {
       word += c;
@@ -196,10 +206,16 @@ const SHELLS = /^(?:sh|bash|zsh|dash|ksh|mksh|fish)$/;
 // or `env -C`) before it went. A wrapper's own words are dropped, and a
 // shell's `-c` string is read as commands of its own, three deep.
 // `program`: the program it runs, after any `VAR=value`.
-export function mailCommandParts(command: string, userHome: string, base = userHome, depth = 0): { words: string[]; program?: string; base: string }[] {
+// `searchPath`: a PATH the command set for it (`PATH=~/x:$PATH cmd`, or an
+// `export PATH=...` before), with `$PATH` left for the runner's own.
+export type MailCommandPart = { words: string[]; program?: string; base: string; searchPath?: string };
+export function mailCommandParts(command: string, userHome: string, base = userHome, depth = 0, searchPath?: string): MailCommandPart[] {
   const tilde = (p: string) => (p === '~' || p.startsWith('~/') ? path.join(userHome, p.slice(1)) : p).replace(/^\$(?:HOME\b|\{HOME\})/, userHome);
-  const out: { words: string[]; program?: string; base: string }[] = [];
+  const out: MailCommandPart[] = [];
   const bases: string[] = [];
+  // A PATH value as the shell expands it: `~` and $HOME in each part, and
+  // $PATH as it was.
+  const pathValue = (v: string, was: string | undefined) => v.split(':').map((d) => (/^\$(?:PATH\b|\{PATH\})$/.test(d) ? (was ?? '$PATH') : tilde(d))).join(':');
   for (const all of shellCommands(command)) {
     if (all[0] === `${GROUP}(`) {
       bases.push(base);
@@ -210,16 +226,41 @@ export function mailCommandParts(command: string, userHome: string, base = userH
       continue;
     }
     let words = all;
+    // `{ cd x; ...; }`: a group too.
+    if (words[0] === '{') {
+      bases.push(base);
+      words = words.slice(1);
+      if (!words.length) continue;
+    }
+    if (words.length === 1 && words[0] === '}') {
+      base = bases.pop() ?? base;
+      continue;
+    }
     let i = 0;
-    // `env -C` changes folder for its own command only.
+    // `env -C` changes folder for its own command only, as does a PATH set
+    // in front of it.
     let here = base;
+    let herePath = searchPath;
+    // `export PATH=...`: for the rest of the command.
+    if (words[0] === 'export' || words[0] === 'declare' || words[0] === 'typeset') {
+      for (const w of words.slice(1)) if (w.startsWith('PATH=')) searchPath = pathValue(w.slice(5), searchPath);
+      continue;
+    }
     for (;;) {
-      while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i])) i++;
+      while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i])) {
+        if (words[i].startsWith('PATH=')) herePath = pathValue(words[i].slice(5), herePath);
+        i++;
+      }
+      // `PATH=... ;` alone sets it for the rest.
+      if (i >= words.length) {
+        searchPath = herePath;
+        break;
+      }
       const name = path.basename(words[i] ?? '');
-      const takes = WRAPPERS[name];
+      const takes = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : undefined;
       if (!takes || i >= words.length) break;
       // The wrapper is a program that runs too, found on PATH or named.
-      out.push({ words: [words[i]], program: words[i], base: here });
+      out.push({ words: [words[i]], program: words[i], base: here, ...(herePath !== undefined ? { searchPath: herePath } : {}) });
       i++;
       // `timeout 30 cmd`: its duration is a word of its own.
       let durations = name === 'timeout' ? 1 : 0;
@@ -229,7 +270,7 @@ export function mailCommandParts(command: string, userHome: string, base = userH
           if ((name === 'env' && (w === '-C' || w === '--chdir')) && words[i + 1]) here = path.resolve(here, tilde(words[i + 1]));
           i += 2;
         } else if (w.startsWith('-') && w !== '-') {
-          const chdir = /^--chdir=(.+)$/.exec(w);
+          const chdir = /^(?:--chdir=|-C)(.+)$/.exec(w);
           if (name === 'env' && chdir) here = path.resolve(here, tilde(chdir[1]));
           // `env -S 'python3 x.py'` splits its string into the command.
           if (name === 'env' && (w === '-S' || w === '--split-string') && words[i + 1] !== undefined) {
@@ -237,30 +278,34 @@ export function mailCommandParts(command: string, userHome: string, base = userH
             continue;
           }
           i++;
-        } else if (name === 'env' && /^[A-Za-z_]\w*=/.test(w)) i++;
+        } else if (name === 'env' && /^[A-Za-z_]\w*=/.test(w)) {
+          if (w.startsWith('PATH=')) herePath = pathValue(w.slice(5), herePath);
+          i++;
+        }
         else if (durations && /^\d/.test(w)) {
           durations--;
           i++;
         } else break;
       }
     }
+    if (i >= words.length) continue;
     const program = words[i];
     const rest = words.slice(i);
     if (program === 'cd' || program === 'pushd') {
       base = path.resolve(base, tilde(rest.find((w, n) => n > 0 && !w.startsWith('-')) ?? '~'));
       continue;
     }
-    out.push({ words: rest, program, base: here });
+    out.push({ words: rest, program, base: here, ...(herePath !== undefined ? { searchPath: herePath } : {}) });
     if (program && SHELLS.test(path.basename(program)) && depth < 3) {
       // The first option with a c in it (`-c`, `-lc`, `-ec`) takes the string.
       for (let n = 1; n < rest.length; n++) {
         if (!/^[-+]/.test(rest[n])) break;
-        if (/^-[a-z]*c[a-z]*$/i.test(rest[n]) && rest[n + 1] !== undefined) {
-          out.push(...mailCommandParts(rest[n + 1], userHome, here, depth + 1));
+        if (/^-[a-z]*c[a-z]*$/.test(rest[n]) && rest[n + 1] !== undefined) {
+          out.push(...mailCommandParts(rest[n + 1], userHome, here, depth + 1, herePath));
           break;
         }
         // `-o pipefail`, `+O extglob`: an option that takes the next word.
-        if (/^[-+][oO]$/.test(rest[n])) n++;
+        if (/^[-+][a-zA-Z]*[oO]$/.test(rest[n])) n++;
       }
     }
   }
@@ -454,11 +499,22 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
       // own PATH, which the command runs with): that file, and its name in
       // each folder before it on PATH, where one made later would run instead.
       if (program && !/[\\/]/.test(program) && !/^[A-Za-z_]\w*=/.test(program) && program.length < 256) {
-        const where = onPath(program, envPath);
+        const where = onPath(program, part.searchPath === undefined ? envPath : part.searchPath.replace(/\$PATH/g, envPath ?? ''));
         for (const dir of where.before) {
           const shadow = path.join(dir, program);
-          // A PATH folder that isn't there yet could be made with one in it.
-        if (!inData(shadow) && !exists(shadow) && (swappable(shadow) || !exists(dir))) trees.add(shadow);
+          // Whatever's there now (nothing, a file that can't run, a link to
+        // nothing) could become one; a PATH folder that isn't there yet
+        // could be made, from the first folder on the way that's missing.
+        if (inData(shadow)) continue;
+        if (exists(dir)) {
+          if (swappable(shadow)) trees.add(shadow);
+          for (const l of linksOnTheWay(shadow).links) if (!inData(l) && swappable(l)) links.add(l);
+          continue;
+        }
+        let missing = dir;
+        while (path.dirname(missing) !== missing && !exists(path.dirname(missing))) missing = path.dirname(missing);
+        trees.add(shadow);
+        if (!tooWide(missing)) trees.add(missing);
         }
         if (where.found) {
           words = [where.found, ...words.slice(1)];
@@ -475,7 +531,16 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
         // A bare name is a file only when it reads as a script: `python3
         // fetch.py` runs the one in the user's home (or where a `cd` went).
         if (!named && !CODE_NAME.test(word)) continue;
-        const written = path.resolve(part.base, word);
+        // `current/../x.py` through a link: the shell goes up from where
+        // the link leads, not from where it is.
+        let written = path.resolve(part.base, word);
+        if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(word)) {
+          try {
+            written = fs.realpathSync.native(path.isAbsolute(word) ? word : `${part.base}${path.sep}${word}`);
+          } catch {
+            // Not there: as written.
+          }
+        }
         const way = linksOnTheWay(written);
         const real = resolved(written);
         const add = (p: string) => {
@@ -590,7 +655,13 @@ export function mailDecisionFiles(home: string, userHome: string = os.homedir())
     return [];
   }
   const files = json.mailWatch && typeof json.mailWatch === 'object' && Array.isArray(json.mailWatch.decisions) ? json.mailWatch.decisions : [];
-  return files.filter((f): f is string => typeof f === 'string' && f.trim().length > 0 && f.length < 4096 && !f.includes('\0')).map((f) => path.resolve(userHome, f === '~' || f.startsWith('~/') ? path.join(userHome, f.slice(1)) : f));
+  return decisionPaths(files, userHome).filter((p): p is string => p !== undefined);
+}
+
+// Each entry of `mailWatch.decisions` as a path (undefined: not one), the
+// one way the guard, the pins and the watcher read them.
+export function decisionPaths(files: unknown[], userHome: string = os.homedir()): (string | undefined)[] {
+  return files.map((f) => (typeof f === 'string' && f.trim().length > 0 && f.length < 4096 && !f.includes('\0') ? path.resolve(userHome, f === '~' || f.startsWith('~/') ? path.join(userHome, f.slice(1)) : f) : undefined));
 }
 
 export function mailDecisionProtection(home: string, userHome: string = os.homedir()): Outside {

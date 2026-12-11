@@ -474,7 +474,8 @@ test("a file a mail command names that isn't a script is protected alone, never 
   fs.writeFileSync(path.join(conf, 'mail.log'), '');
   fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch: { command: `python3 ${path.join(scripts, 'fetch.py')} --config ${path.join(conf, 'mail.json')} >> ${path.join(conf, 'mail.log')}` } }));
   const got = mailScriptProtection(data);
-  assert.deepEqual(got.trees.sort(), [scripts, path.join(scripts, 'fetch.py'), path.join(conf, 'mail.json'), path.join(conf, 'mail.log')].sort());
+  // Where its output goes (`>>`) is written as it runs, never run: left out.
+  assert.deepEqual(got.trees.sort(), [scripts, path.join(scripts, 'fetch.py'), path.join(conf, 'mail.json')].sort());
   assert.equal(denySecrets('Write', { file_path: path.join(conf, 'other.json') }, data), undefined);
   assert.ok(denySecrets('Write', { file_path: path.join(conf, 'mail.json') }, data));
 });
@@ -591,6 +592,18 @@ test("a mail command's script is found after a cd, on PATH, in sh -c and behind 
   assert.deepEqual(got.unknown, []);
   for (const f of [path.join(mail, 'fetch.py'), path.join(mail, 'bell.py'), path.join(userHome, 'two.py'), path.join(mail, 'later.py')]) assert.ok(got.trees.includes(f), f);
   assert.ok(!got.trees.includes(path.join(mail, 'two.py')), "the group's cd ends with it");
+  // Flags joined up (`-eo pipefail`), a capital C that isn't -c, a brace group's cd, `env -C/dir`.
+  set({ command: `sh -C -eo pipefail -c 'python3 ${path.join(mail, 'fetch.py')}' 2>&1`, watchCommand: `{ cd ${mail}; python3 bell.py; }; python3 two.py`, markCommand: `env -C${mail} python3 later.py` });
+  got = mailScriptProtection(data, userHome, '');
+  assert.deepEqual(got.unknown, []);
+  for (const f of [path.join(mail, 'fetch.py'), path.join(mail, 'bell.py'), path.join(userHome, 'two.py'), path.join(mail, 'later.py')]) assert.ok(got.trees.includes(f), f);
+  assert.ok(!got.trees.includes(path.join(mail, 'two.py')), "the brace group's cd ends with it");
+  // A PATH entry that can't run now (not executable) is a name that's protected too.
+  fs.writeFileSync(path.join(early, 'fetch-mail'), 'not yet\n', { mode: 0o644 });
+  set({ command: 'PATH=$HOME/nothing:$PATH fetch-mail' });
+  got = mailScriptProtection(data, userHome, envPath);
+  assert.ok(got.trees.includes(path.join(early, 'fetch-mail')) && got.trees.includes(path.join(bin, 'fetch-mail')), got.trees.join(' '));
+  assert.ok(got.trees.includes(path.join(userHome, 'nothing', 'fetch-mail')), "the command's own PATH is searched first");
   // Nothing found anywhere is still unknown.
   set({ command: "bash -lc 'not-installed --watch'" });
   assert.deepEqual(mailScriptProtection(data, userHome, envPath).unknown, ['command']);
