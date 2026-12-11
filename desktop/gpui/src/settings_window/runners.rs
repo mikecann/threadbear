@@ -66,16 +66,17 @@ impl SettingsWindow {
         };
         let mut sections = Vec::new();
 
-        // Where new threads start.
+        // Where new threads start: under the runners, as Mike's pick of the
+        // mockups had it (11 Dec 2026).
         let picker = self.default_runner_picker(&shown);
-        sections.push(section(
+        let default_runner = section(
             "settings-default-runner",
             "Default runner",
             rules::DEFAULT_ABOUT,
             rules::DEFAULT_ASK,
             vec![row("New threads start on", picker, cx)],
             cx,
-        ));
+        );
 
         // The runners, in Mike's order once it can be changed: how they all
         // are, then a card each (the app's, with its own clicks and drags).
@@ -105,6 +106,7 @@ impl SettingsWindow {
             rows,
             cx,
         ));
+        sections.push(default_runner);
 
         sections
     }
