@@ -199,6 +199,8 @@ pub enum ShortcutCommand {
     ShowProjects,
     ShowLibrarian,
     ShowRecipes,
+    /// ⌘6, the Live pages page (experiment livePagesList). The GPUI app's own.
+    ShowLivePages,
     ShowHibernating,
     ShowArchived,
     ZoomIn,
@@ -231,7 +233,7 @@ pub enum ShortcutCommand {
 }
 
 impl ShortcutCommand {
-    pub const ALL: [ShortcutCommand; 34] = [
+    pub const ALL: [ShortcutCommand; 35] = [
         Self::NewThread,
         Self::NewTab,
         Self::Archive,
@@ -250,6 +252,7 @@ impl ShortcutCommand {
         Self::ShowProjects,
         Self::ShowLibrarian,
         Self::ShowRecipes,
+        Self::ShowLivePages,
         Self::ShowHibernating,
         Self::ShowArchived,
         Self::ZoomIn,
@@ -288,6 +291,7 @@ impl ShortcutCommand {
             Self::ShowProjects => "showProjects",
             Self::ShowLibrarian => "showLibrarian",
             Self::ShowRecipes => "showRecipes",
+            Self::ShowLivePages => "showLivePages",
             Self::ShowHibernating => "showHibernating",
             Self::ShowArchived => "showArchived",
             Self::ZoomIn => "zoomIn",
@@ -331,6 +335,7 @@ impl ShortcutCommand {
             Self::ShowProjects => "Show Projects",
             Self::ShowLibrarian => "Show Librarian",
             Self::ShowRecipes => "Show Recipes",
+            Self::ShowLivePages => "Show Live Pages",
             Self::ShowHibernating => "Show Hibernating",
             Self::ShowArchived => "Show Archived",
             Self::ZoomIn => "Zoom In",
@@ -371,6 +376,7 @@ impl ShortcutCommand {
             Self::ShowProjects => Some(ShortcutKey::new("3")),
             Self::ShowLibrarian => Some(ShortcutKey::new("4")),
             Self::ShowRecipes => Some(ShortcutKey::new("5")),
+            Self::ShowLivePages => Some(ShortcutKey::new("6")),
             // ⌘= is the key under the + sign, so ⌘+ works without shift.
             Self::ZoomIn => Some(ShortcutKey::new("=")),
             Self::ZoomOut => Some(ShortcutKey::new("-")),
@@ -572,7 +578,15 @@ mod tests {
             unique.len(),
             "two commands can't start on one key"
         );
-        assert_eq!(ShortcutCommand::ALL.len(), 34);
+        assert_eq!(ShortcutCommand::ALL.len(), 35);
+        assert_eq!(
+            ShortcutCommand::ShowLivePages.default_key(),
+            Some(key("cmd+6"))
+        );
+        assert_eq!(
+            ShortcutCommand::from_name("showLivePages"),
+            Some(ShortcutCommand::ShowLivePages)
+        );
         assert_eq!(
             ShortcutCommand::ShowRecipes.default_key(),
             Some(key("cmd+5"))

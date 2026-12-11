@@ -5,11 +5,13 @@
 // here, with no window; the box itself is gpui/src/open_anything.rs.
 //
 // Nothing typed: what was opened lately (through the box or otherwise), then
-// the pages. Typing: the matches, grouped Panels, Threads, Projects, App.
+// the pages. Typing: the matches, grouped Panels, Live pages, Threads,
+// Projects, App.
 // Threads match as the sidebar's search does (inbox::matches: title, last
 // reply, the librarian's search words), archived and hibernating ones too.
 use crate::highlights::Panel;
 use crate::inbox::{self, fold, ThreadSummary};
+use crate::live_pages::LivePage;
 use crate::projects::{is_inside, Project};
 use chrono::{DateTime, TimeZone};
 use std::collections::HashSet;
@@ -20,6 +22,7 @@ pub const RECENT_SHOWN: usize = 4;
 /// At most this many of each group while typing, so one group can't push
 /// the rest out of sight.
 const PANELS_SHOWN: usize = 6;
+const LIVE_PAGES_SHOWN: usize = 5;
 const THREADS_SHOWN: usize = 8;
 const PROJECTS_SHOWN: usize = 4;
 const APP_SHOWN: usize = 6;
@@ -35,6 +38,9 @@ pub enum Page {
     Projects,
     Librarian,
     Recipes,
+    /// The Live pages page (experiment livePagesList), while the runner
+    /// keeps the list.
+    LivePages,
     /// Settings, on one of its sections (its name, "keyboard") or as it was.
     Settings(Option<String>),
     Usage,
@@ -52,6 +58,7 @@ impl Page {
             Page::Projects => "projects".into(),
             Page::Librarian => "librarian".into(),
             Page::Recipes => "recipes".into(),
+            Page::LivePages => "livepages".into(),
             Page::Settings(None) => "settings".into(),
             Page::Settings(Some(tab)) => format!("settings.{tab}"),
             Page::Usage => "usage".into(),
@@ -67,6 +74,7 @@ impl Page {
             Page::Projects => "square.stack.3d.up",
             Page::Librarian => "books.vertical",
             Page::Recipes => "book",
+            Page::LivePages => "macwindow",
             Page::Settings(_) => "gearshape",
             Page::Usage => "gauge.with.dots.needle.33percent",
             Page::Updates => "arrow.down.circle",
@@ -89,6 +97,9 @@ pub enum Target {
         project: Option<String>,
     },
     Page(Page),
+    /// A page on the Live pages list, by its id there: Return shows it on
+    /// the Live pages page, ⌘Return beside the thread.
+    LivePage(String),
     /// The librarian's own row (ask_box.rs): asks which thread the words
     /// describe rather than opening anything.
     Ask,
@@ -97,6 +108,8 @@ pub enum Target {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Panel,
+    /// An HTML page on the Live pages list (live_pages.rs).
+    LivePage,
     Thread,
     Project,
     App,
@@ -110,6 +123,7 @@ impl Kind {
     pub const fn group(self) -> &'static str {
         match self {
             Kind::Panel => "Panels",
+            Kind::LivePage => crate::live_pages::TITLE,
             Kind::Thread => "Threads",
             Kind::Project => "Projects",
             Kind::App => "App",
@@ -123,7 +137,8 @@ impl Kind {
             Kind::Panel => Some("panel"),
             Kind::Thread => Some("thread"),
             Kind::Project => Some("project"),
-            Kind::App | Kind::Ask => None,
+            // Never under Recent: found by typing only.
+            Kind::LivePage | Kind::App | Kind::Ask => None,
         }
     }
 }
@@ -179,6 +194,8 @@ pub struct PageEntry {
 /// Everything the box can open, built from what the app holds.
 pub struct Catalog {
     panels: Vec<(Item, ThreadSummary)>,
+    /// The Live pages list's pages, each with when it was last opened.
+    live_pages: Vec<(Item, i64)>,
     threads: Vec<(Item, ThreadSummary)>,
     projects: Vec<Item>,
     pages: Vec<(Item, bool)>,
@@ -194,6 +211,10 @@ pub fn project_key(id: &str) -> String {
 
 pub fn page_key(page: &Page) -> String {
     format!("page:{}", page.name())
+}
+
+pub fn live_page_key(id: &str) -> String {
+    format!("livepage:{id}")
 }
 
 /// A panel's place, one entry per place however many threads have it there:
@@ -378,10 +399,35 @@ impl Catalog {
         }
         Catalog {
             panels,
+            live_pages: Vec::new(),
             threads,
             projects,
             pages: page_items,
         }
+    }
+
+    /// With the Live pages list's pages (live_pages.rs), found by their
+    /// titles once something's typed. `pages` newest first, as the list is.
+    pub fn with_live_pages(mut self, pages: &[LivePage]) -> Catalog {
+        self.live_pages = pages
+            .iter()
+            .map(|p| {
+                let item = Item {
+                    key: live_page_key(&p.id),
+                    kind: Kind::LivePage,
+                    title: p.title.clone(),
+                    detail: p.detail(),
+                    badge: None,
+                    symbol: p.symbol(),
+                    target: Target::LivePage(p.id.clone()),
+                    named: 0,
+                    brief: None,
+                    maybe: false,
+                };
+                (item, p.at)
+            })
+            .collect();
+        self
     }
 
     /// The groups for what's typed; Recent and Go to with nothing.
@@ -429,6 +475,14 @@ impl Catalog {
                 .collect(),
             PANELS_SHOWN,
         );
+        // By its title alone, as the Live pages page's own search has it.
+        let live_pages = ranked(
+            self.live_pages
+                .iter()
+                .filter_map(|(i, at)| best(&q, &[&i.title]).map(|s| (s, *at, i.clone())))
+                .collect(),
+            LIVE_PAGES_SHOWN,
+        );
         let threads = ranked(
             self.threads
                 .iter()
@@ -463,6 +517,7 @@ impl Catalog {
         );
         [
             (Kind::Panel, panels),
+            (Kind::LivePage, live_pages),
             (Kind::Thread, threads),
             (Kind::Project, projects),
             (Kind::App, app),
@@ -483,7 +538,8 @@ impl Catalog {
         .collect()
     }
 
-    /// An entry by its key, wherever it is.
+    /// An entry by its key, wherever it is. Not a live page: those are
+    /// found by typing, and never listed under Recent.
     pub fn find(&self, key: &str) -> Option<Item> {
         self.panels
             .iter()
@@ -841,6 +897,49 @@ mod tests {
             "a title that starts with it first"
         );
         assert_eq!(groups[2].items[0].detail, "", "no open threads in it");
+    }
+
+    #[test]
+    fn live_pages_are_found_by_title_after_panels_and_before_threads() {
+        let live = crate::live_pages::LivePage::decode_list(&serde_json::json!([
+            { "id": "bbq", "title": "Christmas BBQ RSVP", "path": "/p/bbq.html", "url": "https://x/a/1", "visibility": "public",
+              "threads": [], "projects": [{ "id": "p_home", "title": "Home" }], "opens": 3, "at": 200 },
+            { "id": "old", "title": "BBQ shopping list", "path": "/p/list.html", "threads": [], "projects": [], "opens": 1, "at": 100 },
+            { "id": "other", "title": "Garden lights 3D", "path": "/p/bbq-garden.html", "threads": [], "projects": [], "opens": 1, "at": 300 },
+        ]));
+        let invites = with_panel(
+            thread("t", "Christmas BBQ invites", "/w/home", 60),
+            "bbq.board",
+            "BBQ board",
+            "bbq",
+            "/w/home",
+            None,
+        );
+        let c = Catalog::new([&invites], &[], pages(), &tabs(), &Utc::now()).with_live_pages(&live);
+        let groups = c.groups("bbq", &[]);
+        assert_eq!(
+            groups.iter().map(|g| g.title).collect::<Vec<_>>(),
+            ["Panels", "Live pages", "Threads"]
+        );
+        // By title only (not the path of "Garden lights 3D"); the name that
+        // starts with it first, then the rest.
+        assert_eq!(
+            titles(&groups[1]),
+            ["BBQ shopping list", "Christmas BBQ RSVP"]
+        );
+        let rsvp = &groups[1].items[1];
+        assert_eq!(rsvp.detail, "Home · Shared");
+        assert_eq!(rsvp.symbol, "globe");
+        assert_eq!(rsvp.target, Target::LivePage("bbq".into()));
+        assert_eq!(groups[1].items[0].detail, "Not on the web");
+        // Nothing typed: none of them, under Recent or anywhere else.
+        let empty = c.groups("", &[live_page_key("bbq"), thread_key("t")]);
+        assert_eq!(
+            empty.iter().map(|g| g.title).collect::<Vec<_>>(),
+            ["Recent", "Go to"]
+        );
+        assert_eq!(titles(&empty[0]), ["Christmas BBQ invites"]);
+        assert!(flat(&empty).iter().all(|i| i.kind != Kind::LivePage));
     }
 
     #[test]

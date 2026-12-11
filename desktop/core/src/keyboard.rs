@@ -61,7 +61,8 @@ pub fn group(command: ShortcutCommand) -> Group {
         FindInThread => Group::Edit,
         Back | Forward | NextInboxThread | OpenAnything | OpenAnythingAlso
         | OpenAnythingPalette | FocusMessageBox | ShowInbox | ShowScheduled | ShowProjects
-        | ShowLibrarian | ShowRecipes | ShowHibernating | ShowArchived | Settings => Group::Go,
+        | ShowLibrarian | ShowRecipes | ShowLivePages | ShowHibernating | ShowArchived
+        | Settings => Group::Go,
         ZoomIn | ZoomOut | ActualSize | ToggleThreads | TogglePanels | ToggleTerminal
         | ToggleTerminalAlso | ToggleThreadsAlso | ResetPanelLayout | CollapseThreads
         | ToggleSidebarPanels => Group::View,
