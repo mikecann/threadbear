@@ -82,10 +82,10 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# The Swift app's bear, green and half machine (Mike picked it, 12 Nov).
+# The bear, green and half machine (Mike picked it, 12 Nov): the one icon every app, the site and the runner use (shared/icons).
 # Since 23 Nov it has no lettering and no tile or border of its own: the
 # picture fills the whole square and macOS rounds the corners.
-icon="$root/desktop/gpui/icons/threadbear-gpui.png"
+icon="$root/shared/icons/threadbear.png"
 iconset="$(mktemp -d "${TMPDIR:-/tmp}/threadbear-icon-XXXX")/threadbear.iconset"
 mkdir -p "$iconset"
 for size in 16 32 128 256 512; do
