@@ -187,8 +187,8 @@ them (Codex's review of this switch, 11 Dec 2026).
 
 A `runner.json` that's a link (to a dotfiles folder, say) is read through
 the link, so the file it leads to was the setting. The runner's own
-process now puts a plain copy of what it read in the link's place as it
-reads it (`ownRunnerJson`, config.ts; any write of runner.json already did,
+process, once it holds the data folder's lock, now puts a plain copy of
+what it read in the link's place as it reads it (`ownRunnerJson`, config.ts; any write of runner.json already did,
 as the rename replaces the link) and says so in its log; `tb` only reads.
 From then on the file it pointed at isn't read. Any other file or folder
 straight in the data folder that's a link (threads kept on a bigger disk)
@@ -204,17 +204,23 @@ the user's home, where they run; a script's bare name there too), by its
 name, its real place and each link on the way to it (a folder's too, by the
 link's own name). A script (by its name or its `#!`) brings its whole
 folder, as what it loads from beside itself, a module planted there under
-a standard one's name, or a compiled copy runs as surely; one named by its
-full path that isn't there yet is denied by name. Not the folder when
-other work shares it: the user's home or above, inside a git checkout, a
-`bin` folder, or the folder threads start in (`mailWatch.folder`,
-`defaults.cwd`) or one above; then only the file. A config or a log a
-command names is protected alone.
+a standard one's name, or a compiled copy runs as surely (the folder of
+the name it runs by too, when that's a link to it); one named by its full
+path that isn't there yet is denied by name, from the first folder on the
+way that's missing. Not the folder when other work shares it: the user's
+home or above, the top of a git checkout, a `bin` folder, or the folder
+threads start in (`mailWatch.folder`, `defaults.cwd`) or one above; then
+only the file. That's judged only by what a thread below Full access can't
+change (the names in runner.json as written, the folder's own name, a
+`.git` straight in it), so making a `.git` above a protected folder, or
+swapping the start folder for a link to it, doesn't unprotect it. A config
+or a log a command names is protected alone.
 
 How it's held (`protectedOutside`): Claude's sandbox denies its shells
 these (`outsideDenies`; read again before each restricted shell call and
 sent to the running CLI when it changed, `refreshOutside`, and the check of
-its effective settings asks for them), Claude's Edit, Write, MultiEdit and
+its effective settings asks for the list as it is now, so a call is refused
+while the CLI hasn't taken it), Claude's Edit, Write, MultiEdit and
 NotebookEdit are refused (`OUTSIDE_REASON`), and the other CLIs' writes
 ask, with no Always allow (`writeRunsAsCode`).
 

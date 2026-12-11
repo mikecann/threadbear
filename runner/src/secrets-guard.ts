@@ -129,7 +129,7 @@ function shellWords(command: string): string[] {
     } else if (c === '\\' && path.sep === '/' && i + 1 < text.length) {
       word += text[++i];
       has = true;
-    } else if (/[\s;&|()<>=`]/.test(c)) {
+    } else if (/[\s;&|()<>`]/.test(c)) {
       if (has || word) out.push(word);
       word = '';
       has = false;
@@ -197,7 +197,9 @@ function linksOnTheWay(p: string): { links: string[]; end: string } {
     rest = [...target.split(path.sep).filter(Boolean), ...rest.slice(1)];
     at = path.parse(target).root;
   }
-  return { links, end: at };
+  // Links that go round in a circle lead nowhere: the path as written, and
+  // each link once (never the root it was last reset to).
+  return rest.length ? { links: [...new Set(links)], end: path.resolve(p) } : { links, end: at };
 }
 
 // Whether the user can swap the entry at `p` (make, remove or rename it in
@@ -230,11 +232,11 @@ export type Outside = { trees: string[]; links: string[] };
 // it imports from beside itself, a module planted there under a standard
 // one's name, or a compiled copy (`__pycache__`), runs as surely as the
 // script does. One named by its full path that isn't there yet is denied
-// by its name, with its folder.
-// Unless that folder is `shared`: the user's home or above it, inside a
-// git checkout, a `bin` folder, or the folder the watcher's threads start
-// in (`mailWatch.folder`, `defaults.cwd`) or one above those, where denying
-// every write would stop ordinary work. Then only the file itself is
+// by its name, from the first folder on the way that's missing.
+// Unless that folder is `shared`: the user's home or above it, the top of
+// a git checkout, a `bin` folder, or the folder the watcher's threads start
+// in (`mailWatch.folder`, `defaults.cwd`, as written) or one above those,
+// where denying every write would stop ordinary work. Then only the file itself is
 // protected. `unknown`: the commands no script was found in (a `cd` first,
 // a name found on PATH, a nested `sh -c`), which nothing here protects.
 // The runner says both as it starts (main.ts).
@@ -259,14 +261,28 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
   const dataDirs = [path.resolve(home), resolved(home)];
   const inData = (p: string) => dataDirs.some((d) => exactlyInside(p, d));
   const tilde = (p: string) => (p === '~' || p.startsWith('~/') || (path.sep === '\\' && p.startsWith('~\\')) ? path.join(userHome, p.slice(1)) : p);
-  const busy = [userHome, mw.folder, json.defaults?.cwd].filter((f): f is string => typeof f === 'string' && f.length > 0).map((f) => resolved(tilde(f), userHome));
-  const inCheckout = (dir: string) => {
-    for (let d = dir; ; d = path.dirname(d)) {
-      if (fs.existsSync(path.join(d, '.git'))) return true;
-      if (path.dirname(d) === d) return false;
+  // Too much to deny whole, whatever led there: the root, the user's home
+  // or a folder above it.
+  const mine = resolved(userHome);
+  const tooWide = (p: string) => path.dirname(p) === p || inside(mine, p) || inside(path.resolve(userHome), p);
+  // Whether other work shares a script's folder. Only by what a thread
+  // below Full access can't change once the folder is denied: the names in
+  // runner.json as written (never where a link at one leads: swapping the
+  // start folder for a link to the scripts' folder would otherwise undo its
+  // protection), the folder's own name, and a `.git` straight in it (one
+  // in a folder above could be made by anyone, to the same end: Gemini's
+  // review, 11 Dec 2026). So a script in a checkout's subfolder brings
+  // that subfolder.
+  const busy = [mw.folder, json.defaults?.cwd].filter((f): f is string => typeof f === 'string' && f.length > 0).map((f) => path.resolve(userHome, tilde(f)));
+  const isShared = (dir: string) => tooWide(dir) || busy.some((b) => exactlyInside(b, dir)) || /^(?:s?bin|\.bin|shims)$/i.test(path.basename(dir)) || fs.existsSync(path.join(dir, '.git'));
+  const exists = (p: string) => {
+    try {
+      fs.lstatSync(p);
+      return true;
+    } catch {
+      return false;
     }
   };
-  const isShared = (dir: string) => path.dirname(dir) === dir || busy.some((b) => inside(b, dir)) || /^(?:s?bin|\.bin|shims)$/i.test(path.basename(dir)) || inCheckout(dir);
   for (const key of ['command', 'watchCommand', 'markCommand'] as const) {
     const command = mw[key];
     if (typeof command !== 'string' || !command.trim()) continue;
@@ -274,7 +290,10 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
     const words = shellWords(command);
     // After a `cd`, a relative path is from some other folder than home.
     const moved = words.some((w) => w === 'cd' || w === 'pushd');
-    for (const raw of words) {
+    // A word, and what follows an `=` in it (`--config=/x`, `VAR=/x`): a
+    // shell keeps `=` in a file's name, so both are tried.
+    const tries = words.flatMap((w) => (w.includes('=') ? [w, w.slice(w.indexOf('=') + 1)] : [w]));
+    for (const raw of tries) {
       const word = tilde(raw.replace(/^\$(?:HOME\b|\{HOME\})/, userHome));
       if (!word || word.length > 4096 || word.includes('\0')) continue;
       const named = /[\\/]/.test(word);
@@ -285,30 +304,44 @@ export function mailScriptProtection(home: string, userHome: string = os.homedir
       const written = path.resolve(userHome, word);
       const way = linksOnTheWay(written);
       const real = resolved(written);
-      let kind = fileKind(written);
+      const add = (p: string) => {
+        if (!inData(p) && !tooWide(p)) trees.add(p);
+      };
+      for (const l of way.links) if (!inData(l) && swappable(l)) links.add(l);
+      const kind = fileKind(written);
       if (!kind) {
-        // Not there yet (or a broken link): a script by its name is still
-        // what the command will run once something makes it.
+        // Not there yet (or a link to nothing): a script named by its full
+        // path is still what the command runs once something makes it, so
+        // the first folder on the way that isn't there is denied, and
+        // nothing below Full access makes it (as a link to elsewhere, say).
+        if (!path.isAbsolute(word) || !CODE_NAME.test(word)) continue;
         let there = true;
         try {
           fs.statSync(written);
         } catch {
           there = false;
         }
-        if (there || !path.isAbsolute(word) || !CODE_NAME.test(word)) continue;
-        kind = 'script';
-      }
-      for (const p of [written, real, way.end]) if (!inData(p)) trees.add(p);
-      for (const l of way.links) if (!inData(l) && swappable(l)) links.add(l);
-      if (kind !== 'script') continue;
-      script = true;
-      const dir = path.dirname(real);
-      if (inData(dir)) continue;
-      if (isShared(dir)) {
-        shared.add(real);
+        if (there) continue;
+        script = true;
+        let missing = way.end;
+        while (path.dirname(missing) !== missing && !exists(path.dirname(missing))) missing = path.dirname(missing);
+        add(missing);
+        add(way.end);
+        if (!exists(written)) add(written);
         continue;
       }
-      trees.add(dir);
+      for (const p of [written, real, way.end]) add(p);
+      if (kind !== 'script') continue;
+      script = true;
+      // Its folder as the disk has it, and the folder of the name it was
+      // given by when that's a link to it somewhere else: `$(dirname "$0")`
+      // and a script's own `__file__` are the name's folder.
+      const viaLink = way.links.some((l) => same(l, written));
+      for (const dir of new Set([path.dirname(real), ...(viaLink ? [path.dirname(written)] : [])])) {
+        if (inData(dir)) continue;
+        if (isShared(dir)) shared.add(real);
+        else trees.add(dir);
+      }
     }
     if (!script) unknown.push(key);
   }
@@ -410,7 +443,10 @@ export function unsafeSecretsSandbox(settings: unknown, home: string, patchDenie
   if (!patchDenies.every((p) => writes.includes(p))) return "Claude's effective sandbox doesn't keep shell commands out of Threadbear's patch folders (.threadbear), so restricted shell tools are blocked. Remove the sandbox exception in Claude settings, or use Full access.";
   // What the runner runs or reads outside its folder (outsideDenies): each
   // denied as given, or by a folder above it.
-  if (!outside.every((p) => writes.some((d) => d === p || inside(resolved(p), resolved(d))))) return "Claude's effective sandbox doesn't keep shell commands out of the files Threadbear runs by itself (the email watcher's scripts), so restricted shell tools are blocked. Remove the sandbox exception in Claude settings, or use Full access.";
+  // (A link in the list is there by its own name, so it's looked up by the
+  // folder it's in, never through to where it leads.)
+  const named = (p: string) => path.join(resolved(path.dirname(p)), path.basename(p));
+  if (!outside.every((p) => writes.some((d) => d === p || inside(named(p), resolved(d))))) return "Claude's effective sandbox doesn't keep shell commands out of the files Threadbear runs by itself (the email watcher's scripts), so restricted shell tools are blocked. Remove the sandbox exception in Claude settings, or use Full access.";
   const allowed = Array.isArray(filesystem.allowRead) ? filesystem.allowRead : [];
   if (allowed.some((p) => typeof p !== 'string' || !path.isAbsolute(p) || /^[/\\]{2}/.test(p) || /[*?[\]{}()!+@$%\\]/.test(p) || protectedPaths.secrets.some((s) => inside(resolved(s), resolved(p)) || inside(resolved(p), resolved(s))))) return fail;
   return undefined;

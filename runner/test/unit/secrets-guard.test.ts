@@ -272,23 +272,28 @@ test("the runner's own process puts a plain copy in a linked runner.json's place
   assert.equal(readRunnerJson(data).outsideHold, true);
   assert.ok(fs.lstatSync(path.join(data, 'runner.json')).isSymbolicLink());
   let told = 0;
-  ownRunnerJson();
-  after(disownRunnerJson);
-  try {
-    assert.equal(readRunnerJson(data).outsideHold, true);
-    assert.ok(!fs.lstatSync(path.join(data, 'runner.json')).isSymbolicLink());
-    assert.equal(fs.readFileSync(path.join(data, 'runner.json'), 'utf8'), '{"outsideHold":true}');
-    // Said once the log is there, for the one replaced before it was.
-    ownRunnerJson(() => told++);
-    assert.equal(told, 1);
-    // The file it pointed at is no longer the setting.
-    fs.writeFileSync(target, '{"outsideHold":false}');
-    assert.equal(readRunnerJson(data).outsideHold, true);
-    assert.equal(told, 1);
-    assert.deepEqual(protectedOutside(data), { trees: [], links: [] });
-  } finally {
-    disownRunnerJson();
-  }
+  // Another folder's runner changes nothing here.
+  ownRunnerJson(other, () => told++);
+  after(() => disownRunnerJson(other));
+  assert.equal(readRunnerJson(data).outsideHold, true);
+  assert.ok(fs.lstatSync(path.join(data, 'runner.json')).isSymbolicLink());
+  ownRunnerJson(data, () => told++);
+  after(() => disownRunnerJson(data));
+  assert.equal(readRunnerJson(data).outsideHold, true);
+  assert.ok(!fs.lstatSync(path.join(data, 'runner.json')).isSymbolicLink());
+  assert.equal(fs.readFileSync(path.join(data, 'runner.json'), 'utf8'), '{"outsideHold":true}');
+  assert.equal(told, 1);
+  // The file it pointed at is no longer the setting.
+  fs.writeFileSync(target, '{"outsideHold":false}');
+  assert.equal(readRunnerJson(data).outsideHold, true);
+  assert.equal(told, 1);
+  assert.deepEqual(protectedOutside(data), { trees: [], links: [] });
+  // A link to a file that doesn't read is left, and says why, as before.
+  fs.rmSync(path.join(data, 'runner.json'));
+  fs.writeFileSync(target, '{ nope');
+  fs.symlinkSync(target, path.join(data, 'runner.json'));
+  assert.throws(() => readRunnerJson(data), /isn't valid JSON/);
+  assert.ok(fs.lstatSync(path.join(data, 'runner.json')).isSymbolicLink());
 });
 
 // The same review: the email watcher's commands run by themselves, as the
@@ -333,11 +338,10 @@ test("the email watcher's scripts, and the folder they load from, can't be writt
 
 test('a mail script in a folder other work shares is protected as a file, and said to be', () => {
   const { data, other } = scratch();
-  // Inside a checkout, at its top or below.
+  // At the top of a checkout.
   const repo = path.join(other, 'repo');
   fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
-  fs.mkdirSync(path.join(repo, 'tools'));
-  fs.writeFileSync(path.join(repo, 'tools', 'fetch.sh'), '#!/bin/sh\n');
+  fs.writeFileSync(path.join(repo, 'fetch.sh'), '#!/bin/sh\n');
   // The folder the watcher's threads start in.
   const work = path.join(other, 'work');
   fs.mkdirSync(path.join(work, 'sub'), { recursive: true });
@@ -349,17 +353,58 @@ test('a mail script in a folder other work shares is protected as a file, and sa
   // A wrapper in a bin folder, where installs write.
   fs.mkdirSync(path.join(other, 'bin'));
   fs.writeFileSync(path.join(other, 'bin', 'python-shim'), '#!/bin/sh\nexec python3 "$@"\n');
-  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ defaults: { cwd: path.join(above, 'default') }, mailWatch: { folder: work, command: path.join(repo, 'tools', 'fetch.sh'), watchCommand: `sh ${path.join(work, 'bell.sh')}`, markCommand: `${path.join(other, 'bin', 'python-shim')} ${path.join(above, 'mark.sh')}` } }));
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ defaults: { cwd: path.join(above, 'default') }, mailWatch: { folder: work, command: path.join(repo, 'fetch.sh'), watchCommand: `sh ${path.join(work, 'bell.sh')}`, markCommand: `${path.join(other, 'bin', 'python-shim')} ${path.join(above, 'mark.sh')}` } }));
   const got = mailScriptProtection(data);
-  const scripts = [path.join(repo, 'tools', 'fetch.sh'), path.join(work, 'bell.sh'), path.join(above, 'mark.sh'), path.join(other, 'bin', 'python-shim')];
+  const scripts = [path.join(repo, 'fetch.sh'), path.join(work, 'bell.sh'), path.join(above, 'mark.sh'), path.join(other, 'bin', 'python-shim')];
   assert.deepEqual(got.shared.sort(), [...scripts].sort());
   assert.deepEqual(got.trees.sort(), [...scripts].sort());
   assert.deepEqual(got.unknown, []);
   for (const s of scripts) assert.ok(denySecrets('Write', { file_path: s }, data), s);
   assert.equal(denySecrets('Write', { file_path: path.join(repo, 'README.md') }, data), undefined);
-  assert.equal(denySecrets('Write', { file_path: path.join(repo, 'tools', 'other.sh') }, data), undefined);
   assert.equal(denySecrets('Write', { file_path: path.join(work, 'sub', 'notes.md') }, data), undefined);
   assert.equal(denySecrets('Write', { file_path: path.join(other, 'bin', 'new-tool') }, data), undefined);
+});
+
+// Gemini's review of the second cut: whether a folder is shared was read
+// from things a thread below Full access can make, so it could switch a
+// folder's protection off: a `.git` in a folder above, or the start folder
+// swapped for a link to the scripts' folder.
+test("a thread below Full access can't make a protected script folder count as shared", { skip: noLinks }, () => {
+  const { data, other } = scratch();
+  const mail = path.join(other, 'misc', 'mail-watch');
+  const start = path.join(other, 'start');
+  fs.mkdirSync(mail, { recursive: true });
+  fs.mkdirSync(start);
+  fs.writeFileSync(path.join(mail, 'fetch.py'), '# fetch\n');
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ defaults: { cwd: start }, mailWatch: { folder: start, command: `python3 ${path.join(mail, 'fetch.py')}` } }));
+  const holds = () => {
+    const got = mailScriptProtection(data);
+    assert.deepEqual(got.shared, []);
+    assert.ok(got.trees.includes(mail));
+    assert.ok(denySecrets('Write', { file_path: path.join(mail, 'json.py') }, data));
+  };
+  holds();
+  // A `.git` made in each folder above it (a file or a folder).
+  fs.writeFileSync(path.join(other, 'misc', '.git'), 'gitdir: x\n');
+  fs.mkdirSync(path.join(other, '.git'));
+  holds();
+  // The start folder swapped for a link to the scripts' folder.
+  fs.rmdirSync(start);
+  fs.symlinkSync(mail, start);
+  holds();
+});
+
+test('links that go round in a circle protect their own names, never the whole disk', { skip: noLinks }, () => {
+  const { data, other } = scratch();
+  const loop = path.join(other, 'mail', 'fetch.py');
+  fs.mkdirSync(path.dirname(loop));
+  fs.symlinkSync('fetch.py', loop);
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch: { command: `python3 ${loop}` } }));
+  const got = mailScriptProtection(data);
+  assert.deepEqual(got.links, [loop]);
+  assert.ok(got.trees.every((p) => p.startsWith(other + path.sep)), got.trees.join(' '));
+  assert.equal(denySecrets('Write', { file_path: path.join(other, 'notes.md') }, data), undefined);
+  assert.ok(inProtectedOutside(loop, data));
 });
 
 // Codex's and Gemini's reviews of the first fix: a config or a log a
@@ -409,14 +454,26 @@ test("a mail script named from the user's home, by a bare name, through links, o
   set({ command: `node ${path.join(userHome, 'hops', 'c.mjs')}` });
   got = mailScriptProtection(data, userHome);
   assert.deepEqual(got.links, [path.join(userHome, 'hops', 'c.mjs')]);
-  assert.deepEqual(got.trees.sort(), [real, path.join(real, 'b.mjs')].sort());
+  // And the folder of the name it runs by, which `$(dirname "$0")` is.
+  assert.deepEqual(got.trees.sort(), [real, path.join(real, 'b.mjs'), path.join(userHome, 'hops')].sort());
   assert.ok(inProtectedOutside(path.join(userHome, 'hops', 'c.mjs'), data, undefined, userHome));
   // Named before it's there: its name is denied, so nothing below Full makes it.
   set({ command: `python3 ${later}` });
   got = mailScriptProtection(data, userHome);
   assert.deepEqual(got.trees.sort(), [path.dirname(later), later].sort());
+  assert.deepEqual(got.unknown, []);
   assert.ok(inProtectedOutside(path.join(path.dirname(later), 'helper.py'), data, undefined, userHome));
-  assert.ok(inProtectedOutside(later, data, undefined, userHome));
+  // From the first folder that's missing, so none on the way can be made as a link to elsewhere.
+  const deep = path.join(other, 'not', 'yet', 'here', 'new.py');
+  set({ command: `python3 ${deep}` });
+  got = mailScriptProtection(data, userHome);
+  assert.deepEqual(got.trees.sort(), [path.join(other, 'not'), deep].sort());
+  // A name with `=` in it, and a path after one.
+  fs.mkdirSync(path.join(other, 'env=prod'));
+  fs.writeFileSync(path.join(other, 'env=prod', 'e.py'), '# e\n');
+  set({ command: `python3 ${path.join(other, 'env=prod', 'e.py')} --state=${path.join(real, 'b.mjs')}` });
+  got = mailScriptProtection(data, userHome);
+  assert.deepEqual(got.trees.sort(), [path.join(other, 'env=prod'), path.join(other, 'env=prod', 'e.py'), real, path.join(real, 'b.mjs')].sort());
   // A script outside the data folder that's a link into it: the link still counts.
   fs.mkdirSync(path.join(data, 'mail'));
   fs.writeFileSync(path.join(data, 'mail', 'in.py'), '# in\n');
@@ -424,7 +481,7 @@ test("a mail script named from the user's home, by a bare name, through links, o
   set({ command: `python3 ${path.join(userHome, 'hops', 'in.py')}` });
   got = mailScriptProtection(data, userHome);
   assert.deepEqual(got.links, [path.join(userHome, 'hops', 'in.py')]);
-  assert.deepEqual(got.trees, []);
+  assert.deepEqual(got.trees, [path.join(userHome, 'hops')]);
 });
 
 test("a mail command no script is found in is said to be unknown", () => {
@@ -449,4 +506,18 @@ test('the effective sandbox must deny writing what the runner runs outside its f
   // A CLI that folds a file into the folder above it still denies it.
   assert.equal(unsafeSecretsSandbox(settings([path.dirname(script)]), data, [], outside), undefined);
   assert.ok(unsafeSecretsSandbox(settings([script]), data, [], outside));
+});
+
+test('the effective sandbox must deny a link on the way by its own name, not only where it leads', { skip: noLinks }, () => {
+  const { data, other } = scratch();
+  fs.mkdirSync(path.join(other, 'v1'));
+  fs.writeFileSync(path.join(other, 'v1', 'fetch.sh'), '#!/bin/sh\n');
+  const current = path.join(other, 'current');
+  fs.symlinkSync(path.join(other, 'v1'), current);
+  fs.writeFileSync(path.join(data, 'runner.json'), JSON.stringify({ mailWatch: { command: path.join(current, 'fetch.sh') } }));
+  const outside = outsideDenies('darwin', data);
+  assert.ok(outside.includes(current));
+  const settings = (deny: string[]) => ({ sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { denyRead: protectedRunnerPaths(data).secrets, denyWrite: [data, ...deny], allowRead: [] } } });
+  assert.equal(unsafeSecretsSandbox(settings(outside), data, [], outside), undefined);
+  assert.ok(unsafeSecretsSandbox(settings(outside.filter((p) => p !== current)), data, [], outside), 'the folder it leads to being denied is not enough');
 });

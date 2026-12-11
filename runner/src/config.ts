@@ -401,33 +401,28 @@ const lastGoodRunnerJson = new Map<string, string>();
 // process (main.ts calls ownRunnerJson) therefore puts a plain copy of
 // what it read in the link's place, as any write of runner.json already
 // did (the rename in writeRunnerJson replaces the link), and from then on
-// the settings are the file in the data folder. `tb` and tests leave a
-// link alone. `told`: called once for each link replaced.
-let ownsRunnerJson = false;
-let unlinked = 0;
-let toldUnlinked: (() => void) | undefined;
-export function ownRunnerJson(told?: () => void): void {
-  ownsRunnerJson = true;
-  if (told) {
-    toldUnlinked = told;
-    for (; unlinked > 0; unlinked--) told();
-  }
+// the settings are the file in the data folder. Only for the data folder
+// it owns, once it holds that folder's lock (a second runner that finds it
+// taken changes nothing); `tb` and tests leave a link alone. `told`: called
+// for each link replaced.
+const ownedHomes = new Map<string, () => void>();
+export function ownRunnerJson(home: string, told: () => void = () => {}): void {
+  ownedHomes.set(home, told);
 }
-export function disownRunnerJson(): void {
-  ownsRunnerJson = false;
-  toldUnlinked = undefined;
-  unlinked = 0;
+export function disownRunnerJson(home: string): void {
+  ownedHomes.delete(home);
 }
 
-function replaceLink(file: string, text: string): void {
+function replaceLink(home: string, file: string, text: string): void {
+  const told = ownedHomes.get(home);
+  if (!told) return;
   try {
     if (!fs.lstatSync(file).isSymbolicLink()) return;
     atomicWriteFileSync(file, text);
   } catch {
     return; // can't be written here: it stays a link, read as before
   }
-  if (toldUnlinked) toldUnlinked();
-  else unlinked++;
+  told();
 }
 
 // runner.json, or {} when there's none yet. Throws RunnerJsonError when it's
@@ -462,7 +457,7 @@ export function readRunnerJson(home: string): RunnerJson {
   }
   if (!json || typeof json !== 'object' || Array.isArray(json)) throw new RunnerJsonError(file, 'it holds JSON, but not an object in { }');
   lastGoodRunnerJson.set(home, text);
-  if (ownsRunnerJson) replaceLink(file, text);
+  replaceLink(home, file, text);
   return json as RunnerJson;
 }
 

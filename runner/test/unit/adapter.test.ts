@@ -33,7 +33,7 @@ test('"Always allow" keeps only allow rules, scoped to the session', () => {
 // A stand-in for the SDK's query(): records the options and the messages
 // sent, and lets the test call canUseTool.
 function fakeQuery() {
-  const state: { options?: any; sent: any[]; flags: unknown[]; models?: any[]; close?: () => void; frame?: (f: unknown) => Promise<void>; nativeSandbox?: Record<string, unknown>; holdSandbox?: boolean; sandboxWaiters: (() => void)[] } = { sent: [], flags: [], sandboxWaiters: [] };
+  const state: { options?: any; sent: any[]; flags: unknown[]; models?: any[]; close?: () => void; frame?: (f: unknown) => Promise<void>; nativeSandbox?: Record<string, unknown>; failFlags?: number; holdSandbox?: boolean; sandboxWaiters: (() => void)[] } = { sent: [], flags: [], sandboxWaiters: [] };
   const fn = ((args: { prompt: AsyncIterable<any>; options: any }) => {
     state.options = args.options;
     let stop!: () => void;
@@ -66,6 +66,7 @@ function fakeQuery() {
       setModel: async () => undefined,
       setPermissionMode: async () => undefined,
       applyFlagSettings: async (s: unknown) => {
+        if (state.failFlags) { state.failFlags--; throw new Error('not applied'); }
         state.flags.push(s);
         const sandbox = (s as { sandbox?: Record<string, unknown> }).sandbox;
         if (sandbox) { state.nativeSandbox = sandbox; if (state.holdSandbox) await new Promise<void>((r) => state.sandboxWaiters.push(r)); }
@@ -1424,10 +1425,16 @@ test("below Full no shell or edit may write the email watcher's scripts or a lin
   fs.writeFileSync(later, '#!/bin/sh\n');
   fs.writeFileSync(target, JSON.stringify({ mailWatch: { command: script, watchCommand: later } }));
   const before = state.flags.length;
+  // A CLI that doesn't take the new list refuses that call, and the next tries again.
+  state.failFlags = 1;
+  const failed = await hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'b0', tool_input: { command: 'echo hi' } });
+  assert.equal(failed?.hookSpecificOutput?.permissionDecision, 'deny');
+  assert.equal(state.flags.length, before);
   const shell = await hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'b1', tool_input: { command: 'echo hi' } });
   assert.notEqual(shell?.hookSpecificOutput?.permissionDecision, 'deny');
   assert.equal(state.flags.length, before + 1, 'the sandbox was told once');
-  for (const p of [later, path.dirname(later), script]) assert.ok(state.nativeSandbox.filesystem.denyWrite.includes(p), p);
+  const told = (state.nativeSandbox as { filesystem: { denyWrite: string[] } }).filesystem.denyWrite;
+  for (const p of [later, path.dirname(later), script]) assert.ok(told.includes(p), p);
   await hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'b2', tool_input: { command: 'echo hi' } });
   assert.equal(state.flags.length, before + 1, 'and not again while nothing changes');
   state.close!();

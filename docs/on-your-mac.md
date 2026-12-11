@@ -1048,7 +1048,7 @@ output cannot renew image work. Rejected oversized output imports no images.
   of outcomes on stdin, so your script can stamp status labels back in your
   mailbox. Threads below Full access can't change the scripts those
   commands name, or anything in a script's folder (unless other work shares
-  the folder: your home, a git checkout, a `bin` folder, the folder threads
+  the folder: your home, the top of a git checkout, a `bin` folder, the folder threads
   start in; then only the file), so keep them in a folder of their own and
   name each by its full path. The runner holds no mail
   login and reads no mailbox itself. Automated CI/build run notifications
