@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FakeClock } from '../../src/clock.ts';
 import { nullLogger } from '../../src/log.ts';
-import { LivePagesStore, livePageMethods, pageSource, type HostedPage, type LivePage } from '../../src/live-pages-store.ts';
+import { LivePagesStore, livePageMethods, pageSource, wireLivePages, type HostedPage, type LivePage } from '../../src/live-pages-store.ts';
 import { pagesInEvent, PIN_TOOL } from '../../src/share-images.ts';
 import type { Notification } from '../../src/runner.ts';
 import { tmpDir } from '../helpers/tmp.ts';
@@ -246,19 +246,29 @@ test('live pages: the requests check what they are given', async () => {
   assert.deepEqual(s.store.list(), []);
 });
 
-test('live pages: runner.pin notifies onPinnedPage for HTML files regardless of provider', async () => {
+test('live pages: wireLivePages records pinned HTML pages from runner.pin into the store', async () => {
   const { makeHarness } = await import('../helpers/fakes.ts');
   const dir = fs.realpathSync(tmpDir());
   const html = path.join(dir, 'demo.html');
+  const secondHtml = path.join(dir, 'second.html');
   const md = path.join(dir, 'notes.md');
   fs.writeFileSync(html, '<!doctype html><p>hi</p>');
+  fs.writeFileSync(secondHtml, '<!doctype html><p>two</p>');
   fs.writeFileSync(md, '# hi');
   const h = makeHarness();
-  const got: { threadId: string; path: string; title?: string }[] = [];
-  h.runner.onPinnedPage = (threadId, page) => got.push({ threadId, ...page });
   const { thread } = h.runner.create({ cwd: dir, text: 'Pin test' });
+  const s = setup({ dir, threads: { [thread.id]: { title: 'Pin test', projects: [] } } });
+  let on = true;
+  wireLivePages(h.runner, s.store, () => on);
   await h.runner.pin(thread.id, { path: html, title: 'Demo page' });
   await h.runner.pin(thread.id, { path: md, title: 'Notes' });
   await h.runner.pin(thread.id, { url: 'https://example.com', title: 'Link' });
-  assert.deepEqual(got, [{ threadId: thread.id, path: html, title: 'Demo page' }]);
+  const row = only(s.store.list());
+  assert.equal(row.path, html);
+  assert.equal(row.title, 'Demo page');
+  assert.equal(row.shownByAgent, true);
+  assert.deepEqual(row.threads, [{ id: thread.id, title: 'Pin test' }]);
+  on = false;
+  await h.runner.pin(thread.id, { path: secondHtml, title: 'Ignored while off' });
+  assert.equal(s.store.list().length, 1);
 });

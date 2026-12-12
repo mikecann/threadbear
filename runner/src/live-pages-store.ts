@@ -18,9 +18,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Clock, TimerHandle } from './clock.ts';
 import type { Logger } from './log.ts';
-import type { Notification } from './runner.ts';
-import { ErrorCode, RpcError } from './protocol.ts';
+import type { Notification, Runner } from './runner.ts';
+import { ErrorCode, RpcError, type PersistedEvent } from './protocol.ts';
 import { atomicWriteFileSync, readJsonSync } from './fsutil.ts';
+import { pagesInEvent, PIN_TOOL } from './share-images.ts';
 
 export type PageVisibility = 'private' | 'public';
 
@@ -397,4 +398,34 @@ export function livePageMethods(store: LivePagesStore, on: () => boolean = () =>
       return { forgotten: on() && store.forget(p.id) };
     },
   };
+}
+
+// Wires a Runner's shown-page signals (replies, pins from any provider,
+// visibility changes) into LivePagesStore.
+export function wireLivePages(
+  runner: Pick<Runner, 'onPinnedPage' | 'onNotification' | 'peek'>,
+  store: LivePagesStore,
+  on: () => boolean = () => true,
+): void {
+  runner.onPinnedPage = (threadId, page) => {
+    if (on()) store.shown(threadId, [page]);
+  };
+  runner.onNotification((n) => {
+    if (!on()) return;
+    if (n.method === 'thread.event') {
+      const e = n.params.event as PersistedEvent;
+      // Most events can't show one: a reply naming no .htm file, any tool but pin.
+      if (!(e.type === 'assistant.text' && /\.html?/i.test(e.text)) && !(e.type === 'tool.call' && e.name === PIN_TOOL)) return;
+      let cwd: string | undefined;
+      try {
+        cwd = runner.peek(n.params.threadId).cwd;
+      } catch {
+        cwd = undefined;
+      }
+      const pages = pagesInEvent(e, cwd);
+      if (pages.length) store.shown(n.params.threadId, pages);
+    } else if (n.method === 'artifacts.visibilityChanged') {
+      store.visibilityChanged(n.params.slug, n.params.visibility);
+    }
+  });
 }

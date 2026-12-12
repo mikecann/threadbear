@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { pagesInEvent, PIN_TOOL, readShareImage } from './share-images.ts';
+import { readShareImage } from './share-images.ts';
 import { CallerGate } from './rpc-gate.ts';
 import { MARK_NAMES, ownThreadMarks, threadOfSocket } from './peer.ts';
 import { threadKey as makeThreadKey } from './rpc-auth.ts';
@@ -56,7 +56,7 @@ import { Reinstaller } from './reinstall.ts';
 import { MacScreen } from './mac-screen.ts';
 import { Projects, drainProjectMethods, projectMethods } from './projects.ts';
 import { ProjectTaskStore, drainTaskMethods, taskMethods, type TasksSource } from './project-tasks-store.ts';
-import { LivePagesStore, livePageMethods, type HostedPage } from './live-pages-store.ts';
+import { LivePagesStore, livePageMethods, wireLivePages, type HostedPage } from './live-pages-store.ts';
 import { Coordinators, coordinatorMethods } from './coordinators.ts';
 import { Librarian, librarianMethods } from './librarian.ts';
 import { ConnectorsMonitor, connectorsMethods } from './connectors.ts';
@@ -134,7 +134,7 @@ import type { RemoteThreads } from './thread-index.ts';
 import { elsewhereInInbox } from './inbox-empty.ts';
 import { FarReports, ROWS as FAR_ROWS, TICK_MS as FAR_TICK_MS, type FarRow } from './far-reports.ts';
 import { ceilingMode, higherMode, lowerMode } from './runner/ceiling.ts';
-import { EFFORT_LEVELS, ErrorCode, RpcError, isPermissionMode, type EffortLevel, type PermissionMode , type PersistedEvent } from './protocol.ts';
+import { EFFORT_LEVELS, ErrorCode, RpcError, isPermissionMode, type EffortLevel, type PermissionMode } from './protocol.ts';
 import { ArtifactWatches } from './artifact-watch.ts';
 
 // Tells launch.mjs this runner calls its listening() hook (release.ts), so
@@ -1382,25 +1382,7 @@ async function main(): Promise<void> {
   };
   // Pages an agent shows (a reply's ![title](page.html), a pinned .html)
   // go on the Live pages list with their thread, opened or not.
-  runner.onPinnedPage = (threadId, page) => {
-    if (livePagesOn()) livePages.shown(threadId, [page]);
-  };
-  runner.onNotification((n) => {
-    if (!livePagesOn()) return;
-    if (n.method === 'thread.event') {
-      const e = n.params.event as PersistedEvent;
-      // Most events can't show one: a reply naming no .htm file, any tool but pin.
-      if (!(e.type === 'assistant.text' && /\.html?/i.test(e.text)) && !(e.type === 'tool.call' && e.name === PIN_TOOL)) return;
-      let cwd: string | undefined;
-      try {
-        cwd = runner.peek(n.params.threadId).cwd;
-      } catch {
-        cwd = undefined;
-      }
-      const pages = pagesInEvent(e, cwd);
-      if (pages.length) livePages.shown(n.params.threadId, pages);
-    } else if (n.method === 'artifacts.visibilityChanged') livePages.visibilityChanged(n.params.slug, n.params.visibility);
-  });
+  wireLivePages(runner, livePages, livePagesOn);
   // Counts only, and off unless runner.json asks (src/secret-check.ts).
   const secretCheck = new SecretCheck({ home: cfg.home, enabled: cfg.secretCheck === true, log });
   if (secretCheck.on) {
