@@ -142,7 +142,8 @@ Feature: Live pages
   @livepages.page
   Scenario: With the experiment off there is no button, no panel and no group
     When I open the thread "Add dark mode to the dashboard"
-    Then the right rail has a "Files" button
+    Then the runner says the Live pages experiment is off
+    And the right rail has a "Files" button
     And the activity bar has no "Live pages" button
     And the right rail has no "This project's live pages" button
     When I ask for the Live pages page

@@ -131,8 +131,8 @@ Then('the page file {string} is open in a tab beside the thread', async function
   });
 });
 
-Then('the activity bar has no {string} button', async function (this: ThreadbearWorld, title: string) {
-  await this.until(`no ${title} button in the activity bar`, (d) => Boolean(d.rails) && Boolean(pages(d)?.loaded) && !d.rails!.activity.some((b) => b.title === title));
+Then('the runner says the Live pages experiment is off', async function (this: ThreadbearWorld) {
+  await this.until('the Live pages experiment off', (d) => pages(d)?.loaded === true && pages(d)?.on === false);
 });
 
 Then("the project's Live pages panel lists only {string}", async function (this: ThreadbearWorld, titles: string) {

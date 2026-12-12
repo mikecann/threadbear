@@ -38,6 +38,12 @@ When('I click {string} at the foot of the activity bar', async function (this: T
   await this.app.do({ cmd: 'click', tipPrefix: `${title}\n` });
 });
 
+Then('the activity bar has no {string} button', async function (this: ThreadbearWorld, title: string) {
+  const bar = await this.until('the activity bar drawn', (d) =>
+    d.rails?.activity.some((button) => button.title === 'Updates') && d.rails.activity);
+  assert.ok(!bar.some((button) => button.title === title), `the activity bar has a ${title} button`);
+});
+
 When('I open the {word} panel', async function (this: ThreadbearWorld, name: string) {
   await this.until(`${name} in the activity bar`, (d) => d.rails?.activity.some((b) => b.title === name));
   await this.app.do({ cmd: 'click', tipPrefix: `${name}\n` });
