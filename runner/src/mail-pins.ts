@@ -414,6 +414,9 @@ export class MailPins {
     } catch {
       return;
     }
+    // Names are written with `/` (`tb/mail`); on Windows a call says
+    // `tb\mail`, doubled once JSON-quoted.
+    if (path.sep === '\\') text = text.replace(/\\+/g, '/');
     if (!this.names().some((n) => text.includes(n))) return;
     const now = this.now();
     for (const [k, c] of this.fullCalls) if ((c.end ?? c.start) < now - FULL_CALL_MAX_MS) this.fullCalls.delete(k);
