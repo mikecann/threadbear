@@ -264,6 +264,12 @@ async fn run(
     if cmd["cmd"] == "swipe" {
         return crate::row_swipe::swipe_command(&weak, window, cmd, cx).await;
     }
+    // A smooth scroll at a point, as a trackpad's: `dy` points over `steps`
+    // a sixtieth of a second apart, for a clip that has to scroll down a
+    // page (`point`'s scrollY jumps there in one go).
+    if cmd["cmd"] == "wheel" {
+        return wheel_command(window, cmd, cx).await;
+    }
     if cmd["cmd"] == "row-drag" {
         return crate::row_swipe::row_drag_command(&weak, window, cmd, cx).await;
     }
@@ -2232,6 +2238,48 @@ fn clicked(ok: &str, before: &[String], window: &mut Window, cx: &mut App) -> St
 
 /// `click-at`'s presses: the pointer moved there, then each press with its
 /// count, as a real double-click's second carries 2.
+/// `wheel`: {"cmd":"wheel","x":..,"y":..,"dy":-600,"steps":30}, negative
+/// `dy` to go down the page.
+async fn wheel_command(
+    window: AnyWindowHandle,
+    cmd: &Value,
+    cx: &mut AsyncApp,
+) -> Result<Value, String> {
+    let (Some(x), Some(y)) = (cmd["x"].as_f64(), cmd["y"].as_f64()) else {
+        return Err("needs x and y".into());
+    };
+    let dy = cmd["dy"].as_f64().ok_or("needs dy")?;
+    let steps = cmd["steps"].as_u64().unwrap_or(30).clamp(1, 600);
+    let at = point(px(x as f32), px(y as f32));
+    for n in 0..steps {
+        // Eased in and out, so it starts and stops as a finger's would.
+        let (a, b) = (n as f64 / steps as f64, (n + 1) as f64 / steps as f64);
+        let ease = |t: f64| 0.5 - 0.5 * (std::f64::consts::PI * t).cos();
+        let step = dy * (ease(b) - ease(a));
+        cx.update_window(window, |_, window, cx| {
+            crate::thread::scripted_input(|| {
+                if n == 0 {
+                    window.pointer_move(at, None, cx);
+                }
+                let event = ScrollEvent {
+                    position: at,
+                    delta: ScrollDelta::Pixels(point(px(0.), px(step as f32))),
+                    modifiers: Modifiers::default(),
+                    touch_phase: TouchPhase::Moved,
+                    source: ScrollSource::Pointer,
+                };
+                window.dispatch_event(event.to_platform_input(), cx);
+                window.render_frame(cx);
+            });
+        })
+        .map_err(|e| e.to_string())?;
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(16))
+            .await;
+    }
+    Ok(json!(format!("wheel ok {dy}")))
+}
+
 fn click_at(
     window: &mut Window,
     at: Point<Pixels>,
