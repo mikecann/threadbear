@@ -1195,6 +1195,7 @@ export class Runner {
   reachable: Reachable;
   lastNetworkDisruptionAt?: number;
   checkClockJump?: () => void;
+  onPinnedPage?: (threadId: string, page: { path: string; title?: string }) => void;
   appRestartAsked?: (threadId: string) => void;
   awaitingAppRestart?: (threadId: string) => boolean;
   appRestartWant?: (threadId: string) => { commit?: string; short?: string } | undefined;

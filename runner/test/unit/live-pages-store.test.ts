@@ -245,3 +245,20 @@ test('live pages: the requests check what they are given', async () => {
   assert.deepEqual(off['artifacts.list']({}), { on: false, pages: [] });
   assert.deepEqual(s.store.list(), []);
 });
+
+test('live pages: runner.pin notifies onPinnedPage for HTML files regardless of provider', async () => {
+  const { makeHarness } = await import('../helpers/fakes.ts');
+  const dir = fs.realpathSync(tmpDir());
+  const html = path.join(dir, 'demo.html');
+  const md = path.join(dir, 'notes.md');
+  fs.writeFileSync(html, '<!doctype html><p>hi</p>');
+  fs.writeFileSync(md, '# hi');
+  const h = makeHarness();
+  const got: { threadId: string; path: string; title?: string }[] = [];
+  h.runner.onPinnedPage = (threadId, page) => got.push({ threadId, ...page });
+  const { thread } = h.runner.create({ cwd: dir, text: 'Pin test' });
+  await h.runner.pin(thread.id, { path: html, title: 'Demo page' });
+  await h.runner.pin(thread.id, { path: md, title: 'Notes' });
+  await h.runner.pin(thread.id, { url: 'https://example.com', title: 'Link' });
+  assert.deepEqual(got, [{ threadId: thread.id, path: html, title: 'Demo page' }]);
+});

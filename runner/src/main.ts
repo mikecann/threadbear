@@ -1382,6 +1382,9 @@ async function main(): Promise<void> {
   };
   // Pages an agent shows (a reply's ![title](page.html), a pinned .html)
   // go on the Live pages list with their thread, opened or not.
+  runner.onPinnedPage = (threadId, page) => {
+    if (livePagesOn()) livePages.shown(threadId, [page]);
+  };
   runner.onNotification((n) => {
     if (!livePagesOn()) return;
     if (n.method === 'thread.event') {
