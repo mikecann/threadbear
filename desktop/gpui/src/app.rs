@@ -2302,6 +2302,10 @@ impl Threadbear {
         let Some(summary) = self.threads.get(&id).cloned() else {
             return;
         };
+        // A menu still up (the ... menu, a row's) closes, as a click outside
+        // it would: the new thread's message box takes the keyboard below, so
+        // Escape could no longer reach it (Next Inbox Thread, bug hunt 11 Dec).
+        self.sidebar.menu = None;
         // Another runner's thread: its logins fill the pickers once they've
         // come (`openClient`'s `loadRelayLogins`).
         if let Some(runner) = summary.runner_id.clone() {
