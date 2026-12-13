@@ -1045,14 +1045,14 @@ function defaultSkillRoots(claudeMainDir?: string, codexMainDir?: string, homeDi
 
 // A snapshot's folders and files are read-only (so a server can't write into
 // its own PLUGIN_ROOT, Python's __pycache__ included) until it's removed.
-function lockTree(dir: string): void {
+function lockTree(dir: string, lockSelf = true): void {
   for (const name of fs.readdirSync(dir)) {
     const p = path.join(dir, name);
     const st = fs.lstatSync(p);
     if (st.isDirectory()) lockTree(p);
     else if (st.isFile()) fs.chmodSync(p, st.mode & 0o111 ? 0o500 : 0o400);
   }
-  fs.chmodSync(dir, 0o500);
+  if (lockSelf) fs.chmodSync(dir, 0o500);
 }
 
 function removeTree(dir: string): void {
@@ -1191,9 +1191,9 @@ export class AgentPluginsStore {
         }
         removeTree(dest);
       }
-      // Read-only before it's in place, so it's never there writable.
-      lockTree(tmp);
+      lockTree(tmp, false);
       fs.renameSync(tmp, dest);
+      fs.chmodSync(dest, 0o500);
       return expected;
     } catch (e) {
       if (fs.existsSync(tmp)) removeTree(tmp);
