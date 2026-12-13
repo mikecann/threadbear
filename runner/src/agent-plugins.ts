@@ -1193,7 +1193,14 @@ export class AgentPluginsStore {
       }
       lockTree(tmp, false);
       fs.renameSync(tmp, dest);
-      fs.chmodSync(dest, 0o500);
+      try {
+        fs.chmodSync(dest, 0o500);
+      } catch (e) {
+        try {
+          removeTree(dest);
+        } catch {}
+        throw e;
+      }
       return expected;
     } catch (e) {
       if (fs.existsSync(tmp)) removeTree(tmp);
