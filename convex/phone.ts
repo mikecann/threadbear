@@ -108,7 +108,7 @@ type PhoneThread = Infer<typeof row>;
 type ProjectOwners = (id: string) => Promise<string | undefined | null>;
 const OWNER_LOOKUPS = 1000;
 
-function projectOwners(ctx: QueryCtx): ProjectOwners {
+export function projectOwners(ctx: QueryCtx): ProjectOwners {
   const seen = new Map<string, Promise<string | undefined | null>>();
   let heads: Promise<boolean> | undefined;
   const owner = async (id: string) => {
@@ -152,7 +152,7 @@ async function ownProjectRefs(out: Record<string, unknown>, runnerId: string, ow
   }
 }
 
-async function stripThread(doc: Doc<'threads'>, owners: ProjectOwners): Promise<PhoneThread> {
+export async function stripThread(doc: Doc<'threads'>, owners: ProjectOwners): Promise<PhoneThread> {
   const out: Record<string, unknown> = {};
   for (const [k, value] of Object.entries(doc)) if (PHONE_THREAD_KEYS.has(k) && value !== undefined) out[k] = value;
   // Out of its list for a runner key's cap (sync.ts upsertThreads): shown where it belongs.
@@ -524,53 +524,59 @@ export const messages = query({
   // uploaded pictures (API 8), so Mike's page shows what the shared one
   // does, and any thread's reply and pinned pictures (API 24).
   returns: v.object({ messages: v.array(pageMessage), hasMore: v.boolean(), images: v.optional(v.array(phoneImage)) }),
-  handler: async (ctx, { token, threadId, beforeSeq, limit, tools, noImages, notes: withNotes }) => {
+  handler: async (ctx, { token, ...page }) => {
     await checkPhoneToken(ctx, token);
-    const want = pageLimit(limit, PAGE_DEFAULT, beforeSeq === undefined ? PAGE_MAX_LIVE : PAGE_MAX_CHUNK);
-    const out: { seq: number; role: 'user' | 'assistant' | 'tool' | 'note'; text: string; origin?: string; toolKind?: string; summary?: boolean; turn?: string; buttons?: Doc<'messages'>['buttons']; answers?: Doc<'messages'>['answers']; wakeReason?: string; at: string }[] = [];
-    const q = ctx.db
-      .query('messages')
-      .withIndex('by_thread_seq', (x) => (beforeSeq === undefined ? x.eq('threadId', threadId) : x.eq('threadId', threadId).lt('seq', beforeSeq)))
-      .order('desc');
-    // Read as far as the page needs and no further, and never more than one row
-    // past the page and the tool rows it may look past, whatever was asked.
-    const most = want + 1 + (tools ? 0 : TOOL_ROWS_SKIPPED);
-    let read = 0;
-    let bytes = 0;
-    let hasMore = false;
-    let notes = 0;
-    for await (const m of q) {
-      // A login's note (API 78) goes only to an app that asks for them
-      // (`notes`, API 79): one built before can't read the role. For the
-      // rest it's looked past without counting as one of the page's rows:
-      // counted, a page asked for under a few notes came back empty saying
-      // there was more, with no row to page from (Codex's review, 13 Nov).
-      if (m.role === 'note' && !withNotes) {
-        if (++notes > NOTE_ROWS_SKIPPED || (bytes += docBytes(m)) > PAGE_BYTES) {
-          hasMore = true;
-          break;
-        }
-        continue;
-      }
-      // And bytes: a page of big rows stops short, saying there's more, rather than going past what a query may read.
-      if (++read > most || (bytes += docBytes(m)) > PAGE_BYTES) {
-        hasMore = true;
-        break;
-      }
-      if (m.role === 'tool' && !tools) continue;
-      if (out.length >= want) {
-        hasMore = true;
-        break;
-      }
-      out.push({ seq: m.seq, role: m.role, text: m.text, ...(m.origin ? { origin: m.origin } : {}), ...(m.toolKind ? { toolKind: m.toolKind } : {}), ...(m.summary ? { summary: true } : {}), ...(m.plan ? { plan: true } : {}), ...(m.plan && m.planDecision ? { planDecision: m.planDecision } : {}), ...(m.turn ? { turn: m.turn } : {}), ...(m.wokeBy ? { wokeBy: m.wokeBy } : {}), ...(m.buttons?.length ? { buttons: m.buttons } : {}), ...(m.answers?.length ? { answers: m.answers } : {}), ...(m.origin === 'runner' && m.wakeReason ? { wakeReason: m.wakeReason } : {}), at: m.at });
-    }
-    out.reverse();
-    const from = hasMore || beforeSeq !== undefined ? out[0]?.seq ?? 0 : 0;
-    // The page's pictures only: an older page's stop where the next page starts.
-    const images = tools && !noImages && out.length ? [...(await imagesFrom(ctx, threadId, from, beforeSeq)), ...(await replyImagesFrom(ctx, threadId, from, beforeSeq))] : [];
-    return { messages: out, hasMore, ...(images.length ? { images } : {}) };
+    return messagePage(ctx, page);
   },
 });
+
+// phone:messages without the token check, which its callers do first: the
+// phone's and website's page, and the MCP read_thread tool's (mcpThreads.ts).
+export async function messagePage(ctx: QueryCtx, { threadId, beforeSeq, limit, tools, noImages, notes: withNotes }: { threadId: string; beforeSeq?: number; limit?: number; tools?: boolean; noImages?: boolean; notes?: boolean }) {
+  const want = pageLimit(limit, PAGE_DEFAULT, beforeSeq === undefined ? PAGE_MAX_LIVE : PAGE_MAX_CHUNK);
+  const out: { seq: number; role: 'user' | 'assistant' | 'tool' | 'note'; text: string; origin?: string; toolKind?: string; summary?: boolean; turn?: string; buttons?: Doc<'messages'>['buttons']; answers?: Doc<'messages'>['answers']; wakeReason?: string; at: string }[] = [];
+  const q = ctx.db
+    .query('messages')
+    .withIndex('by_thread_seq', (x) => (beforeSeq === undefined ? x.eq('threadId', threadId) : x.eq('threadId', threadId).lt('seq', beforeSeq)))
+    .order('desc');
+  // Read as far as the page needs and no further, and never more than one row
+  // past the page and the tool rows it may look past, whatever was asked.
+  const most = want + 1 + (tools ? 0 : TOOL_ROWS_SKIPPED);
+  let read = 0;
+  let bytes = 0;
+  let hasMore = false;
+  let notes = 0;
+  for await (const m of q) {
+    // A login's note (API 78) goes only to an app that asks for them
+    // (`notes`, API 79): one built before can't read the role. For the
+    // rest it's looked past without counting as one of the page's rows:
+    // counted, a page asked for under a few notes came back empty saying
+    // there was more, with no row to page from (Codex's review, 13 Nov).
+    if (m.role === 'note' && !withNotes) {
+      if (++notes > NOTE_ROWS_SKIPPED || (bytes += docBytes(m)) > PAGE_BYTES) {
+        hasMore = true;
+        break;
+      }
+      continue;
+    }
+    // And bytes: a page of big rows stops short, saying there's more, rather than going past what a query may read.
+    if (++read > most || (bytes += docBytes(m)) > PAGE_BYTES) {
+      hasMore = true;
+      break;
+    }
+    if (m.role === 'tool' && !tools) continue;
+    if (out.length >= want) {
+      hasMore = true;
+      break;
+    }
+    out.push({ seq: m.seq, role: m.role, text: m.text, ...(m.origin ? { origin: m.origin } : {}), ...(m.toolKind ? { toolKind: m.toolKind } : {}), ...(m.summary ? { summary: true } : {}), ...(m.plan ? { plan: true } : {}), ...(m.plan && m.planDecision ? { planDecision: m.planDecision } : {}), ...(m.turn ? { turn: m.turn } : {}), ...(m.wokeBy ? { wokeBy: m.wokeBy } : {}), ...(m.buttons?.length ? { buttons: m.buttons } : {}), ...(m.answers?.length ? { answers: m.answers } : {}), ...(m.origin === 'runner' && m.wakeReason ? { wakeReason: m.wakeReason } : {}), at: m.at });
+  }
+  out.reverse();
+  const from = hasMore || beforeSeq !== undefined ? out[0]?.seq ?? 0 : 0;
+  // The page's pictures only: an older page's stop where the next page starts.
+  const images = tools && !noImages && out.length ? [...(await imagesFrom(ctx, threadId, from, beforeSeq)), ...(await replyImagesFrom(ctx, threadId, from, beforeSeq))] : [];
+  return { messages: out, hasMore, ...(images.length ? { images } : {}) };
+}
 
 // A thread's pictures from a seq on (API 37), live, on their own: a picture can
 // finish uploading after the row it belongs to has left a client's live tail,
@@ -1986,7 +1992,7 @@ async function knownRunner(ctx: QueryCtx, runnerId: string): Promise<string> {
 // issuerTokenId so only that token can take it back (cancel), and so its
 // runner runs it only while that token is still good (commandSender.ts senderGone).
 // Each counts against SEND_LIMITS, checked before anything else here.
-async function queue(ctx: MutationCtx, issuer: Id<'tokens'>, runnerId: string, kind: 'send' | 'respond' | 'update' | 'create' | 'page' | 'share' | 'schedule' | 'picture' | 'press' | 'slashCommands' | 'interrupt' | 'designReviews' | 'respondReview', threadId: string | undefined, args: Record<string, unknown>) {
+export async function queue(ctx: MutationCtx, issuer: Id<'tokens'>, runnerId: string, kind: 'send' | 'respond' | 'update' | 'create' | 'page' | 'share' | 'schedule' | 'picture' | 'press' | 'slashCommands' | 'interrupt' | 'designReviews' | 'respondReview', threadId: string | undefined, args: Record<string, unknown>) {
   const limits = limitKeys('send', issuer, SEND_LIMITS);
   await withinLimits(ctx, limits, 'Too many sent');
   let n = 0;

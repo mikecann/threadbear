@@ -52,6 +52,11 @@
       "count": 3
     }
   },
+  "convex/mcp.ts": {
+    "machines/no-brand-bypass": {
+      "count": 1
+    }
+  },
   "convex/memorySync.ts": {
     "@convex-dev/explicit-table-ids": {
       "count": 3
