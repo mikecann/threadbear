@@ -94,10 +94,11 @@ export function needsFromTool(input: unknown): Needs | undefined {
     const why = clipText(r.why, MAX_ACTION);
     if (why) ask.why = why;
     // Old records can have just a label. New answers use { label, does }: does says
-    // what happens if Mike picks it, drawn under its label on the card.
+    // what happens if Mike picks it, drawn under its label on the card. An
+    // answer the agent already built adds built, kept as optionBuilt below.
     const answers = (Array.isArray(r.options) ? r.options : [])
-      .map((o) => (o && typeof o === 'object' ? { label: str((o as Record<string, unknown>).label, MAX_SHORT), does: clipText((o as Record<string, unknown>).does, MAX_SHORT) } : { label: str(o, MAX_SHORT), does: undefined }))
-      .filter((o): o is { label: string; does: string | undefined } => !!o.label)
+      .map((o) => (o && typeof o === 'object' ? { label: str((o as Record<string, unknown>).label, MAX_SHORT), does: clipText((o as Record<string, unknown>).does, MAX_SHORT), built: str((o as Record<string, unknown>).built, MAX_SHORT) } : { label: str(o, MAX_SHORT), does: undefined, built: undefined }))
+      .filter((o): o is { label: string; does: string | undefined; built: string | undefined } => !!o.label)
       .slice(0, MAX_OPTIONS);
     const options = answers.map((o) => o.label);
     if (options.length) {
@@ -118,6 +119,10 @@ export function needsFromTool(input: unknown): Needs | undefined {
           else if (field === 'why') delete ask.why;
         }
       }
+      // optionBuilt lines up with options: where each answer's work is
+      // already built (a folder, a branch, a link), "" for one that isn't.
+      // The card marks the built ones Ready, as picking one is a swap.
+      if (answers.some((o) => o.built)) ask.optionBuilt = answers.map((o) => o.built ?? '');
       // Only an index that points at one of them; anything else is no pick.
       const s = r.suggested;
       if (typeof s === 'number' && Number.isInteger(s) && s >= 0 && s < options.length) ask.suggested = s;

@@ -42,7 +42,8 @@ sub-agents above. `HELD_NUDGE` keeps the next turn from dropping the asks. No sa
   no longer in the tool's schema, as the paragraph says it, but the
   runner still takes it from sessions that kept the old tool,
   `options` up to six likely answers, each `{ label, does }`. Both forms
-  require a nonblank label and a description of what picking it does.
+  require a nonblank label and a description of what picking it does. An
+  answer may add `built`, where the agent has already built it.
   Missing descriptions fail every call, including retries from a session
   with a stale schema. A rejected call missing descriptions cannot become
   the fallback card if the model stops there. The same check covers choices
@@ -116,6 +117,13 @@ sub-agents above. `HELD_NUDGE` keeps the next turn from dropping the asks. No sa
   text as the turn's reply whatever else the turn wrote. An ask's
   `question` is its `action` (no why), and its answers' labels are
   `options`, their `does` descriptions become `optionNotes` in the same order.
+  An answer can also say `built`: where the agent has already built it (a
+  folder, a branch, a link). Those become `optionBuilt` in the same order
+  ("" for an answer that isn't built), and the card marks each built answer
+  Ready, with a "Built in <last part> ↗" line that opens the place without
+  picking the answer. `optionBuilt` goes up with the thread's row from
+  backend API 142, so the relay, the iPhone and the website mark Ready too;
+  an older backend gets the asks without it.
   The card draws answers as rows, a circle, the label,
   a star and "Recommended" on the suggested one and the note under it, in a box. The
   notes go up with the thread's row too (backend API 64), so a Mac
@@ -938,7 +946,7 @@ sub-agents above. `HELD_NUDGE` keeps the next turn from dropping the asks. No sa
   before either, still asked whether to start both. More in docs/guide.md, "Between related threads".
 
 ```ts
-type Ask = { action: string; where?: string; reply?: string; why?: string; options?: string[]; optionNotes?: string[]; suggested?: number; links?: AskLink[] }
+type Ask = { action: string; where?: string; reply?: string; why?: string; options?: string[]; optionNotes?: string[]; optionBuilt?: string[]; suggested?: number; links?: AskLink[] }
 type AskLink = { title: string; url: string }
 type AskAnswer = { action: string; answer: string } // an ask's action and the answer he picked
 type OpenAsk = Ask & { ticked?: true }

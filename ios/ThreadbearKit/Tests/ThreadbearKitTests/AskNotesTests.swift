@@ -19,4 +19,14 @@ struct AskNotesTests {
         #expect(PhoneAsk(action: "x", reply: "done", optionNotes: ["a"]).note(0) == nil, "a reply-only ask has no options to note")
         #expect(PhoneAsk(action: "x", options: ["A"]).note(0) == nil)
     }
+
+    /// `optionBuilt` (backend API 142) says where each answer is already
+    /// built; `built` gives the place only when the list has one per option.
+    @Test func builtAnswersAreReady() throws {
+        let json = #"{"action":"Which layout?","options":["Grid","Cards"],"optionBuilt":["/tmp/slot-3",""],"suggested":0}"#
+        let ask = try JSONDecoder().decode(PhoneAsk.self, from: Data(json.utf8))
+        #expect(ask.built(0) == "/tmp/slot-3")
+        #expect(ask.built(1) == nil)
+        #expect(PhoneAsk(action: "x", options: ["A", "B"], optionBuilt: ["only one"]).built(0) == nil)
+    }
 }

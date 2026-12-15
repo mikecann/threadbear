@@ -145,6 +145,17 @@ test('end_turn input: a why that lists the options again becomes their notes', (
   assert.deepEqual(own.optionNotes, ['I merge', '']);
 });
 
+test('end_turn input: an answer that says where it is built keeps the place', () => {
+  // needsFromTool lines optionBuilt up with options, "" for an answer with
+  // no built; a card with none built has no optionBuilt at all.
+  const ask = (options: unknown[]) => needsFromTool({ needs: 'you', asks: [{ question: 'Which layout?', options }] })!.asks![0]!;
+  const built = ask([{ label: 'Grid', does: 'Rows of four', built: '/tmp/grid' }, { label: 'List', does: 'One a line' }]);
+  assert.deepEqual(built.options, ['Grid', 'List']);
+  assert.deepEqual(built.optionBuilt, ['/tmp/grid', '']);
+  assert.ok(!('optionBuilt' in ask([{ label: 'Grid', does: 'Rows of four' }, { label: 'List', does: 'One a line', built: 7 }])));
+  assert.ok(!('optionBuilt' in ask(['Grid', 'List'])), 'the old form, a label alone, still reads');
+});
+
 test('end_turn input: links to go and do the thing, web or local, a few at most', () => {
   const asks = needsFromTool({
     needs: 'you',

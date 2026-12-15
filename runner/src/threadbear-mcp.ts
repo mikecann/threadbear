@@ -2086,6 +2086,7 @@ export function buildThreadbearTools(
   const answerOptions = z.array(z.object({
     label: z.string().trim().min(1).describe('Answer in 1 to 4 words.'),
     does: z.string({ error: ANSWER_DESCRIPTION_REQUIRED }).trim().min(1, ANSWER_DESCRIPTION_REQUIRED).describe('What picking it does, up to 90 characters.'),
+    built: z.string().optional().describe('Where it is already built (folder, branch or link).'),
   }, { error: ANSWER_DESCRIPTION_REQUIRED })).max(6).optional().describe('Give 2 to 4 options per decision, even yes/no or with a link.');
 
   // end_turn with one reply (docs/protocol/needs-you.md, "One reply"): the card and
@@ -3315,8 +3316,12 @@ function oversizeShotsNote(review: { options: { id: string; image: ImageRef; sho
 // to threads working on Threadbear itself, so it lives in the repo's
 // AGENTS.md, which those threads read, and other people's threads don't
 // get it (30 Oct).
+// The "Before asking the user to pick" sentence is Seth's (20 Nov): an
+// option the agent has already built in its own worktree, branch or folder
+// makes the pick a swap, and end_turn's `built` says where it is.
 export const SHOWING_THE_USER =
   "When the user is choosing between things they'd see, hear or watch happen (layouts, menus, screens, looks, sounds, how a feature would behave for them), make a rough version of each, or a worked example of what they'd see, and put them in front of them with show_options (a review window where they compare them, pick any or none, mark them up and reply), not as pins, before you ask: never describe them in words and offer to mock up their pick. Their answer comes back as a message. Options that are only words (names, wording, plans, architecture) go in your reply. " +
+  "Before asking the user to pick between options (here or in end_turn), build each one that's safe to run twice and touches nothing shared, live or outside this Mac, side by side (its own worktree, branch, folder or file), so their pick is a swap; say which are ready, and clear away the rest once they pick. Anything that can't be undone (a deploy, a send, a payment) waits for the pick. " +
   "For a single file or link they should look at (a doc, a screenshot, a preview URL, a PR), use pin, with show: true to open it in Threadbear's side pane rather than running `open`. " +
   "To put one of Threadbear's own panels in front of them (this thread's Highlights, a patch panel such as the Convex dashboard, Usage), use show_panel.";
 
