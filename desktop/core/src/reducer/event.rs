@@ -307,6 +307,10 @@ pub struct Ask {
     pub options: Vec<String>,
     /// One note per option, or none: a list that doesn't line up is dropped.
     pub option_notes: Vec<String>,
+    /// Where each option's work is already built (a folder, branch or
+    /// link), "" for one that would start new work, or none at all: a list
+    /// that doesn't line up with `options` is dropped, as `option_notes` is.
+    pub option_built: Vec<String>,
     pub suggested: Option<usize>,
     pub links: Vec<AskLink>,
     pub ticked: bool,
@@ -320,6 +324,15 @@ impl Ask {
         }
     }
 
+    /// Where option `n`'s work is already built, when the agent said
+    /// (end_turn's `built`); the composer's card marks that answer Ready.
+    pub fn built(&self, n: usize) -> Option<&str> {
+        self.option_built
+            .get(n)
+            .map(|b| b.trim())
+            .filter(|b| !b.is_empty())
+    }
+
     pub fn decode(v: &Value) -> Option<Ask> {
         let c = v.as_object()?;
         let action = c.get("action")?.as_str()?.to_owned();
@@ -330,6 +343,13 @@ impl Ask {
         } else {
             Vec::new()
         };
+        let built = strings_strict(c, "optionBuilt").unwrap_or_default();
+        let option_built =
+            if built.len() == options.len() && built.iter().any(|b| !b.trim().is_empty()) {
+                built
+            } else {
+                Vec::new()
+            };
         let suggested = c
             .get("suggested")
             .and_then(int_value)
@@ -343,6 +363,7 @@ impl Ask {
             why: string(c, "why"),
             options,
             option_notes,
+            option_built,
             suggested,
             links: lossy(c, "links", AskLink::decode),
             ticked: boolean(c, "ticked").unwrap_or(false),
@@ -2605,5 +2626,18 @@ mod tests {
         let ask = Ask::decode(&json!({ "action": "Backfill prod?", "options": ["Yes", "No"], "run": { "command": "npm run migrate", "buttonId": "b7k2abcd" } })).unwrap();
         assert_eq!(ask.action, "Backfill prod?");
         assert_eq!(ask.options, vec!["Yes".to_owned(), "No".to_owned()]);
+    }
+
+    // `Ask::decode` keeps `optionBuilt` only when it has one entry per
+    // option, and `Ask::built` gives a place only for an answer that has one.
+    #[test]
+    fn an_ask_says_which_answers_are_already_built() {
+        let ask = Ask::decode(&json!({ "action": "Which layout?", "options": ["Grid", "Cards"], "optionBuilt": ["/tmp/grid", ""] })).unwrap();
+        assert_eq!(
+            (ask.built(0), ask.built(1), ask.built(2)),
+            (Some("/tmp/grid"), None, None)
+        );
+        let uneven = Ask::decode(&json!({ "action": "Which layout?", "options": ["Grid", "Cards"], "optionBuilt": ["/tmp/grid"] })).unwrap();
+        assert_eq!(uneven.built(0), None);
     }
 }

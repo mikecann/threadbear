@@ -183,7 +183,11 @@ thin line between its messages says how long it waited and what finished
 when its own message started the turn ("5 min later · Codex answered").
 The iPhone and Android apps and the website draw the same line. When
 it needs something from you, a card under the reply asks, and each answer
-says what happens if you pick it. If you'd rather have a few short
+says what happens if you pick it. Where it can do so safely, the agent
+builds each option before asking (in a worktree, branch or folder of its
+own), so your pick is a quick swap rather than the start of the work; the
+reply says which are ready. Deploys, sends and payments still wait for
+your pick. If you'd rather have a few short
 bullets in place of the agent's message, ask a thread to turn off One
 reply (`"oneReply": false` in runner.json). A link with ↑ after it goes
 to the step it's about: click
@@ -354,6 +358,13 @@ unanswered, press ⌘Return.
 
 When an ask is about pictures the agent put up to compare, its button can
 open the review pane straight from the card.
+
+An answer the agent has already built (on a branch, in a folder, at a
+link) has a green Ready by its name, so you can tell which picks are a
+quick swap and which would start new work. Under it, "Built in ... ↗"
+opens where it was built in the side pane without picking it, so you can
+look first. The iPhone app and the website show the Ready mark too; the
+Android app doesn't yet.
 
 A reply can have buttons partway through it, beside the line they're
 about, so you can set jobs off as you read without typing: one starts a

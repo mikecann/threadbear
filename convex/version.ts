@@ -648,4 +648,8 @@
 //    for the desktop viewer. Earlier backends still offer Open on web.
 // 141: Tasks workspace. A heartbeat opts in to capture from the phone and
 // browser. Tasks can have several projects, tags and an activity history.
-export const API_VERSION = 141;
+// 142: an open card's asks can carry `optionBuilt`, where each answer's work
+//    is already built ("" for one that would start new work), so a Mac
+//    reading another runner's thread, the phone and the website mark those
+//    answers Ready. A runner sends it only to a backend of 142 or later.
+export const API_VERSION = 142;

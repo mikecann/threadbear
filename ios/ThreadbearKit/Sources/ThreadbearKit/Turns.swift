@@ -356,18 +356,22 @@ public struct PhoneAsk: Codable, Sendable, Hashable {
     /// draws under each answer. The parity run found the phone drawing bare
     /// chips without them (9 Nov).
     public var optionNotes: [String]?
+    /// Where each option's work is already built (backend API 142), "" for
+    /// one that would start new work: AsksCard marks those Ready, as the Mac does.
+    public var optionBuilt: [String]?
     /// The agent's own pick, an index into options (a Convex number).
     public var suggested: Double?
     /// Web pages to go to; files on the Mac never come to the phone.
     public var links: [PhoneAskLink]?
     public var ticked: Bool?
 
-    public init(action: String, why: String? = nil, reply: String? = nil, options: [String]? = nil, optionNotes: [String]? = nil, suggested: Double? = nil, links: [PhoneAskLink]? = nil, ticked: Bool? = nil) {
+    public init(action: String, why: String? = nil, reply: String? = nil, options: [String]? = nil, optionNotes: [String]? = nil, optionBuilt: [String]? = nil, suggested: Double? = nil, links: [PhoneAskLink]? = nil, ticked: Bool? = nil) {
         self.action = action
         self.why = why
         self.reply = reply
         self.options = options
         self.optionNotes = optionNotes
+        self.optionBuilt = optionBuilt
         self.suggested = suggested
         self.links = links
         self.ticked = ticked
@@ -401,6 +405,15 @@ public struct PhoneAsk: Codable, Sendable, Hashable {
         guard let options, !options.isEmpty, let notes = optionNotes, notes.count == options.count, notes.indices.contains(choice) else { return nil }
         let note = notes[choice].trimmingCharacters(in: .whitespacesAndNewlines)
         return note.isEmpty ? nil : note
+    }
+
+    /// Where option `choice`'s work is already built, when the agent said
+    /// (end_turn's `built`): only for its options, and only when
+    /// `optionBuilt` has one entry for each. AsksCard marks that row Ready.
+    public func built(_ choice: Int) -> String? {
+        guard let options, !options.isEmpty, let built = optionBuilt, built.count == options.count, built.indices.contains(choice) else { return nil }
+        let place = built[choice].trimmingCharacters(in: .whitespacesAndNewlines)
+        return place.isEmpty ? nil : place
     }
 
     /// The agent's pick, as a Convex number: one that isn't a whole index

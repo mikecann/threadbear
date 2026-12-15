@@ -2165,6 +2165,10 @@ pub(crate) trait AskHost: Sized + 'static {
                 .then(|| ask.option_notes.get(n).cloned())
                 .flatten()
                 .filter(|s| !s.is_empty());
+            let ready = (!own).then(|| ask.built(n).map(str::to_owned)).flatten();
+            let link = ready
+                .as_deref()
+                .map(|place| built_link(cx.entity().downgrade(), index, n, place, cx));
             rows = rows.child(
                 h_flex()
                     .id(("answer-row", index * 100 + n))
@@ -2242,6 +2246,9 @@ pub(crate) trait AskHost: Sized + 'static {
                                                         .child("Recommended"),
                                                 ),
                                         )
+                                    })
+                                    .when_some(ready, |s, place| {
+                                        s.child(ready_mark(index, n, &place, cx))
                                     }),
                             )
                             .when_some(note, |s, note| {
@@ -2253,12 +2260,73 @@ pub(crate) trait AskHost: Sized + 'static {
                                         .text_color(style::secondary_label(cx))
                                         .child(note),
                                 )
-                            }),
+                            })
+                            .children(link),
                     ),
             );
         }
         rows.into_any_element()
     }
+}
+
+/// "Built in <last part of the place> ↗" under an answer the agent already
+/// built: a click opens the place through `AskHost::ask_open_link` (a folder
+/// or file in the side pane, a link in the browser) and stops there, so the
+/// row's own click doesn't pick the answer and Mike can look first.
+fn built_link<H: AskHost>(
+    host: gpui::WeakEntity<H>,
+    index: usize,
+    n: usize,
+    place: &str,
+    cx: &App,
+) -> AnyElement {
+    let target = place.to_owned();
+    let shown = place
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(place)
+        .to_owned();
+    div()
+        .id(("built-link", index * 100 + n))
+        .role(Role::Link)
+        .mt(px(2.))
+        .text_size(px(style::size::SMALL))
+        .line_height(px(13.))
+        .text_color(style::link_text(cx))
+        .cursor_pointer()
+        .hover(|s| s.underline())
+        .tip(format!("Open {place} without picking this"))
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            if let Some(host) = host.upgrade() {
+                let target = target.clone();
+                host.update(cx, |host, cx| host.ask_open_link(&target, window, cx));
+            }
+        })
+        .child(format!("Built in {shown} ↗"))
+        .into_any_element()
+}
+
+/// The small green "Ready" after the label of an answer `Ask::built` has a
+/// place for: the agent already built it, so picking it is a swap. Its tip
+/// says where.
+fn ready_mark(index: usize, n: usize, place: &str, cx: &App) -> AnyElement {
+    let green = style::tick_green(cx);
+    div()
+        .id(("ready-mark", index * 100 + n))
+        .px(px(5.))
+        .rounded(px(4.))
+        .bg(green.opacity(0.14))
+        .text_size(px(style::size::SMALL))
+        .line_height(px(15.))
+        .text_color(green)
+        .tip(format!(
+            "Already built in {place}, so picking it is a quick swap"
+        ))
+        .child("Ready")
+        .into_any_element()
 }
 
 impl AskHost for Composer {
@@ -2595,10 +2663,17 @@ impl Composer {
                     } else {
                         ""
                     };
-                    if note.is_empty() {
-                        format!("{star}{o}")
+                    // " [ready]" after an answer `Ask::built` has a place for,
+                    // which features/steps/composer-cards.steps.ts reads.
+                    let ready = if ask.built(n).is_some() {
+                        " [ready]"
                     } else {
-                        format!("{star}{o} ({note})")
+                        ""
+                    };
+                    if note.is_empty() {
+                        format!("{star}{o}{ready}")
+                    } else {
+                        format!("{star}{o} ({note}){ready}")
                     }
                 })
                 .collect();
@@ -3061,8 +3136,16 @@ pub(crate) fn is_paged(card: &AsksCard) -> bool {
                 .iter()
                 .filter(|note| !note.is_empty())
                 .count();
-            let answers =
-                links + 12. + 32. * (composer::choices(ask).len() + 1) as f32 + 13. * notes as f32;
+            // `built_link` adds a 13 pt line, 2 under the one above, to each
+            // answer the agent already built.
+            let built = (0..ask.options.len())
+                .filter(|n| ask.built(*n).is_some())
+                .count();
+            let answers = links
+                + 12.
+                + 32. * (composer::choices(ask).len() + 1) as f32
+                + 13. * notes as f32
+                + 15. * built as f32;
             metrics::ASK_BEFORE + lines * style::size::BODY_LINE + place + answers
         })
         .sum();

@@ -182,6 +182,20 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    // needsFromTool turns end_turn's { label, does, built } into the ask's
+    // optionBuilt, which each route's card marks Ready for the built answers.
+    name: 'a decision card where two answers are already built',
+    shows: ['Which layout should I land?', 'Ready', 'Needs new artwork'],
+    play: (p) => {
+      p.say('Built two of them.');
+      p.endTurn({ needs: 'you', asks: [{ question: 'Which layout should I land?', options: [
+        { label: 'Grid', does: 'Icons in rows of four', built: '/tmp/walkies-grid' },
+        { label: 'List', does: 'One app a line', built: 'https://example.com/list-preview' },
+        { label: 'Cards', does: 'Needs new artwork' },
+      ], suggested: 0 }] });
+    },
+  },
+  {
     name: 'two asks, one with a link to look at',
     shows: ['Deploy the fix?', 'See the diff', 'Plug in the phone and say when.'],
     play: (p) => {

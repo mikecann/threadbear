@@ -77,7 +77,7 @@ struct AsksCard: View {
                 VStack(spacing: 0) {
                     ForEach(Array(ask.choices.enumerated()), id: \.offset) { choice, label in
                         if choice > 0 { Divider().padding(.leading, 14) }
-                        choiceRow(label, note: ask.note(choice), index: index, choice: choice, suggested: ask.suggestedIndex == choice)
+                        choiceRow(label, note: ask.note(choice), ready: ask.built(choice) != nil, index: index, choice: choice, suggested: ask.suggestedIndex == choice)
                     }
                 }
                 .background(Color(.tertiarySystemBackground))
@@ -118,7 +118,7 @@ struct AsksCard: View {
 
     /// A row of the grouped list: the answer, then what it does, and a
     /// chevron (a spinner while it's on its way). Picked, it fills blue.
-    private func choiceRow(_ label: String, note: String?, index: Int, choice: Int, suggested: Bool) -> some View {
+    private func choiceRow(_ label: String, note: String?, ready: Bool, index: Int, choice: Int, suggested: Bool) -> some View {
         let picked = picks[index] == choice
         let sending = picked && busy && asks.count == 1
         return Button {
@@ -133,6 +133,11 @@ struct AsksCard: View {
                             Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(Self.recommendedStar)
                                 .padding(.leading, 2)
                             Text("Recommended").font(.caption).foregroundStyle(.secondary)
+                        }
+                        // Already built by the agent, so picking it is a quick swap, as on the Mac.
+                        if ready {
+                            Text("Ready").font(.caption).foregroundStyle(picked ? .white : .green)
+                                .padding(.horizontal, 5).background((picked ? Color.white : Color.green).opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
                         }
                     }
                     if let note {
