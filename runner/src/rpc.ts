@@ -19,7 +19,7 @@ import { ForeignPeer, type PeerCaller, type PeerSocket } from './peer.ts';
 import { cutSafely } from './safe-cut.ts';
 import { wellFormedJson } from './well-formed-json.ts';
 import { unsupportedResetMessage } from './reset-hint.ts';
-import { fetchPr, fetchPrFiles, forgetStates, listRepoPrs, parsePrUrl, prAct, prStates, prStatus, type PrAction, type PrRef } from './github-pr.ts';
+import { fetchPr, fetchPrFiles, forgetReviews, forgetStates, listRepoPrs, parsePrUrl, prAct, prStates, prStatus, reviews, type PrAction, type PrRef } from './github-pr.ts';
 
 type Conn = {
   id: number;
@@ -1308,6 +1308,14 @@ export class RpcServer {
       }
       case 'prWatch.list':
         return r.listPrWatch();
+      case 'github.reviewRequests':
+        // Each reviewed PR with the thread that made it, when one did
+        // (`prThreads`), so the app can mark that thread's row.
+        return ghCall(async () => {
+          const { requests, reviewed } = await reviews();
+          const threads = r.prThreads(reviewed.map((pr) => pr.url));
+          return { requests, reviewed: reviewed.map((pr) => (threads[pr.url] ? { ...pr, threadId: threads[pr.url] } : pr)) };
+        });
       case 'github.prAct': {
         const ref = reqPrRef(p);
         const action = { action: reqString(p, 'action'), method: optString(p, 'method'), body: optString(p, 'body') } as PrAction;
@@ -1316,6 +1324,7 @@ export class RpcServer {
             await prAct(ref, action);
           } finally {
             forgetStates(ref);
+            forgetReviews();
           }
           return {};
         });

@@ -391,6 +391,55 @@ in any repo, for as long as the PR is open, and clicking the wand of an
 at the pace of its least quiet one. In a hand-edited `runner.json` an entry
 of either list that isn't an owner or a repo is ignored, the rest kept.
 
+### Review requests
+
+`github.reviewRequests` answers `{ requests, reviewed }` for the desktop
+sidebar's two sections above the Inbox. `requests` are the open PRs GitHub is
+waiting on the signed-in gh account to review. `reviewed` are that account's
+own open PRs that a person has reviewed, which wait on the author to fix or
+merge. Both come from one GraphQL call with two searches (`is:open is:pr
+review-requested:@me archived:false`, the first 50, and `is:open is:pr
+author:@me archived:false -review:none`, the 100 most recently updated). The
+runner keeps the answer a minute, and `github.prAct` clears it, since an
+approval or a merge takes a PR off a list. Each list is sorted longest
+waiting first.
+
+```ts
+type ReviewRequest = {
+  url, owner, repo: string; number: number; title, author: string;
+  draft: boolean;
+  requestedAt: string;   // ISO 8601: when the review was asked for
+};
+type ReviewedPr = {
+  url, owner, repo: string; number: number; title: string;
+  draft: boolean;
+  verdict: 'changes' | 'approved' | 'commented';
+  by: string[];          // the reviewers who gave that verdict
+  reviewedAt: string;    // ISO 8601: the last of their reviews
+  threadId?: string;     // the thread on this runner the PR belongs to
+};
+```
+
+`requestedAt` is the latest ReviewRequestedEvent naming the account. A
+request made through a team names the team, so then it's the latest team
+request, and with no event at all the PR's `createdAt`.
+
+`verdict` reads each reviewer's latest review. It is `changes` if any of
+them requested changes, else `approved` if any approved, else `commented`.
+Reviews by bots and by the author don't count, and neither does a reviewer
+the author has asked to review again, because the PR then waits on that
+reviewer. A PR with no review left after that is not listed.
+
+`threadId` is set when a thread's Highlights hold the PR (`prThreads` in
+`runner/src/highlights.ts`). With several such threads, the one that ran
+`gh pr create` for it comes before one that only mentioned it, then one that
+isn't archived, then the one active most recently. Archived threads are
+matched on the highlights they had when last looked at. An app can mark that
+thread's inbox row with the review and list only the unmatched PRs by
+themselves.
+
+The app draws how long each has waited and asks again every three minutes.
+
 ## Connectors
 
 Mike's agents get MCP services from his Connectors gateway on Bruce

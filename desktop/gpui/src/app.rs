@@ -217,6 +217,9 @@ pub struct Threadbear {
     pub(crate) restoring_place: bool,
     /// The Librarian view (librarian.rs).
     pub(crate) librarian: crate::librarian::LibrarianState,
+    /// The open PRs waiting on the user's review and their own reviewed PRs,
+    /// for the sidebar's two sections above the Inbox (review_requests.rs).
+    pub(crate) review_requests: crate::review_requests::ReviewRequests,
     /// The Recipes view (recipes.rs).
     pub(crate) recipes: crate::recipes::RecipesState,
     /// The Live pages list and its views (live_pages_list.rs).
@@ -631,9 +634,15 @@ impl Threadbear {
             settings.saved.usage_show_model_weeks,
         );
         let folded: HashSet<&'static str> = match &settings.saved.collapsed_sections {
-            // The section keys are the Swift enum's raw values (plus coordinators).
+            // The section keys are the Swift enum's raw values (plus
+            // coordinators), and review_requests.rs's two headings, which
+            // fold but aren't in the order a drag changes.
             Some(saved) => threadbear_core::section_drag::DEFAULT_SECTION_ORDER
                 .into_iter()
+                .chain([
+                    crate::review_requests::REQUESTS_KEY,
+                    crate::review_requests::REVIEWED_KEY,
+                ])
                 .filter(|k| saved.iter().any(|s| s == k))
                 .collect(),
             None => HashSet::from(["hibernating", "archived"]),
@@ -736,6 +745,7 @@ impl Threadbear {
             shows_home: false,
             restoring_place: false,
             librarian: crate::librarian::LibrarianState::new(),
+            review_requests: Default::default(),
             recipes: crate::recipes::RecipesState::new(),
             live_pages: crate::live_pages_list::LivePagesState::new(live_pages_hide_one_offs),
             memory_vault: crate::memory_vault::MemoryVaultState::new(),
@@ -1194,6 +1204,7 @@ impl Threadbear {
                     self.coordinators.loading = false;
                     self.load_coordinators(cx);
                     self.load_project_tasks(cx);
+                    self.load_review_requests(cx);
                     self.load_runner_settings(cx);
                     self.load_starred_models(cx);
                     self.load_user_prefs(cx);

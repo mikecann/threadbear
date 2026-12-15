@@ -632,6 +632,10 @@ impl SidebarState {
         let asleep = quiet.clone();
         let tick = cx.spawn(async move |this, cx| {
             let mut redrawn = std::time::Instant::now();
+            // When `load_review_requests` last ran from here. This loop wakes
+            // at least every QUIET_REDRAW, so the lists are read again within
+            // 20 s of `review_requests::POLL` passing, with no timer of their own.
+            let mut reviews_read = std::time::Instant::now();
             loop {
                 if asleep.get() {
                     let left = QUIET_REDRAW.saturating_sub(redrawn.elapsed());
@@ -649,6 +653,10 @@ impl SidebarState {
                 let twentieth = redrawn.elapsed() >= QUIET_REDRAW;
                 if twentieth {
                     redrawn = std::time::Instant::now();
+                }
+                let reviews_due = reviews_read.elapsed() >= crate::review_requests::POLL;
+                if reviews_due {
+                    reviews_read = std::time::Instant::now();
                 }
                 let alive = this.update(cx, |t, cx| {
                     let ticking = t.threads.values().map(|t| &**t).any(|t| {
@@ -676,6 +684,9 @@ impl SidebarState {
                     // A hibernating thread waking changes the badge's count.
                     if twentieth || expired_restored {
                         t.refresh_dock_badge();
+                    }
+                    if reviews_due {
+                        t.load_review_requests(cx);
                     }
                     !ticking && t.pending_updates.is_empty()
                 });
@@ -2410,6 +2421,14 @@ impl Threadbear {
                 .count();
             let draggable = !searching && visible_count > 1;
             for section in sections.iter() {
+                // The PRs waiting on a review, just above the Inbox
+                // (review_requests.rs).
+                if section.key == "inbox" {
+                    for (key, row) in self.render_review_requests(searching, &p, cx) {
+                        list = list.child(motion.row(&key, row));
+                        drawn.push(key);
+                    }
+                }
                 // Empty sections other than Inbox are left out, and Inbox too
                 // while searching (`ThreadSection`).
                 if section.rows.is_empty() && (section.key != "inbox" || searching) {
@@ -4633,7 +4652,7 @@ impl Threadbear {
             .iter()
             .map(|g| json!({ "title": g.title, "count": g.len, "folded": !self.sidebar.open_groups.contains(&self.group_fold_key(g)) }))
             .collect();
-        json!({ "mode": "inbox", "sections": sections, "snoozed": snoozed, "archived": archived, "sort": self.sidebar.order.name(), "group": self.sidebar.group.name(), "groups": groups, "loading": !self.sidebar.loaded, "nested": nesting.is_some(), "dragging": self.sidebar.section_drag.dragged_key(), "stickySection": sticky_section, "scrollTop": scroll_top })
+        json!({ "mode": "inbox", "reviewRequests": self.review_requests_dump(), "sections": sections, "snoozed": snoozed, "archived": archived, "sort": self.sidebar.order.name(), "group": self.sidebar.group.name(), "groups": groups, "loading": !self.sidebar.loaded, "nested": nesting.is_some(), "dragging": self.sidebar.section_drag.dragged_key(), "stickySection": sticky_section, "scrollTop": scroll_top })
     }
 
     /// `row` as `dump` shows the open thread (`selection`).
