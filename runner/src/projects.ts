@@ -26,6 +26,8 @@ import { atomicWriteFileSync, isDirectory, readJsonSync } from './fsutil.ts';
 import { expandHome } from './config.ts';
 import { fileHash, removeIcons, storeIcon, storedIconOkSync } from './project-icons.ts';
 import { trimEndOf, trimStartOf } from './linear-text.ts';
+import type { LinkTitleLookup } from './link-titles.ts';
+import { parsePrUrl } from './github-pr.ts';
 
 // What projects.json holds for each: the counts are worked out from the
 // threads when they're sent. An icon keeps the hash of the file it was
@@ -187,8 +189,15 @@ export class Projects {
   private unlisten?: () => void;
   // Set on a draining runner (handover): the primary owns projects.json now.
   private frozen = false;
+  // Looks up a page's or PR's title (link-titles.ts) for a link whose title
+  // is only a placeholder (placeholderLinkTitle). Absent in tests.
+  private linkTitles?: LinkTitleLookup;
+  // Links already asked about this run, by url, so a lookup that finds
+  // nothing isn't repeated on every update.
+  private titlesAsked = new Set<string>();
 
-  constructor(deps: { home: string; clock: Clock; log: Logger; userHome?: string }) {
+  constructor(deps: { home: string; clock: Clock; log: Logger; userHome?: string; linkTitles?: LinkTitleLookup }) {
+    this.linkTitles = deps.linkTitles;
     this.file = path.join(deps.home, 'projects.json');
     this.iconDir = path.join(deps.home, 'project-icons');
     this.clock = deps.clock;
@@ -218,6 +227,7 @@ export class Projects {
       if (n.method === 'thread.deleted') this.publish();
     });
     this.log.info('projects loaded', { count: this.items.size });
+    for (const id of this.items.keys()) this.fillLinkTitles(id);
   }
 
   // A picture copy an older runner kept as the repo had it (any size, or an
@@ -471,6 +481,7 @@ export class Projects {
     this.log.info('project made', { id: rec.id, title: rec.title, by: params.by });
     for (const t of threadIds) this.changeMembership(t, { add: [rec.id], by: params.by });
     this.publish();
+    this.fillLinkTitles(rec.id);
     return this.withCounts(rec, this.mustHost().threadRecords());
   }
 
@@ -506,6 +517,7 @@ export class Projects {
       this.mustHost().touchThreads(this.threadsIn(rec.id));
     }
     this.publish();
+    if (params.links !== undefined) this.fillLinkTitles(rec.id);
     return this.withCounts(next, this.mustHost().threadRecords());
   }
 
@@ -601,6 +613,29 @@ export class Projects {
       throw bad(`The notes changed while this waited for an OK, so nothing changed. Read them again (read_project) and redo the edit on what they say now.`);
     }
     return this.update(projectId, { ...rest, notes: applyNoteEdits(rec.notes, edits, appendNote), noteEdits: { edits, ...(appendNote !== undefined ? { append: appendNote } : {}) } });
+  }
+
+  // Starts looking up real titles for the project's links whose title is
+  // only a placeholder, like "PR #84" for a GitHub PR (Seth, 26 Nov 2026).
+  // A title that comes back goes in through update(), which saves it and
+  // tells clients; the link is skipped if someone retitled it meanwhile.
+  private fillLinkTitles(projectId: string): void {
+    const lookup = this.linkTitles;
+    const rec = this.items.get(projectId);
+    if (!lookup || !rec || this.frozen) return;
+    for (const link of rec.links) {
+      const key = link.url.toLowerCase();
+      if (this.titlesAsked.has(key) || !placeholderLinkTitle(link)) continue;
+      this.titlesAsked.add(key);
+      lookup({ kind: parsePrUrl(link.url) ? 'pr' : 'link', url: link.url })
+        .then((title) => {
+          const now = this.items.get(projectId);
+          const current = now?.links.find((l) => sameUrl(l.url, link.url));
+          if (!title || this.frozen || !now || !current || current.title !== link.title) return;
+          this.update(projectId, { links: now.links.map((l) => (l === current ? { ...l, title } : l)) });
+        })
+        .catch((e) => this.log.warn('project link title failed', { url: link.url, error: String(e) }));
+    }
   }
 
   // Adds links, or retitles ones it already has (same url), keeping the
@@ -1009,6 +1044,25 @@ function checkLinks(links: unknown): ProjectLink[] {
   }
   if (out.length > LINKS_MAX) throw bad(`A project has at most ${LINKS_MAX} links: the few places the user goes for it.`);
   return out;
+}
+
+// Whether a project link's title says nothing a real one wouldn't: the host
+// checkLinks puts in when none is given, or for a GitHub PR its number
+// ("PR #84", "#84", "threadbear#84", "mikecann/threadbear#84").
+export function placeholderLinkTitle(link: ProjectLink): boolean {
+  let host: string;
+  try {
+    host = new URL(link.url).host.replace(/^www\./, '').toLowerCase();
+  } catch {
+    return false;
+  }
+  const title = link.title.trim().toLowerCase();
+  if (title === host) return true;
+  const pr = parsePrUrl(link.url);
+  if (!pr) return false;
+  const n = String(pr.number);
+  const names = [`#${n}`, n, `pr #${n}`, `pr ${n}`, `pr#${n}`, `${pr.repo}#${n}`.toLowerCase(), `${pr.owner}/${pr.repo}#${n}`.toLowerCase()];
+  return names.includes(title);
 }
 
 // The same page, give or take a trailing slash.
