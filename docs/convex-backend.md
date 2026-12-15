@@ -525,9 +525,13 @@ There are two scopes. `threads:read` covers the first two tools and
 `threads:write` covers `send_message`, so a connection can be read-only. A
 call outside a connection's scopes gets HTTP 403.
 
-This deployment has one owner and no user accounts, so every connection
-acts for the same user id, `owner`. The owner is whoever holds a good
-phone or browser token, as for the phone's API. The component's own
+This deployment has one owner and no user accounts. The owner is whoever
+holds a good phone or browser token, as for the phone's API. A connection
+acts for the browser token that allowed it: its user id in the component
+is that token's row id in `tokens`. Each tool call checks the token is
+neither revoked nor expired, and `mcpThreads:send` queues its command as
+issued by that token, so the runner runs it only while the token is good.
+Revoking the browser in Settings stops its connections. The component's own
 consent functions look for a signed-in user in `ctx.auth`, which nothing
 here sets, so `mcp.ts` doesn't export them. It exports five functions that
 each take `token` and check it first:
@@ -538,11 +542,13 @@ each take `token` and check it first:
 - `mcp:authorize({ token, requestId, approve })`: Allow or Deny. Returns
   the address that takes the browser back to the agent.
 - `mcp:connections({ token })`: the server's address, and each connection
-  and API key with its scopes and when it was last used.
+  and API key with its scopes and when it was last used, for every token
+  that is neither revoked nor expired.
 - `mcp:revokeConnection({ token, id })`.
 - `mcp:createApiKey({ token, name, readOnly? })`: a key for
   `Authorization: Bearer`, returned once. `npx convex run
-  mcp:createApiKeyForUser '{"userId":"owner"}'` makes one from a terminal.
+  mcp:createApiKeyForUser '{"userId":"<a tokens row id>"}'` makes one from
+  a terminal.
 
 The device flow (an agent that can only make HTTP requests showing a code)
 is off: `deviceFlow: false`.

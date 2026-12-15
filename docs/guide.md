@@ -3193,7 +3193,9 @@ messages and the agent's replies, with no tool output. If the thread's Mac
 is asleep, a sent message waits and goes when the Mac wakes.
 
 The Connected agents page lists each connection and key with when it was
-last used. Disconnect stops it at once.
+last used. Disconnect stops it at once. A connection also stops when the
+browser you allowed it from is signed out in Settings › Phone & browser, or
+when that browser's sign-in runs out. Connect the agent again after that.
 
 ## Self-hosting your backend
 <!-- slug: self-hosting -->

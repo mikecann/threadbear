@@ -53,15 +53,7 @@
     }
   },
   "convex/mcp.ts": {
-    "@convex-dev/no-process-env": {
-      "count": 1
-    },
     "machines/no-brand-bypass": {
-      "count": 1
-    }
-  },
-  "convex/mcpThreads.ts": {
-    "@convex-dev/no-process-env": {
       "count": 1
     }
   },
