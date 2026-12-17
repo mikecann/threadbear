@@ -3637,6 +3637,15 @@ fn model_row(
                             .truncate()
                             .child(sub),
                     )
+                })
+                .when_some(row.availability.clone(), |s, note| {
+                    s.child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(style::faint_text(cx))
+                            .truncate()
+                            .child(note),
+                    )
                 }),
         )
         .child(
@@ -4164,6 +4173,7 @@ mod unpooled_switch_tests {
             is_default: true,
             is_selected: false,
             is_older: false,
+            availability: None,
         };
         assert_eq!(
             unpooled_provider_switch(&starred, "codex", &logins),

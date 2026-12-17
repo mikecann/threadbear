@@ -2309,7 +2309,9 @@ OpenCode, Cursor and Grok, and other agent CLIs that speak the Agent Client
 Protocol, get threads of their own too. If one is installed and logged in
 it turns up as a login and a pool, with its models in the picker. In the model picker, pools sit across the top, the chosen pool's providers down
 the left, and that provider's models on the right (search looks across
-every provider in the chosen pool). Hover any model and click its star to keep
+every provider in the chosen pool). A pool lists every model any of its logins
+offers. One that only some of them offer says which, such as **Only on
+claude-1**, and picking it moves the thread to a login that has it. Hover any model and click its star to keep
 your favourites under the ★ tab at the top of the provider rail, across all
 providers in the active pool (synced across your Mac and phones, along with
 your last-used pool/model picks, recent slash commands, accent colour and
