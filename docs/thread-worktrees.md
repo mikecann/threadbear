@@ -201,13 +201,20 @@ trusted check command string (flagging if the branch modifies the check or
 setup script itself) and any `--allow-format` changes; branches that modify
 `.threadbear/` patch files are refused with a prompt to review and click
 Land or switch to Full access. Once the user allows it, the runner
-re-verifies that `HEAD` still equals that commit with a clean tree (and
-`refs/heads/main` has not moved) and runs
+re-verifies that `HEAD` still equals that commit with a clean tree and runs
 `tb land --expect-commit <sha> --expect-base <mainSha>` as the runner
 (alone, without stacking other queued landings, rebasing and running the
 check on the branch's tree inside a fresh fsck-verified standalone clone
 under `<home>/runner/land-check/` that the agent's edit tools cannot write and
 that is removed when the run ends).
+
+The approval holds if main moves before the landing's turn comes, as long as
+it moved through a landing (`landed-main.json` vouches for it), still has the
+approved main in its history, and none of the new commits touch
+`.threadbear/` or the check and setup scripts. Otherwise `tb land` says which
+of those it was and needs a new approval. A thread below Full access can write the
+shared `.git`, so without the first rule it could put its own code on main
+after the yes and have the runner's check run it.
 
 If a Codex thread just switched to Full access mid-turn (whose sandbox
 only opens on the next turn) or `tb land` runs inside a macOS sandbox
