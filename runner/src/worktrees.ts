@@ -810,11 +810,15 @@ export async function patchFolderChanges(cwd: string, commit: string): Promise<s
   return r.stdout.split('\0').filter((f) => f && /(^|\/)\.threadbear(\/|$)/i.test(f));
 }
 
+// Their scripts come from a package.json, which the command doesn't name.
+const PACKAGE_MANAGER = /(?:^|[\s;&|(])(?:npm|pnpm|yarn|bun)(?=$|[\s;&|)])/;
+
 export function scriptsRunBy(commands: (string | undefined)[], files: string[]): string[] {
   const words = commands
     .filter((c): c is string => Boolean(c))
     .flatMap((c) => c.split(/\s+/).map((w) => w.replace(/^['"]|['"]$/g, '').replace(/^\.\//, '')).filter(Boolean));
-  return files.filter((f) => words.some((w) => f === w || path.posix.basename(f) === w));
+  const manifests = commands.some((c) => c && PACKAGE_MANAGER.test(c));
+  return files.filter((f) => words.some((w) => f === w || path.posix.basename(f) === w) || (manifests && path.posix.basename(f) === 'package.json'));
 }
 
 // A sandboxed thread can write the shared .git, so main must have moved by a

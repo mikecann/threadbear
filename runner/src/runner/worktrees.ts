@@ -903,11 +903,12 @@ export const worktreesPart = {
       return { ok: false, exitCode: 1, text: `The worktree changed while waiting for approval (${afterMismatch}), so nothing ran. Run tb land again.` };
     }
     const mainAfter = await gitText(['rev-parse', '--verify', 'refs/heads/main']);
-    const lapsed = mainAfter
-      ? await approvalLapsed(w.mainCheckout, { home: this.cfg.home, mainCheckout: w.mainCheckout, approved: approvedMainSha, now: mainAfter, commands: async () => approvedCommands })
-      : "it couldn't be read";
-    if (lapsed) {
-      return { ok: false, exitCode: 1, text: `main moved while waiting for approval (expected ${approvedMainSha.slice(0, 9)}, found ${mainAfter?.slice(0, 9) ?? '?'}), and ${lapsed}, so nothing ran. Run tb land again.` };
+    if (!mainAfter) {
+      return { ok: false, exitCode: 1, text: `Couldn't read main in ${w.mainCheckout} after the approval, so nothing ran. Run tb land again.` };
+    }
+    const reason = await approvalLapsed(w.mainCheckout, { home: this.cfg.home, mainCheckout: w.mainCheckout, approved: approvedMainSha, now: mainAfter, commands: async () => approvedCommands });
+    if (reason) {
+      return { ok: false, exitCode: 1, text: `main moved while waiting for approval (expected ${approvedMainSha.slice(0, 9)}, found ${mainAfter.slice(0, 9)}), and ${reason}, so nothing ran. Run tb land again.` };
     }
     const checkDirInMainAfter = resolvedCheckFrom ? path.join(w.mainCheckout, resolvedCheckFrom) : lookupDirInMain();
     try {

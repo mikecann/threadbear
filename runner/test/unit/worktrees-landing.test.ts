@@ -538,7 +538,7 @@ test('land --expect-commit copes with commits already cherry-picked onto main', 
 test('land --expect-base carries on past another landing, and asks again when main moved any other way', async () => {
   const { root, main } = makeRepo();
   const home = path.join(root, 'home');
-  const check = './check.sh --quick';
+  let check = './check.sh --quick';
   commit(main, { 'check.sh': 'exit 0\n', 'setup.sh': 'exit 0\n' }, 'Scripts');
   const approve = (name: string) => {
     const t = makeBranch(main, name);
@@ -578,6 +578,13 @@ test('land --expect-base carries on past another landing, and asks again when ma
   await refused('setup-edit', () => { commit(main, { 'setup.sh': 'exit 0 # new\n' }, 'Edit setup'); vouch(); }, /setup\.sh/);
   await refused('rewound', () => { sh(main, 'git reset -q --hard HEAD~1 && git commit -q --allow-empty -m Rewritten'); vouch(); }, /no longer has/);
   await refused('patch-edit', () => { commit(main, { '.threadbear/patches/new.ts': 'export default {};\n' }, 'Edit patches'); vouch(); }, /\.threadbear\/patches\/new\.ts/);
+
+  const manifest = (name: string) => { commit(main, { 'app/package.json': `{"scripts":{"test":"${name}"}}\n` }, 'Edit test script'); vouch(); };
+  const unaffected = approve('no-npm');
+  manifest('one');
+  assert.equal((await landIt(unaffected)).code, 0, "a package.json the check doesn't run is no reason to ask again");
+  check = '(cd app && npm test)';
+  await refused('npm-script', () => manifest('two'), /app\/package\.json/);
 });
 
 test('land --expect-commit is not fooled by a tag named main', async () => {

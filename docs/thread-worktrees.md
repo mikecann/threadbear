@@ -211,8 +211,9 @@ that is removed when the run ends).
 The approval holds if main moves before the landing's turn comes, as long as
 it moved through a landing (`landed-main.json` vouches for it), still has the
 approved main in its history, and none of the new commits touch
-`.threadbear/` or the check and setup scripts. Otherwise `tb land` says which
-of those it was and needs a new approval. A thread below Full access can write the
+`.threadbear/` or the check and setup scripts (with npm, pnpm, yarn or bun in
+either command, that includes any `package.json`). Otherwise `tb land` says
+which of those it was and needs a new approval. A thread below Full access can write the
 shared `.git`, so without the first rule it could put its own code on main
 after the yes and have the runner's check run it.
 
