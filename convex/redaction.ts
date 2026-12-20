@@ -390,8 +390,6 @@ const NOT_TEXT = new Set([
   // stops working.
   "cwd",
   "folders",
-  // A schedule's cron: the check's placeholder in its place never parses.
-  "cron",
   // Words a validator checks against a list. A known value that happens to be
   // one ("question" as a password) mustn't turn it into something it refuses.
   "kind",
@@ -409,6 +407,11 @@ const NOT_TEXT = new Set([
 // found by stay, as changing them would lose the row.
 const CREDENTIAL_SHAPED = new RegExp(String.raw`(?<![A-Za-z0-9_])(?:` + CREDENTIAL_PREFIXES.join("|") + ")");
 const TAGS = new Set(["turn", "picture", "holder", "expect"]);
+
+// A schedule with the check's placeholder for a cron never runs.
+const CRON_ITEM = String.raw`(?:\*|\d{1,2}|[a-z]{3})(?:-(?:\d{1,2}|[a-z]{3}))?(?:/\d{1,2})?`;
+const CRON_FIELD = `${CRON_ITEM}(?:,${CRON_ITEM})*`;
+const CRON = new RegExp(String.raw`^\s*(?:@[a-z]{5,8}|${CRON_FIELD}(?:\s+${CRON_FIELD}){4})\s*$`, "i");
 
 // Nothing the rules or a known value could match is shorter than this.
 const SHORTEST = 8;
@@ -469,6 +472,7 @@ export function scrubDoc<T>(
         if (typeof item === "string" && item.length >= SHORTEST && TAGS.has(k) && CREDENTIAL_SHAPED.test(item)) (out ??= { ...(v as Record<string, unknown>) })[k] = REDACTED;
         continue;
       }
+      if (k === "cron" && typeof item === "string" && CRON.test(item)) continue;
       const next = walk(item);
       if (next !== item) (out ??= { ...(v as Record<string, unknown>) })[k] = next;
     }

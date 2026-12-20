@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, type KeyObject } from "node:crypto";
 import test from "node:test";
 
+import { parseCron } from "../../src/cron.ts";
 import { HELD_BACK, redactSecrets, scrubDoc, scrubText, SCRUB_RULES_VERSION } from "../../src/redaction.ts";
 
 const KEY = "[REDACTED PRIVATE KEY]";
@@ -459,13 +460,20 @@ test("a box's secrets are redacted by name, and a credential in an identity fiel
   }
 });
 
-test("a schedule's cron is never scrubbed or held back", () => {
-  const doc = { cron: "0 9 * * 1-5", text: "check the deploy" };
-  const out = scrubDoc(doc, () => {
+test("a schedule's cron is left alone when it reads as one, and checked like other text when it doesn't", () => {
+  const fails = () => {
     throw new Error("check failed");
-  });
-  assert.equal(out.cron, "0 9 * * 1-5");
-  assert.equal(out.text, HELD_BACK);
+  };
+  for (const cron of ["0 9 * * 1-5", "*/15 8-18/2 1,15 JAN-mar mon,wed,fri", " 5/15  0 * * 7 ", "@midnight", "@annually"]) {
+    parseCron(cron);
+    assert.equal(scrubDoc({ cron }, fails).cron, cron);
+  }
+  assert.equal(scrubDoc({ text: "check the deploy" }, fails).text, HELD_BACK);
+  for (const cron of ["every day at 9", "0 9 * * 1-5 hunter2hunter2", "0 9 * * hunter2hunter2", "@hunter2hunter2"]) {
+    assert.equal(scrubDoc({ cron }, fails).cron, HELD_BACK, cron);
+  }
+  const token = `ghp_${"a1B2".repeat(9)}`;
+  assert.ok(!scrubDoc({ cron: `0 9 * * ${token}` }).cron.includes(token));
 });
 
 test("scrubDoc hands back the same object when nothing changed", () => {
