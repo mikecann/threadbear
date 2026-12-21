@@ -188,36 +188,48 @@ Threads below Full access must not move main, or run a repo's landing
 check in the runner, without the user's say-so, and a shell in a sandbox
 (Codex's read-only one, or one the user turned on in Claude's own settings)
 cannot run the check anyway (macOS Seatbelt forbids nested `sandbox-exec`,
-blocks `ps` and breaks `ditto --hfsCompression`). When `tb land` runs from such a thread in its own worktree, it runs
-a read-only preflight locally (clean tree, trailers, read-only conflict
-preview with `git merge-tree`, no `.threadbear/` patch changes), then calls
-`threads.land` with the exact commit SHA. Run `tb land` in the foreground
-there so the turn stays open while the approval card waits. The runner puts
-up a human-only Mac approval card (`noReview: true`) naming the branch,
-commit, commit subjects, changed files, the main checkout's trusted check
-command string (flagging if the branch modifies the check or setup script
-itself) and any `--allow-format` changes; branches that modify `.threadbear/`
-patch files are refused with a prompt to review and click Land or switch to
-Full access. Once the user allows it, the runner re-verifies that `HEAD`
-still equals that commit with a clean tree (and `refs/heads/main` has not
-moved) and runs `tb land --expect-commit <sha> --expect-base <mainSha>`
-as the runner (alone, without stacking other queued landings,
-rebasing and running the check on the branch's tree inside a fresh
-fsck-verified standalone clone under `<home>/runner/land-check/` that the
-agent's edit tools cannot write and that is removed when the run ends). If a
-Codex thread just switched to Full access mid-turn (whose sandbox only opens
-on the next turn) or `tb land` runs inside a macOS sandbox without a runner, `tb land` fails
-fast instead of wasting time on sandbox-only test failures. In an agent tool with its own shorter
-command limit, run `tb land` in the background with a 2-hour timeout (7200000
-ms) and collect its result. On 28 Nov 2026 Gemini on OpenCode gave it 30
-minutes, which a landing waiting behind others outlasted, and OpenCode stopped
-it: landings waiting for the lock are checked together
-(below, "Landing together"), so expect up to two checks' wait. If it
-refuses, it says why and what to fix: commit your changes, sort out the
-conflicting files, fix the check, or wait for whoever has uncommitted
-changes in main's checkout. A failed check ends with the
-`./check.sh --only "..."` that runs just what failed, the quick way to see
-your fix work.
+blocks `ps` and breaks `ditto --hfsCompression`). When `tb land` runs from such a thread in its own worktree, it calls
+`threads.land` with the exact commit SHA, and the runner does a read-only
+preflight (clean tree, trailers, conflict preview with `git merge-tree`, no
+`.threadbear/` patch changes), whose refusals `tb land` prints. The
+preflight can't run in a sandbox: git's private copies go in
+`<home>/runner/git-snapshots`, which threads can't write. Run `tb land` in
+the foreground there so the turn stays open while the approval card waits.
+The runner puts up a human-only Mac approval card (`noReview: true`) naming
+the branch, commit, commit subjects, changed files, the main checkout's
+trusted check command string (flagging if the branch modifies the check or
+setup script itself) and any `--allow-format` changes; branches that modify
+`.threadbear/` patch files are refused with a prompt to review and click
+Land or switch to Full access. Once the user allows it, the runner
+re-verifies that `HEAD` still equals that commit with a clean tree and runs
+`tb land --expect-commit <sha> --expect-base <mainSha>` as the runner
+(alone, without stacking other queued landings, rebasing and running the
+check on the branch's tree inside a fresh fsck-verified standalone clone
+under `<home>/runner/land-check/` that the agent's edit tools cannot write and
+that is removed when the run ends).
+
+The approval holds if main moves before the landing's turn comes, as long as
+it moved through a landing (`landed-main.json` vouches for it), still has the
+approved main in its history, and none of the new commits touch
+`.threadbear/` or the check and setup scripts (with npm, pnpm, yarn or bun in
+either command, that includes any `package.json`). Otherwise `tb land` says
+which of those it was and needs a new approval. A thread below Full access can write the
+shared `.git`, so without the first rule it could put its own code on main
+after the yes and have the runner's check run it.
+
+If a Codex thread just switched to Full access mid-turn (whose sandbox
+only opens on the next turn) or `tb land` runs inside a macOS sandbox
+without a runner, `tb land` fails fast instead of wasting time on
+sandbox-only test failures. In an agent tool with its own shorter command
+limit, run `tb land` in the background with a 2-hour timeout (7200000 ms)
+and collect its result. On 28 Nov 2026 Gemini on OpenCode gave it 30
+minutes, which a landing waiting behind others outlasted, and OpenCode
+stopped it: landings waiting for the lock are checked together (below,
+"Landing together"), so expect up to two checks' wait. If it refuses, it
+says why and what to fix: commit your changes, sort out the conflicting
+files, fix the check, or wait for whoever has uncommitted changes in main's
+checkout. A failed check ends with the `./check.sh --only "..."` that runs
+just what failed, the quick way to see your fix work.
 
 ### A landing outlives its tb
 

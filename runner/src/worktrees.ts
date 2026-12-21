@@ -20,7 +20,7 @@ import type { WorktreePatch } from './patches.ts';
 import { inBackground } from './background.ts';
 import { mainCheckoutOf as linkedMainCheckout } from './patch-trust.ts';
 import { untrustedGit, verifyGitObjects } from './safe-git.ts';
-import { isHeldUnvouched, recordLandedMain } from './main-vouch.ts';
+import { isHeldUnvouched, isMainVouched, recordLandedMain } from './main-vouch.ts';
 import { carryAcross, formatChanges, crossings, mergeAcross, remakeOwn, touchesFormatted, TreeFormatter, type FormatCommit } from './format-replay.ts';
 import { fingerprintFromFiles, folderEntries } from './patch-repos.ts';
 import { EXPOSURE_SLACK_MS, exposure } from './patch-exposure.ts';
@@ -780,7 +780,7 @@ export type LandOptions = {
   // shared object alternates.
   expectCommit?: string;
   // Approved `refs/heads/main` SHA (`--expect-base <sha>`): refuses if main
-  // moved between showing the approval card and running the landing.
+  // has moved since in a way the approval doesn't cover (approvalLapsed).
   expectBase?: string;
   // Parent directory under the runner's home (no thread below Full access
   // may write there) where each `expectCommit` landing creates a fresh
@@ -808,6 +808,44 @@ export async function patchFolderChanges(cwd: string, commit: string): Promise<s
   const r = await git(cwd, ['diff', '-z', '--no-renames', '--name-only', `refs/heads/${MAIN}...${commit}`]);
   if (!r.ok) return undefined;
   return r.stdout.split('\0').filter((f) => f && /(^|\/)\.threadbear(\/|$)/i.test(f));
+}
+
+// Their scripts come from a package.json, which the command doesn't name.
+const PACKAGE_MANAGER = /(?:^|[\s;&|(])(?:npm|pnpm|yarn|bun)(?=$|[\s;&|)])/;
+
+export function scriptsRunBy(commands: (string | undefined)[], files: string[]): string[] {
+  const words = commands
+    .filter((c): c is string => Boolean(c))
+    .flatMap((c) => c.split(/\s+/).map((w) => w.replace(/^['"]|['"]$/g, '').replace(/^\.\//, '')).filter(Boolean));
+  const manifests = commands.some((c) => c && PACKAGE_MANAGER.test(c));
+  return files.filter((f) => words.some((w) => f === w || path.posix.basename(f) === w) || (manifests && path.posix.basename(f) === 'package.json'));
+}
+
+// A sandboxed thread can write the shared .git, so main must have moved by a
+// landing, or the thread's own code would run outside its sandbox.
+// `commands` runs patch code, so it's only called once main is known good.
+export async function approvalLapsed(
+  cwd: string,
+  a: { home?: string; mainCheckout: string; approved: string; now: string; commands: () => Promise<(string | undefined)[]> },
+): Promise<string | undefined> {
+  if (a.approved === a.now) return undefined;
+  if (!a.home || !isMainVouched(a.home, a.mainCheckout, a.now) || isHeldUnvouched(a.home, a.mainCheckout, a.now)) {
+    return "the move didn't come from a landing";
+  }
+  if (!(await git(cwd, ['merge-base', '--is-ancestor', a.approved, a.now])).ok) return 'it no longer has the commit you approved against';
+  const diff = await git(cwd, ['diff', '-z', '--no-renames', '--name-only', a.approved, a.now]);
+  if (!diff.ok) return "what changed on it couldn't be read";
+  const files = diff.stdout.split('\0').filter(Boolean);
+  const patches = files.filter((f) => /(^|\/)\.threadbear(\/|$)/i.test(f));
+  let scripts = patches;
+  if (!patches.length) {
+    try {
+      scripts = scriptsRunBy(await a.commands(), files);
+    } catch {
+      return "the repo's check couldn't be read";
+    }
+  }
+  return scripts.length ? `${scripts.slice(0, 3).join(', ')} changed, which decides what the landing runs` : undefined;
 }
 
 // Computes formatChanges for a branch ahead of `base` as it will look after
@@ -840,8 +878,8 @@ export async function previewFormatChanges(
 }
 
 // Read-only preflight for `tb land` below Full access (no lock file created,
-// no rebase writing working-tree files). Works inside Codex's read-only
-// sandbox (or any macOS Seatbelt one) even when main changed `.threadbear/`.
+// no rebase writing working-tree files). Not for a
+// sandboxed process: safe-git.ts can't make its copies there.
 export async function preflightLand(t: LandTarget, opts: Pick<LandOptions, 'out' | 'err' | 'allowFormat'> = {}): Promise<PrepareLandResult> {
   const out = opts.out ?? ((l: string) => process.stdout.write(l + '\n'));
   const err = opts.err ?? ((l: string) => process.stderr.write(l + '\n'));
@@ -1112,9 +1150,6 @@ async function landPinned(
     if (!(await verifyPinnedAllowed(t, expected, err))) return 1;
     const realMain = await gitOut(t.mainCheckout, ['rev-parse', '--verify', `refs/heads/${MAIN}`]);
     if (!realMain) return fail(`Couldn't read ${MAIN} in ${t.mainCheckout}, so nothing landed.`);
-    if (opts.expectBase && realMain !== opts.expectBase) {
-      return fail(`${MAIN} moved after approval (expected ${opts.expectBase.slice(0, 9)}, found ${realMain.slice(0, 9)}), so nothing ran. Run tb land again.`);
-    }
 
     const parentRoot = opts.sealedRoot ?? os.tmpdir();
     fs.mkdirSync(parentRoot, { recursive: true });
@@ -1145,6 +1180,19 @@ async function landPinned(
       await verifyGitObjects(runDir, fetchTargets, false);
     } catch (e) {
       return fail(`Object verification failed for approved commit ${expected.slice(0, 9)}: ${(e as Error).message}`);
+    }
+
+    if (opts.expectBase && realMain !== opts.expectBase) {
+      const moved = `${MAIN} moved after approval (expected ${opts.expectBase.slice(0, 9)}, found ${realMain.slice(0, 9)})`;
+      const lapsed = await approvalLapsed(runDir, {
+        home: opts.home,
+        mainCheckout: t.mainCheckout,
+        approved: opts.expectBase,
+        now: realMain,
+        commands: async () => [opts.readCheck ? await opts.readCheck() : t.check, opts.setup],
+      });
+      if (lapsed) return fail(`${moved}, and ${lapsed}, so nothing ran. Run tb land again.`);
+      out(`${moved} through other landings, so the approval still holds.`);
     }
 
     if (!(await git(runDir, ['update-ref', `refs/heads/${MAIN}`, realMain])).ok) {
@@ -3983,7 +4031,8 @@ async function pushMain(a: {
 // then set main without what landed (12 Nov: a sync with GitHub, by hand,
 // lost a landing that way).
 export async function mainNotReady(mainCheckout: string): Promise<string | undefined> {
-  const head = await gitOut(mainCheckout, ['symbolic-ref', '-q', 'HEAD']);
+  const ref = await git(mainCheckout, ['symbolic-ref', '-q', 'HEAD']);
+  const head = ref.ok ? ref.stdout.trim() : undefined;
   const gitDirRel = await gitOut(mainCheckout, ['rev-parse', '--git-dir']);
   if (!gitDirRel) return `Git couldn't read the main checkout at ${mainCheckout}, so tb land can't move ${MAIN} there.`;
   const gitDir = path.resolve(mainCheckout, gitDirRel);
@@ -4002,6 +4051,8 @@ export async function mainNotReady(mainCheckout: string): Promise<string | undef
   if (found) {
     return `The main checkout at ${mainCheckout} is in the middle of ${found[1]} (${path.join(gitDir, found[0])}), so tb land can't move ${MAIN} there and nothing landed. Someone may be syncing it with GitHub: let them finish or abort it (git status there says which), then run tb land again.`;
   }
+  // With -q, git says nothing when HEAD is detached: words mean it failed.
+  if (!ref.ok && ref.stderr.trim()) return `Git couldn't read which branch the main checkout at ${mainCheckout} is on, so nothing landed: ${ref.stderr.trim()}`;
   if (head !== `refs/heads/${MAIN}`) {
     const what = head ? head.replace(/^refs\/heads\//, '') : 'a detached HEAD';
     return `The main checkout at ${mainCheckout} is on ${what}, not ${MAIN}, so tb land can't move ${MAIN} there.`;
