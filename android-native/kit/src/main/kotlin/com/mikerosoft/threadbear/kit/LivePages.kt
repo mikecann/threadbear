@@ -3,12 +3,16 @@ package com.mikerosoft.threadbear.kit
 import kotlinx.serialization.json.JsonObject
 
 /** A page on the Live pages page (`phone:livePages`, API 188): one with a web copy (LivePages.swift). */
-data class PhoneLivePage(val url: String, val title: String, val shared: Boolean, val hasTables: Boolean, val updatedAt: Double) {
+data class PhoneLivePage(
+    val url: String, val title: String, val shared: Boolean, val hasTables: Boolean, val updatedAt: Double,
+    /** The project it's under on the Mac (API 190). */
+    val project: String? = null,
+) {
     val name get() = title.ifEmpty { "Live page" }
     val slug get() = url.substringAfterLast('/')
     /** Only a web address goes to the browser or the share sheet. */
     val link get() = url.takeIf { it.startsWith("https://") }
-    /** The line under the title. */
+    /** The line under the title, after its project. */
     val detail get() = (if (shared) "Shared" else "Private") + if (hasTables) " · Saves data" else ""
 
     companion object {
@@ -19,6 +23,7 @@ data class PhoneLivePage(val url: String, val title: String, val shared: Boolean
             shared = o.str("visibility") == "public",
             hasTables = o.bool("hasTables") ?: false,
             updatedAt = o.num("updatedAt") ?: 0.0,
+            project = o.str("project")?.ifEmpty { null },
         )
 
         /** The ones whose title holds every word typed, in the order they came. */

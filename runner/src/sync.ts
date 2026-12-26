@@ -288,7 +288,8 @@ const SPEND_LIMIT_API_VERSION = 139;
 // API 188: Live pages on the phones, which only the apps use.
 // API 189: a phone's review answer takes `noneFor` and `later`
 // (REVIEW_PER_QUESTION_API_VERSION).
-export const BACKEND_API_VERSION = 189;
+// API 190: a hosted page's project, for the phones (ARTIFACT_PROJECT_API_VERSION).
+export const BACKEND_API_VERSION = 190;
 // The first backend whose phone:respondReview takes None of these and Decide
 // later for one question; before it the phone isn't told it may offer them.
 const REVIEW_PER_QUESTION_API_VERSION = 189;
@@ -360,6 +361,7 @@ export const TASK_DELETE_API_VERSION = 146;
 // (sync:projectTasksSince, project-tasks-store.ts connect) rather than the whole list.
 export const TASK_SINCE_API_VERSION = 160;
 export const ARTIFACT_LIST_API_VERSION = 137;
+export const ARTIFACT_PROJECT_API_VERSION = 190;
 const HELD_CREATE_API_VERSION = 135;
 // API 131: optional Linear-style metadata (`list`, `priority`, `kind`, `links`) on projectTasks.
 export const PROJECT_TASK_METADATA_API_VERSION = 131;
@@ -3039,6 +3041,16 @@ export class ConvexSync {
     if (!this.backendHeard || (this.backendApiVersion ?? 0) < ARTIFACT_LIST_API_VERSION) return undefined;
     const rows = (await this.backend('query', 'sync:artifactsList', { key })) as HostedPage[];
     return rows.map((row) => ({ ...row, url: this.rewriteArtifactUrl(row.url) ?? row.url }));
+  }
+
+  // Which project the phones show each hosted page under (API 190). False when
+  // there is no such backend to tell.
+  async fileArtifacts(pages: { source: string; projectId: string | null }[]): Promise<boolean> {
+    const key = this.deps.key;
+    if (this.off || !key || !this.ownerKey()) return false;
+    if (!this.backendHeard || (this.backendApiVersion ?? 0) < ARTIFACT_PROJECT_API_VERSION) return false;
+    await this.backend('mutation', 'sync:fileArtifacts', { key, pages });
+    return true;
   }
 
   // The app names the page. Only the owner's backend supplies a download address.

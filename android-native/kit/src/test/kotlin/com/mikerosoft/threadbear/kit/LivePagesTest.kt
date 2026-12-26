@@ -11,8 +11,9 @@ class LivePagesTest {
     private fun backend(answer: String) = PhoneBackend(FakeTransport().also { t -> t.queries = { _, _ -> answer } }, "x")
 
     @Test fun aRowSaysWhoCanOpenItAndWhereItIs() = runTest {
-        val pages = backend("""[{"url":"https://x.convex.site/a/abc","title":"Walk sharing RSVP","visibility":"public","hasTables":true,"updatedAt":1000},{"url":"javascript:alert(1)","title":"","visibility":"later","hasTables":false,"updatedAt":0}]""").livePages()
+        val pages = backend("""[{"url":"https://x.convex.site/a/abc","title":"Walk sharing RSVP","visibility":"public","hasTables":true,"updatedAt":1000,"project":"Dog walks"},{"url":"javascript:alert(1)","title":"","visibility":"later","hasTables":false,"updatedAt":0}]""").livePages()
         assertEquals(listOf("abc", "Shared · Saves data"), listOf(pages[0].slug, pages[0].detail))
+        assertEquals(listOf("Dog walks", null), pages.map { it.project })
         assertEquals(listOf("Live page", "Private", null), listOf(pages[1].name, pages[1].detail, pages[1].link))
         assertEquals(listOf(pages[0]), PhoneLivePage.matching("rsvp  walk", pages))
         assertEquals(pages, PhoneLivePage.matching(" ", pages))

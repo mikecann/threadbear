@@ -1897,15 +1897,29 @@ export const resolveArtifactAccessRequest = mutation({
 // The phone's Live pages page (API 188): every page with a web copy, newest
 // first, and never the page itself. Asked once as it opens and on a refresh,
 // not followed, so a page saving doesn't read the whole table again. The path
-// hash stays between the runner and here.
+// hash stays between the runner and here. `project` is the title now of the
+// one the Mac lists the page under (API 190), so a rename shows.
 export const livePages = query({
   args: { token: v.string() },
-  returns: v.array(v.object({ url: v.string(), title: v.string(), visibility: artifactVisibility, hasTables: v.boolean(), updatedAt: v.number() })),
+  returns: v.array(v.object({ url: v.string(), title: v.string(), visibility: artifactVisibility, hasTables: v.boolean(), updatedAt: v.number(), project: v.optional(v.string()) })),
   handler: async (ctx, { token }) => {
     await checkPhoneToken(ctx, token);
     const rows = await listArtifacts(ctx);
+    const titles = new Map<string, string>();
+    const owners = projectOwners(ctx);
+    for (const id of new Set(rows.flatMap((r) => r.projectId ?? []))) {
+      const runnerId = await owners(id);
+      // Only an owner's own runner files pages, so another's project with
+      // the id (once the owner's has gone) isn't its name.
+      const runner = runnerId ? await ctx.db.query('runners').withIndex('by_runnerId', (q) => q.eq('runnerId', runnerId)).unique() : null;
+      const p = runnerId && runner?.byOwner && !(await hasLiveKey(ctx, runnerId)) ? await ctx.db.query('projectHeads').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId).eq('id', id)).unique() : null;
+      if (p) titles.set(id, p.title);
+    }
     return rows
-      .map(({ url, title, visibility, hasTables, updatedAt }) => ({ url, title, visibility, hasTables, updatedAt: updatedAt ?? 0 }))
+      .map(({ url, title, visibility, hasTables, updatedAt, projectId }) => {
+        const project = projectId === undefined ? undefined : titles.get(projectId);
+        return { url, title, visibility, hasTables, updatedAt: updatedAt ?? 0, ...(project ? { project } : {}) };
+      })
       .sort((a, b) => b.updatedAt - a.updatedAt);
   },
 });

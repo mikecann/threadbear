@@ -7,7 +7,7 @@ extension AppModel {
 
 /// Every live page with a web copy, newest first, from the Inbox's bar (Mike
 /// picked the fourth button there, review e5541bd6, 26 Dec 2026). The Mac's
-/// list also has the files only it holds, and their projects. Looking at a
+/// list also has the files only it holds. Looking at a
 /// page here doesn't count as opening it, as on the Mac.
 struct LivePagesPage: View {
     @Environment(AppModel.self) private var model
@@ -109,7 +109,13 @@ struct LivePagesPage: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(page.name).fontWeight(.medium).lineLimit(2)
-                    Text(page.detail).font(.footnote).foregroundStyle(.secondary)
+                    // A long project name is what gets cut short.
+                    HStack(spacing: 0) {
+                        if let project = page.project { Text(project).lineLimit(1) }
+                        Text((page.project == nil ? "" : " · ") + page.detail).lineLimit(1).layoutPriority(1)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
                 Text(RelativeTime.short(page.date, now: .now))

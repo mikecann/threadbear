@@ -166,7 +166,11 @@ private fun PageRow(page: PhoneLivePage, now: Instant, open: () -> Unit) {
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(page.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(page.detail, style = MaterialTheme.typography.bodyMedium, color = quiet)
+            // A long project name is what gets cut short.
+            Row {
+                page.project?.let { Text(it, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Text((if (page.project == null) "" else " · ") + page.detail, style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1)
+            }
         }
         Spacer(Modifier.width(10.dp))
         Text(RelativeTime.short(Instant.ofEpochMilli(page.updatedAt.toLong()), now), style = MaterialTheme.typography.bodySmall, color = quiet)

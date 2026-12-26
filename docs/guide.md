@@ -854,7 +854,7 @@ save files you recognise. The tray holds up to eight files (32 MiB each,
 
 On the iPhone, **Live pages** in the bar at the bottom of the Inbox lists the
 pages that have a web copy, newest first. On Android it's the window button at
-the top of the Inbox. Search by title, and tap a page to run it on the phone,
+the top of the Inbox. Each shows its project, as on the Mac. Search by title, and tap a page to run it on the phone,
 with no internet. A page that saves data says so: **Open on web** opens it with
 its data. Share sends its link, and someone opening a private page's link has to
 ask you first. Pages you've never opened on the Mac have no web copy, so they

@@ -826,13 +826,13 @@ public final class FakeBackend: Backend, @unchecked Sendable {
     public func livePages() async throws -> [PhoneLivePage] {
         let now = Date.now.timeIntervalSince1970 * 1000
         let hour = 3_600_000.0
-        let pages: [(String, String, Bool, Double)] = [
-            ("Share button colours", "private", false, 0.2), ("Walk sharing RSVP", "public", true, 2),
-            ("Raised beds compared", "private", false, 5), ("Garden party invite", "public", true, 26),
-            ("Planting calendar", "private", false, 50), ("Settings tabs mockup", "private", false, 170),
+        let pages: [(String, String, Bool, Double, String?)] = [
+            ("Share button colours", "private", false, 0.2, "Garden planner"), ("Walk sharing RSVP", "public", true, 2, "Neighbourhood dog walking and pet sitting"),
+            ("Raised beds compared", "private", false, 5, "Garden planner"), ("Garden party invite", "public", true, 26, "Garden planner"),
+            ("Planting calendar", "private", false, 50, nil), ("Settings tabs mockup", "private", false, 170, nil),
         ]
         return pages.enumerated().map { i, p in
-            PhoneLivePage(url: "https://example.convex.site/a/\(i)", title: p.0, visibility: p.1, hasTables: p.2, updatedAt: now - p.3 * hour)
+            PhoneLivePage(url: "https://example.convex.site/a/\(i)", title: p.0, visibility: p.1, hasTables: p.2, updatedAt: now - p.3 * hour, project: p.4)
         }
     }
 

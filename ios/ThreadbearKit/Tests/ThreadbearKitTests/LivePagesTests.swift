@@ -13,10 +13,10 @@ import Testing
     }
 
     @Test func aRowSaysWhoCanOpenItAndWhereItIs() async throws {
-        let answer = Answer(#"[{"url":"https://x.convex.site/a/abc123","title":"RSVP","visibility":"public","hasTables":true,"updatedAt":1000},{"url":"javascript:alert(1)","title":"","visibility":"later","hasTables":false,"updatedAt":0}]"#)
+        let answer = Answer(#"[{"url":"https://x.convex.site/a/abc123","title":"RSVP","visibility":"public","hasTables":true,"updatedAt":1000,"project":"Dog walks"},{"url":"javascript:alert(1)","title":"","visibility":"later","hasTables":false,"updatedAt":0}]"#)
         let pages = try await ConvexBackend(transport: answer, token: "tb_x").livePages()
-        #expect(pages[0].slug == "abc123" && pages[0].detail == "Shared · Saves data" && pages[0].link != nil)
-        #expect(pages[1].name == "Live page" && pages[1].detail == "Private" && pages[1].link == nil)
+        #expect(pages[0].slug == "abc123" && pages[0].detail == "Shared · Saves data" && pages[0].link != nil && pages[0].project == "Dog walks")
+        #expect(pages[1].name == "Live page" && pages[1].detail == "Private" && pages[1].link == nil && pages[1].project == nil)
     }
 
     @Test func aPageThatHasGoneIsNil() async throws {
