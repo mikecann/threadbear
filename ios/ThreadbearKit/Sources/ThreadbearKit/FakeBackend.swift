@@ -1264,12 +1264,31 @@ public final class FakeBackend: Backend, @unchecked Sendable {
         ], canMark: true)
     }
 
+    /// `-ThreadbearReviewTabs`: the same options as two questions, the runner
+    /// taking None of these and Decide later.
+    private static var sampleSeveralReview: PhoneDesignReview {
+        var review = sampleDesignReview
+        review.note = "Two things to settle before I build it."
+        review.recommended = nil
+        review.perQuestion = true
+        for i in review.options.indices {
+            let question = i < 2 ? "Layout" : "When it's done"
+            review.options[i].question = question
+            review.options[i].optionTitle = review.options[i].title
+            review.options[i].title = "\(question) · \(review.options[i].title)"
+            review.options[i].suggested = i == 0 || i == 2
+            review.options[i].ownNote = review.options[i].note ?? ""
+        }
+        review.options[0].shots[1].note = "The same row, closer."
+        return review
+    }
+
     public func designReviews(threadId: String, reviewId: String?) async throws -> String {
         let id = UUID().uuidString
         var status = CommandStatus(state: .done)
         status.designReviews = reviewId == nil
             ? DesignReviewResult(reviews: [.init(id: "sample-review", title: "Choose a layout")])
-            : DesignReviewResult(review: Self.sampleDesignReview)
+            : DesignReviewResult(review: ProcessInfo.processInfo.arguments.contains("-ThreadbearReviewTabs") ? Self.sampleSeveralReview : Self.sampleDesignReview)
         lock.withLock { commands[id] = status }
         return id
     }
