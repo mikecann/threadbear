@@ -162,7 +162,11 @@ pub fn whose_turn(
         Work::Working { .. } => (Turn::Agents, format!("{who} is on it")),
         Work::Asking(_) => (Turn::Yours, format!("{who} is asking you")),
         Work::NeedsThread { .. } => (Turn::Yours, format!("{who} needs you")),
-        Work::Finished { .. } => (Turn::Finished, format!("{who} says it’s finished")),
+        // Its thread can be done with nothing said about the whole task.
+        Work::Finished { .. } if task.agent_finished() => {
+            (Turn::Finished, format!("{who} says it’s finished"))
+        }
+        Work::Finished { .. } => (Turn::Finished, format!("{who} has finished its part")),
         Work::Stopped { label, .. } => (
             Turn::Nobodys,
             match *label {
@@ -379,6 +383,18 @@ mod tests {
         );
         assert_eq!(
             on_it(Work::Finished { said: said() }),
+            (Turn::Finished, "Opus has finished its part".to_owned())
+        );
+        let closing = task(json!({"closing":{"threadId":"new","on":false}}));
+        assert_eq!(
+            whose_turn(
+                &closing,
+                &Work::Finished { said: said() },
+                Status::Doing,
+                false,
+                "Opus",
+                None
+            ),
             (Turn::Finished, "Opus says it’s finished".to_owned())
         );
         for (label, words) in [

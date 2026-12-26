@@ -199,6 +199,8 @@ pub(crate) struct TasksState {
     pub(crate) link_input: Option<(String, Entity<InputState>, Subscription)>,
     /// The task whose tags show as a box to type in, not chips.
     pub(crate) tags_editing: Option<String>,
+    /// Tasks whose finished subtasks are open in the drawer.
+    pub(crate) finished_open: HashSet<String>,
     pub(crate) subtask_inputs: HashMap<String, (Entity<InputState>, Subscription)>,
     /// Resolution-note fields for open questions.
     pub(crate) answer_inputs: HashMap<String, (Entity<InputState>, Subscription)>,

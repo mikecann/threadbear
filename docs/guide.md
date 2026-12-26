@@ -2044,7 +2044,7 @@ from anywhere in the box. A task can also have subtasks.
 Click a task to open its panel. The band across the top says whose move it
 is. Amber is yours: the task is due today or late, an agent left it for you,
 or the agent on it is asking you something. Blue means an agent is on it, and
-green that it says the task is finished. With no colour it's nobody's move
+green that it has finished: its own part, or the whole task when it says so. With no colour it's nobody's move
 yet, or it's with someone else. The buttons in the band are the ones for that
 move, and it stays in view as you scroll. **Ask librarian**, the ⋯ menu and
 close are at its right.
@@ -2065,8 +2065,9 @@ task's right-click menu too, as Start work on it.
 
 The task's fields are in a column at the right, or under the title in a
 narrow panel. Click one to change it. **Add field** adds one that's empty,
-such as a priority, an owner or a link. Everything else, such as Delete, is in
-the ⋯ at the top.
+such as a priority, an owner or a link. More than three finished subtasks fold
+into one line under the open ones; click it to see them. Everything else, such
+as Delete, is in the ⋯ at the top.
 
 To add tasks from an iPhone Shortcut or a script, give it a key that can
 only add tasks: pick a long random key, set `TASK_CAPTURE_KEY_SHA256` (its

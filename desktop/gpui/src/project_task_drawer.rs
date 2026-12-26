@@ -19,6 +19,10 @@ use threadbear_core::inbox_priority;
 use threadbear_core::project_tasks::{subtasks_of, ProjectTask, Standing, Status, TaskLink};
 use threadbear_core::task_capture::{due_label, today, NaiveDate};
 
+/// Finished subtasks fold into one line past this many, or a long task's
+/// open ones and its history start below the fold.
+const FINISHED_SHOWN: usize = 3;
+
 /// Where the panel has room for a task's fields.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Room {
@@ -1489,7 +1493,7 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let kids: Vec<ProjectTask> =
+        let mut kids: Vec<ProjectTask> =
             subtasks_of(self.storage_tasks_for(&task.project_id), &task.id)
                 .into_iter()
                 .cloned()
@@ -1499,7 +1503,22 @@ impl Threadbear {
         let input = self.ensure_subtask_input(task, window, cx);
 
         let mut col = v_flex().w_full().gap(px(1.));
+        let finished = kids.iter().filter(|k| k.state.closed()).count();
+        let folds = finished > FINISHED_SHOWN;
+        let unfolded = self.tasks.finished_open.contains(&task.id);
+        if folds {
+            // The open ones first, then the line, then what it opens.
+            kids.sort_by_key(|k| k.state.closed());
+            if !unfolded {
+                kids.truncate(kids.len() - finished);
+            }
+        }
+        let mut fold = folds.then(|| self.render_finished_fold(&task.id, finished, unfolded, cx));
+
         for kid in kids {
+            if kid.state.closed() {
+                col = col.children(fold.take());
+            }
             let kid_standing = self.task_standing(&kid);
             let tick_kid = kid.clone();
             let open_pid = kid.project_id.clone();
@@ -1578,31 +1597,76 @@ impl Threadbear {
             );
         }
 
-        col.child(
-            crate::highlights::tipped_as(
-                h_flex()
-                    .id(SharedString::from(format!(
-                        "drawer-subtask-new-{}",
-                        task.id
-                    )))
-                    .w_full()
-                    .min_h(px(32.))
-                    .gap(px(8.)),
-                "Add a subtask: type it and press Return",
-                Role::GenericContainer,
-            )
+        col.children(fold)
             .child(
-                icons::symbol("plus")
-                    .with_size(px(14.))
-                    .text_color(style::secondary_text(cx)),
+                crate::highlights::tipped_as(
+                    h_flex()
+                        .id(SharedString::from(format!(
+                            "drawer-subtask-new-{}",
+                            task.id
+                        )))
+                        .w_full()
+                        .min_h(px(32.))
+                        .gap(px(8.)),
+                    "Add a subtask: type it and press Return",
+                    Role::GenericContainer,
+                )
+                .child(
+                    icons::symbol("plus")
+                        .with_size(px(14.))
+                        .text_color(style::secondary_text(cx)),
+                )
+                .child(
+                    Input::new(&input)
+                        .appearance(false)
+                        .pl(px(0.))
+                        .text_size(px(style::size::WORK)),
+                ),
             )
-            .child(
-                Input::new(&input)
-                    .appearance(false)
-                    .pl(px(0.))
-                    .text_size(px(style::size::WORK)),
-            ),
+            .into_any_element()
+    }
+
+    fn render_finished_fold(
+        &self,
+        task_id: &str,
+        count: usize,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = task_id.to_owned();
+        let fg = style::label_text(cx);
+        crate::highlights::tipped(
+            h_flex()
+                .id("drawer-finished-subtasks")
+                .role(Role::Button)
+                .min_h(px(32.))
+                .gap(px(8.))
+                .items_center()
+                .cursor_pointer()
+                .text_size(px(style::size::WORK))
+                .text_color(style::secondary_text(cx))
+                .hover(move |s| s.text_color(fg))
+                .child(
+                    icons::symbol(if open {
+                        "chevron.down"
+                    } else {
+                        "chevron.right"
+                    })
+                    .with_size(px(14.)),
+                )
+                .child(format!("{count} finished")),
+            if open {
+                format!("Hide {count} finished subtasks")
+            } else {
+                format!("Show {count} finished subtasks")
+            },
         )
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            if !this.tasks.finished_open.remove(&id) {
+                this.tasks.finished_open.insert(id.clone());
+            }
+            cx.notify();
+        }))
         .into_any_element()
     }
 }
