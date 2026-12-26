@@ -2036,26 +2036,32 @@ one whose name and tasks share a word with what you typed; the model can
 still change it if your words clearly name another. Command-Return saves
 from anywhere in the box. A task can also have subtasks.
 
-Click a task to open its panel. **Start**, under the title, puts an agent on
-it in the background and leaves you where you are. Beside it are the folder
-and model it will use; click them to choose another folder. The card then
-follows the agent: what it's doing, with Stop and Open; its question, with a
-button for each answer that sends as you click it; and, when it says the task
-is finished, a button to close it. A question that needs more than one click
-says so, and Open takes you to the thread. The card's ⋯ lists every thread on
-the task, to open, unlink or start another. A task still in To do or Backlog
-shows Start even when it has threads, because a thread that only added or
-edited the task is linked to it too. **Draft…** opens a message holding
-the task's chip instead, for you to add to; only sending it starts a thread,
-and it's linked to the task if the chip is still in it. Either way the agent
-reads the task itself. Start is in a task's right-click menu too, as Start
-work on it.
+Click a task to open its panel. The band across the top says whose move it
+is. Amber is yours: the task is due today or late, an agent left it for you,
+or the agent on it is asking you something. Blue means an agent is on it, and
+green that it says the task is finished. With no colour it's nobody's move
+yet, or it's with someone else. The buttons in the band are the ones for that
+move, and it stays in view as you scroll. **Ask librarian**, the ⋯ menu and
+close are at its right.
 
-Below the description, the task's fields are a row of chips. The + adds one
-that's empty, such as a priority, an owner or a link. Its status is there too,
-unless the card already says it or it's a plain To do, and so is the Needs you
-badge, unless the card is already asking you. Everything else, such as Status
-and Delete, is in the ⋯ at the top.
+**Start** puts an agent on the task in the background and leaves you where
+you are. Beside it are the folder and model it will use; click them to choose
+another folder. The band then follows the agent: what it's doing, with Stop
+and Open thread; its question, with a button for each answer that sends as
+you click it; and, when it says the task is finished, **Mark complete**. A
+question that needs more than one click says so, and Open thread takes you to
+it. The band's ⋯ lists every thread on the task, to open, unlink or start
+another. A task still in To do or Backlog shows Start even when it has
+threads, because a thread that only added or edited the task is linked to it
+too. **Draft…** opens a message holding the task's chip instead, for you to
+add to; only sending it starts a thread, and it's linked to the task if the
+chip is still in it. Either way the agent reads the task itself. Start is in a
+task's right-click menu too, as Start work on it.
+
+The task's fields are in a column at the right, or under the title in a
+narrow panel. Click one to change it. **Add field** adds one that's empty,
+such as a priority, an owner or a link. Everything else, such as Delete, is in
+the ⋯ at the top.
 
 To add tasks from an iPhone Shortcut or a script, give it a key that can
 only add tasks: pick a long random key, set `TASK_CAPTURE_KEY_SHA256` (its
@@ -2077,7 +2083,8 @@ when it's Saturday). Ideas stay undated.
 
 Open a task to read its changes and comments together. On desktop, each
 entry shows how long ago it happened. Hover over the time for the exact
-date and time. Status changes show the icon for the new status. A comment stays on
+date and time. Two or more changes in a row with no comment between them
+fold into one line; click it to see them. A comment stays on
 the task without waking a thread. Return posts it, as in the message box;
 Shift-Return starts a new line. On desktop, a task an agent names in a reply
 (#12) is a pill with its status and the first words of its title, so it

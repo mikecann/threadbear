@@ -165,7 +165,7 @@ pub(crate) struct TasksState {
     /// Tasks whose Done card tick is on its way to the runner: a second
     /// click waits for it (`set_task_closing`).
     pub(crate) closing_going: HashSet<String>,
-    /// The task panel's work card: presses on their way (task_work_card.rs).
+    /// The band across the task panel: presses on their way (task_work_card.rs).
     pub(crate) work: crate::task_work_card::TaskWorkState,
     /// Ask librarian's box in the task panel (task_librarian.rs).
     pub(crate) librarian: crate::task_librarian::LibrarianState,
@@ -188,6 +188,8 @@ pub(crate) struct TasksState {
     /// Scroll handles for the full-page task workspace and detail drawer.
     pub(crate) workspace_scroll: ScrollHandle,
     pub(crate) drawer_scroll: ScrollHandle,
+    /// How wide the drawer was when last drawn.
+    pub(crate) drawer_room: std::rc::Rc<std::cell::Cell<crate::project_task_drawer::Room>>,
     /// Inline editors inside the slide-over Task Detail Drawer.
     pub(crate) title_edit: Option<TaskTitleEdit>,
     pub(crate) details_edit: Option<TaskDetailsEdit>,
