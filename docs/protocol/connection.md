@@ -181,10 +181,10 @@ threads (for a thread id beside it in the same environment) makes the
 connection that thread, and every other id beside a key must be that
 thread's or one this runner was started under (an older runner's CLI that
 kept a key it inherited beside its own thread's id is no pass): a process that left its CLI's tree with its key on
-it, as `tb land`'s worker does on a Mac, gets the thread's limits rather than
+it, as `tb land`'s worker does, gets the thread's limits rather than
 the owner's (two such threads' keys close it, as holders under two threads
-do; on Linux that worker is still in the session of the shell that started
-it, whose leader has gone, so it's no answer, as before). Any other key
+do; on Linux that worker leads its own session, through `setsid`, as one
+still in a session whose leader has gone is no answer). Any other key
 that isn't one this runner was itself started under, or, in an environment
 with no key, an id this runner wasn't started under, unless the key's
 variable is there but empty and the runner is itself above the holder or has
