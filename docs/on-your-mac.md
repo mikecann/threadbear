@@ -61,7 +61,7 @@ opening the page asks the runner for that page alone (`sync:artifactPreview`).
 The viewer keeps the HTML in memory and runs it as a single file without
 network access.
 
-The quilt's squares (an experiment) are in `quilt.json` in the same folder: which
+The quilt's squares are in `quilt.json` in the same folder: which
 you've earned, when, and the most threads you've had. For the second quilt it also
 counts your schedules' runs and your messages in each thread, and keeps the last day
 you used Threadbear. To find two of them it looks

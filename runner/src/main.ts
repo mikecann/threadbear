@@ -1646,12 +1646,12 @@ async function main(): Promise<void> {
   // Pages an agent shows (a reply's ![title](page.html), a pinned .html)
   // go on the Live pages list with their thread, opened or not.
   wireLivePages(runner, livePages, livePagesOn);
-  // The quilt's squares (quilt.ts, experiment quilt). Not in a box, which has no one at it.
+  // The quilt's squares (quilt.ts). Not in a box, which has no one at it.
   const quilt = new Quilt({
     file: path.join(cfg.home, 'quilt.json'),
     clock: realClock,
     log,
-    on: () => !box && experimentOn(cfg.home, 'quilt'),
+    on: !box,
     threads: () => [...runner.threads.values()].map((t) => t.rec),
     eventsFile: (id) => path.join(store.threadDir(id), 'events.ndjson'),
     inboxCount: () => runner.inboxCount(),
