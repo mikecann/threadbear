@@ -811,7 +811,16 @@ function arrowhead(s: Stroke, size: number): Stroke {
   return { start: one, curves: [[one, end, end], [end, two, two]] };
 }
 
-/** One of the agent's marks, before its pointer. An arrow is only its pointer. */
+/** A short bowed arrow landing on `to`, from the side with more room. */
+function arrowStrokes(picture: Rect, to: Point): Stroke[] {
+  const dx = to.x > midX(picture) ? -1 : 1;
+  const dy = to.y > midY(picture) ? -1 : 1;
+  const from = { x: to.x + dx * Math.min(54, picture.w * 0.2), y: to.y + dy * Math.min(40, picture.h * 0.2) };
+  const shaft: Stroke = { start: from, curves: [[{ x: from.x, y: from.y + (to.y - from.y) * 0.55 }, { x: to.x + (from.x - to.x) * 0.45, y: to.y }, to]] };
+  return [shaft, arrowhead(shaft, 12)];
+}
+
+/** One of the agent's marks. An arrow points at its box's centre. */
 export function markStrokes(picture: Rect, m: AgentMark, seed: number): Stroke[] {
   const p = part(picture, m.box);
   switch (m.kind) {
@@ -821,6 +830,8 @@ export function markStrokes(picture: Rect, m: AgentMark, seed: number): Stroke[]
       return underlineStrokes(p, seed);
     case 'highlight':
       return [swipeStroke(p)];
+    case 'arrow':
+      return arrowStrokes(picture, { x: midX(p), y: midY(p) });
     default:
       return [];
   }

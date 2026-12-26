@@ -3113,6 +3113,10 @@ function decodeRemoteDraft(raw: Record<string, unknown>): ReviewDraft {
   if (Array.isArray(raw.pickedIds)) out.pickedIds = raw.pickedIds.filter((id): id is string => typeof id === 'string');
   if (typeof raw.reply === 'string') out.reply = raw.reply;
   if (raw.none === true) out.none = true;
+  for (const key of ['noneFor', 'later'] as const) {
+    const names = raw[key];
+    if (Array.isArray(names) && names.length) out[key] = names.filter((q): q is string => typeof q === 'string');
+  }
   return out;
 }
 
@@ -3147,7 +3151,8 @@ function buildRemoteReview(raw: Record<string, unknown>, assets: Map<string, Ima
       id: String(opt.id ?? ''),
       title: String(opt.optionTitle ?? opt.title ?? ''),
       ...(typeof opt.question === 'string' ? {question:opt.question, suggested:opt.suggested===true} : {}),
-      ...(typeof opt.note === 'string' ? { note: opt.note } : {}),
+      // `note` has the shots' notes in it too when there's an `ownNote` (phoneReview).
+      ...(typeof (opt.ownNote ?? opt.note) === 'string' && (opt.ownNote ?? opt.note) ? { note: String(opt.ownNote ?? opt.note) } : {}),
       ...(opt.reference === true ? { reference: true } : {}),
       image: firstImage,
       ...(shots.length ? { shots } : {}),

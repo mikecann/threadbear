@@ -149,6 +149,7 @@ test('Relay lists, fetches (with local asset caching), and responds to design re
               title: 'Live page',
               image: { path: '/remote/a.png', mediaType: 'image/png' },
               media: { path: '/remote/a.html', mediaType: 'text/html' },
+              note: 'Scroll it.',
               marks: [{ kind: 'circle', box: [0.1, 0.2, 0.3, 0.4], note: 'Tighter gap', ink: 'yellow' }],
             },
           ],
@@ -224,6 +225,8 @@ test('Relay lists, fetches (with local asset caching), and responds to design re
     assert.equal(review.id, 'rev-1');
     assert.equal(review.recommended, 'A');
     assert.equal(review.options[0]!.shots![0]!.marks![0]!.note, 'Tighter gap');
+    // A shot's note is on the shot alone, not in the option's words as well.
+    assert.deepEqual([review.options[0]!.note, review.options[0]!.shots![0]!.note], ['Fits on laptops.', 'Scroll it.']);
     const cachedStill = review.options[0]!.image.path;
     const cachedHtml = review.options[0]!.shots![0]!.media!.path;
     assert.ok(cachedStill.startsWith(cacheDir) && cachedStill.endsWith('.png'), cachedStill);

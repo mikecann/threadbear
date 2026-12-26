@@ -10,9 +10,10 @@ export function boundedReviewResult(value: unknown): boolean {
   let text = 0;
   let lines = 0;
   let syntax = 0;
-  const string = (v: unknown, max: number, required = false): boolean => {
+  const string = (v: unknown, max: number, required = false, again = false): boolean => {
     if (v === undefined) return !required;
     if (typeof v !== 'string' || v.length > max) return false;
+    if (again) return true;
     text += v.length;
     lines += (v.match(/\r\n|\r|\n/g) ?? []).length;
     const fieldSyntax = (v.match(/[\[\]*_`#|<>~]/g) ?? []).length;
@@ -36,7 +37,10 @@ export function boundedReviewResult(value: unknown): boolean {
   let shots = 0;
   let marks = 0;
   for (const o of r.options) {
-    if (!object(o) || !id(o.id) || seen.has(o.id) || !string(o.title, 200) || !string(o.note, 8000) || !Array.isArray(o.shots)) return false;
+    if (!object(o) || !id(o.id) || seen.has(o.id) || !string(o.title, 200) || !string(o.question, 200, false, true) || !string(o.optionTitle, 200, false, true) || !Array.isArray(o.shots)) return false;
+    // With an `ownNote`, `note` is the same words over again for an older app
+    // (runner/src/phone-reviews.ts), so only one of the two counts.
+    if (!string(o.note, 8000, false, o.ownNote !== undefined) || !string(o.ownNote, 8000) || !(o.suggested === undefined || typeof o.suggested === 'boolean')) return false;
     seen.add(o.id);
     shots += o.shots.length;
     if (shots > REVIEW_LIMITS.shots) return false;
@@ -57,6 +61,9 @@ export function boundedReviewResult(value: unknown): boolean {
     if (!object(d) || !string(d.reply, 8000) || !count(d.nextMark, 1_000_000) || !count(d.markCount, 20)) return false;
     if (d.pickedId !== undefined && (!id(d.pickedId) || !seen.has(d.pickedId))) return false;
     if (d.pickedIds !== undefined && (!Array.isArray(d.pickedIds) || d.pickedIds.length > REVIEW_LIMITS.options || !d.pickedIds.every((i) => id(i) && seen.has(i)))) return false;
+    for (const names of [d.noneFor, d.later]) {
+      if (names !== undefined && (!Array.isArray(names) || names.length > REVIEW_LIMITS.options || !names.every((q) => string(q, 200, true, true)))) return false;
+    }
     if (d.notes !== undefined) {
       if (!object(d.notes) || Object.keys(d.notes).length > REVIEW_LIMITS.options) return false;
       for (const [key, note] of Object.entries(d.notes)) if (!seen.has(key) || !string(note, 8000, true)) return false;

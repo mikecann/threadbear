@@ -1287,6 +1287,11 @@ test('a message closes a review with one named question, not one put off with De
   h.runner.send(thread.id, 'They all said yes, no need to hide anyone');
   assert.equal(h.runner.getReview(thread.id, single.id).review.status, 'superseded');
   assert.equal(h.runner.getReview(thread.id, several.id).review.status, 'pending');
+  // Words alone answer one named question, as a phone sends them; not one of several.
+  const words = ask(['Faces']);
+  h.runner.respondReview(thread.id, words.id, 0, { notes: {}, reply: 'Neither, try a wider shot' });
+  assert.equal(h.runner.getReview(thread.id, words.id).review.status, 'answered');
+  assert.throws(() => h.runner.respondReview(thread.id, several.id, 0, { notes: {}, reply: 'Neither' }), /Shot/);
   h.runner.respondReview(thread.id, several.id, 0, { pickedId: 'A', notes: {}, later: ['Light'] });
   h.runner.send(thread.id, 'Carry on');
   const open = h.runner.listReviews(thread.id).reviews;
