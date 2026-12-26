@@ -362,7 +362,7 @@ mark's cut-out cropped in a canvas and uploaded with `phone:imageUploadUrl`
 fails). The browser token works for all of these, as for the rest of
 `phone:*`. It follows the site's light or dark theme. None of these and Decide
 later for one question are offered only when the review says `perQuestion`
-(API 188). Pictures with marks are held off screen until the answer is sent, as
+(API 189). Pictures with marks are held off screen until the answer is sent, as
 one scrolled away is otherwise unloaded and couldn't be cut from.
 
 Cut-outs read the stills from file storage on `.convex.cloud`, which

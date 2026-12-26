@@ -647,7 +647,7 @@ export function commandArgs(kind: Kind, raw: unknown): Record<string, unknown> {
         if (typeof d.none !== 'boolean') throw bad('invalid review none');
         if (d.none) draft.none = true;
       }
-      // By question, API 188.
+      // By question, API 189.
       for (const by of ['noneFor', 'later'] as const) {
         const names = d[by];
         if (names === undefined) continue;

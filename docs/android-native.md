@@ -232,7 +232,7 @@ for them to be built from source in the recipe.
    sideways or the strip along the bottom for another, a tap for the picture
    full screen, Play/Stop for a video (MediaPlayer on a TextureView over its
    still) or sound, one at a time. With several questions, numbers go between
-   them, and from API 188 `⋯` has None of these and Decide later. From API
+   them, and from API 189 `⋯` has None of these and Decide later. From API
    106, when the runner says `canMark`, circle, highlight and pin tools; each
    mark's cut-out is uploaded fresh for every Send and let go if it fails, as
    the iPhone's.

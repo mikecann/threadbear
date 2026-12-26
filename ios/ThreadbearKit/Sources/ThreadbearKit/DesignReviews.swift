@@ -14,7 +14,7 @@ public struct PhoneDesignReview: Codable, Sendable, Hashable, Identifiable {
     /// say true). A newer backend in front of an older runner would drop them.
     public var canMark: Bool?
     /// Whether the answer may say None of these or Decide later for one
-    /// question (API 188, from both the runner and its backend).
+    /// question (API 189, from both the runner and its backend).
     public var perQuestion: Bool?
 
     public struct Option: Codable, Sendable, Hashable, Identifiable {
@@ -30,7 +30,7 @@ public struct PhoneDesignReview: Codable, Sendable, Hashable, Identifiable {
         public var optionTitle: String?
         /// The agent's pick for its question.
         public var suggested: Bool?
-        /// The option's words alone, as its shots carry their own (API 188). Empty with none.
+        /// The option's words alone, as its shots carry their own (API 189). Empty with none.
         public var ownNote: String?
 
         public var name: String { optionTitle ?? title }
@@ -43,7 +43,7 @@ public struct PhoneDesignReview: Codable, Sendable, Hashable, Identifiable {
     public struct Shot: Codable, Sendable, Hashable {
         public var src: String
         public var title: String?
-        /// The agent's words for this shot (API 188).
+        /// The agent's words for this shot (API 189).
         public var note: String?
         public var kind: String
         /// False when the runner can't send this still (gone, or not a
@@ -155,7 +155,7 @@ public struct DesignReviewDraft: Codable, Sendable, Hashable {
     public var notes: [String: String]
     public var reply: String?
     public var none: Bool?
-    /// Questions answered None of these, and ones put off with Decide later (API 188).
+    /// Questions answered None of these, and ones put off with Decide later (API 189).
     public var noneFor: [String]?
     public var later: [String]?
     /// The phone's own marks, added to the Mac's saved ones. Never read from
@@ -343,7 +343,7 @@ public struct DesignReviewDraft: Codable, Sendable, Hashable {
         else if let pickedId { args["pickedId"] = .string(pickedId) }
         if let reply { args["reply"] = .string(reply) }
         if none == true { args["none"] = .bool(true) }
-        // Only when there are some: a backend before API 188 refuses the fields.
+        // Only when there are some: a backend before API 189 refuses the fields.
         if let noneFor, !noneFor.isEmpty { args["noneFor"] = .array(noneFor.map(JSONValue.string)) }
         if let later, !later.isEmpty { args["later"] = .array(later.map(JSONValue.string)) }
         // Only when there are some: a backend before API 106 refuses the field.

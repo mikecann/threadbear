@@ -62,7 +62,7 @@ function phoneMarks(marks: AgentMark[]) {
 //
 // canMark: this runner takes the phone's own marks (mergePhoneMarks), which
 // an older one would drop, so the phone offers marking only with it.
-// perQuestion (API 188): this runner and its backend take None of these and
+// perQuestion (API 189): this runner and its backend take None of these and
 // Decide later for one question (noneFor, later), so the phone offers them.
 // draft.nextMark: the highest number among the marks saved on the Mac (0
 // with none); the phone numbers its own from the one after, so numbers can
@@ -80,11 +80,11 @@ export function phoneReview(review: DesignReview, noPreview: ReadonlySet<string>
     options: review.options.map((option) => ({
       id: option.id, title: option.question ? `${option.question} · ${option.title}${option.suggested ? ' ★' : ''}`.slice(0,200).replace(/[\uD800-\uDBFF]$/, '') : option.title,
       ...(option.question ? {question:option.question, optionTitle:option.title, suggested:!!option.suggested} : {}),
-      // `note` has the shots' own notes in it, for an app from before 188,
+      // `note` has the shots' own notes in it, for an app from before 189,
       // which has one place for them. Where they differ, `ownNote` is the
       // option's alone (empty with none), and each shot carries its own.
       ...(optionWords(option) ? { note: optionWords(option) } : {}),
-      // A backend before 188 would count the words twice (reviewResult.ts), so
+      // A backend before 189 would count the words twice (reviewResult.ts), so
       // it gets `note` alone.
       ...(perQuestion && shotsOf(option).some(shotNote) ? { ownNote: option.note?.trim() ? option.note : '' } : {}),
       ...(option.reference ? { reference: true } : {}),
@@ -143,7 +143,7 @@ export function draftFromPhone(raw: unknown, images: readonly ImageRef[] = []): 
     out.reply = r.reply;
   }
   if (r.none === true) out.none = true;
-  // By question, API 188; reviews.respond checks they're this review's.
+  // By question, API 189; reviews.respond checks they're this review's.
   for (const key of ['noneFor', 'later'] as const) {
     const names = r[key];
     if (names === undefined) continue;

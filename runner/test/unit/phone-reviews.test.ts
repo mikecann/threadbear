@@ -33,7 +33,7 @@ test('phone reviews keep choices and labels without exposing local paths or HTML
   assert.equal(noted.options[0].shots[1].note, 'A double knock.');
   assert.ok(!('note' in noted.options[0].shots[0]) && !('ownNote' in dto.options[0]));
   assert.ok(!('perQuestion' in dto));
-  // A backend before 188 gets the words once, in `note`, or a long review would be over its limit.
+  // A backend before 189 gets the words once, in `note`, or a long review would be over its limit.
   const old = phoneReview({ ...review, options: [{ ...review.options[0], shots: [{ image: review.options[0].image, note: 'A double knock.' }] }] });
   assert.ok(!('ownNote' in old.options[0]) && !('note' in old.options[0].shots[0]) && old.options[0].note?.includes('A double knock.'));
   assert.equal(phoneReview(review, new Set(), new Set(), true).perQuestion, true);

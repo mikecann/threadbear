@@ -33,7 +33,7 @@ export type ReviewDraft = {
   notes: Record<string, string>;
   reply?: string;
   none?: boolean;
-  // Questions answered None of these, and ones put off (API 188).
+  // Questions answered None of these, and ones put off (API 189).
   noneFor?: string[];
   later?: string[];
   // The browser's own marks, added to the Mac's saved ones. Never read from
@@ -418,7 +418,7 @@ export function draftArgument(d: ReviewDraft, cutOuts: Map<number, string> = new
   else if (d.pickedId) out.pickedId = d.pickedId;
   if (d.reply !== undefined) out.reply = d.reply;
   if (d.none) out.none = true;
-  // Only when there are some: a backend before API 188 refuses the fields.
+  // Only when there are some: a backend before API 189 refuses the fields.
   if (d.noneFor?.length) out.noneFor = d.noneFor;
   if (d.later?.length) out.later = d.later;
   // Only when there are some: a backend before API 106 refuses the field.

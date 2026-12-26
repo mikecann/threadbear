@@ -1716,7 +1716,7 @@ export const respondReview = mutation({
     if ((draft.pickedIds?.length ?? 0) > 12 || draft.notes.length > 12 || (draft.reply?.length ?? 0) > 8000 ||
         draft.notes.some((n) => n.text.length > 4000 || n.id.length > 200) || (draft.pickedId?.length ?? 0) > 200 ||
         (draft.pickedIds ?? []).some((id) => id.length > 200)) throw new ConvexError('The review answer is too long.');
-    // Question names (API 188); the runner checks they're the review's own.
+    // Question names (API 189); the runner checks they're the review's own.
     for (const names of [draft.noneFor, draft.later]) {
       if (names && (names.length > 12 || names.some((q) => q.length > 200))) throw new ConvexError('The review answer is too long.');
     }

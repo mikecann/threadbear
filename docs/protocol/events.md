@@ -362,7 +362,7 @@ to an answered review is refused as answered.
 
 A review with several questions gives each option its `question`, its
 `optionTitle` (its title alone; `title` has the question in front, for an app
-that doesn't group them) and `suggested`. Backend API 188 lets the phone
+that doesn't group them) and `suggested`. Backend API 189 lets the phone
 answer each as the desktop's tray does: the answer's draft takes `noneFor`
 and `later`, lists of question names (None of these, Decide later), and the
 draft or response the phone reads has them too. The runner says
@@ -370,7 +370,7 @@ draft or response the phone reads has them too. The runner says
 an app offers the two only then: without it every question needs a pick. A
 shot's own `note` comes on the shot, and an option with any such note has
 `ownNote`, its own words alone (empty with none); `note` still has them all
-together, for an app from before 188.
+together, for an app from before 189.
 
 The phone's Reviews sheet opens from the pending-review button or a
 `review:<id>` link. It shows one option at a time, as the desktop's pane

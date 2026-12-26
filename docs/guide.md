@@ -543,7 +543,7 @@ waiting, and says your picks so far rather than the option on show. On the phone
 and on the website in a narrow window, you go through the questions one at a time:
 the numbers along the bottom go between them, with a tick on the ones you've
 answered, and the **⋯** beside them has None of these and Decide later (both need
-your backend on API 188 or newer).
+your backend on API 189 or newer).
 
 Short tables in replies stay aligned with the prose and as wide as their words
 need. Wide tables, wide Mermaid diagrams, and wide or expanded HTML pages grow

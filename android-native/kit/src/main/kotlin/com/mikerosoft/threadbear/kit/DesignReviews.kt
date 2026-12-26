@@ -25,7 +25,7 @@ data class PhoneDesignReview(
      * say true). A newer backend in front of an older runner would drop them.
      */
     val canMark: Boolean? = null,
-    /** Whether the answer may say None of these or Decide later for one question (API 188, from both the runner and its backend). */
+    /** Whether the answer may say None of these or Decide later for one question (API 189, from both the runner and its backend). */
     val perQuestion: Boolean? = null,
 ) {
     data class Option(
@@ -41,7 +41,7 @@ data class PhoneDesignReview(
         val optionTitle: String? = null,
         /** The agent's pick for its question. */
         val suggested: Boolean? = null,
-        /** The option's words alone, as its shots carry their own (API 188). Empty with none. */
+        /** The option's words alone, as its shots carry their own (API 189). Empty with none. */
         val ownNote: String? = null,
     ) {
         val isReference get() = reference == true
@@ -74,7 +74,7 @@ data class PhoneDesignReview(
         val marks: List<AgentMark>? = null,
         /** The video or sound itself (API 106), a src like the still's, for one of 10 MB or less. */
         val media: String? = null,
-        /** The agent's words for this shot (API 188). */
+        /** The agent's words for this shot (API 189). */
         val note: String? = null,
     ) {
         val isVideo get() = kind == "video"
@@ -185,9 +185,9 @@ data class DesignReviewDraft(
     val notes: Map<String, String> = emptyMap(),
     val reply: String? = null,
     val none: Boolean? = null,
-    /** Questions answered None of these (API 188). */
+    /** Questions answered None of these (API 189). */
     val noneFor: List<String>? = null,
-    /** Questions put off with Decide later (API 188). */
+    /** Questions put off with Decide later (API 189). */
     val later: List<String>? = null,
     /** The phone's own marks, added to the Mac's saved ones. Never read from the runner: a Mac's marks point at its own cut-outs. */
     val marks: List<ReviewUserMark>? = null,
@@ -388,7 +388,7 @@ data class DesignReviewDraft(
         else if (pickedId != null) put("pickedId", JsonPrimitive(pickedId))
         reply?.let { put("reply", JsonPrimitive(it)) }
         if (none == true) put("none", JsonPrimitive(true))
-        // Only when there are some: a backend before API 188 refuses the fields.
+        // Only when there are some: a backend before API 189 refuses the fields.
         if (!noneFor.isNullOrEmpty()) put("noneFor", JsonArray(noneFor.map(::JsonPrimitive)))
         if (!later.isNullOrEmpty()) put("later", JsonArray(later.map(::JsonPrimitive)))
         // Only when there are some: a backend before API 106 refuses the field.
