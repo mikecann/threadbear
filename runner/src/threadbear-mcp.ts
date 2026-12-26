@@ -3586,13 +3586,28 @@ export function threadbearMcpServer(control: ThreadControl, selfId: string, sche
   return server;
 }
 
+function openWithParents(tasks: ProjectTask[], closed: (t: ProjectTask) => boolean): ProjectTask[] {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const keep = new Set<string>();
+  for (const t of tasks) {
+    if (closed(t)) continue;
+    for (let at: ProjectTask | undefined = t; at && !keep.has(at.id); at = at.parentId ? byId.get(at.parentId) : undefined) keep.add(at.id);
+  }
+  return tasks.filter((t) => keep.has(t.id));
+}
+
 // A project's tasks for list_tasks and read_project: nested two spaces a
 // level, open ones before closed, questions marked.
 export function taskLines(tasks: ProjectTask[], title: string, all = false, workspace = false): string {
-  if (!tasks.length) return `${title} has no ${all ? '' : 'open '}tasks or questions.`;
-  const ids = new Set(tasks.map((t) => t.id));
   const closed = (t: ProjectTask) => t.state === 'done' || t.state === 'dropped';
-  const sorted = [...tasks].sort((a, b) => Number(closed(a)) - Number(closed(b)) || a.order - b.order);
+  // The store's list has what closed in the last month too, for the apps.
+  // Without `all`, a closed one shows only as the parent of an open one.
+  const shown = all ? tasks : openWithParents(tasks, closed);
+  const left = tasks.length - shown.length;
+  const more = left ? [`${left} finished one${left === 1 ? '' : 's'} left out: list_tasks with all shows ${left === 1 ? 'it' : 'them'}.`] : [];
+  if (!shown.length) return [`${title} has no ${all ? '' : 'open '}tasks or questions.`, ...more].join('\n');
+  const ids = new Set(shown.map((t) => t.id));
+  const sorted = [...shown].sort((a, b) => Number(closed(a)) - Number(closed(b)) || a.order - b.order);
   const out: string[] = [];
   const line = (t: ProjectTask, depth: number) => {
     const owner = t.owner ? (t.owner.kind === 'person' ? t.owner.name : t.owner.kind) : '';
@@ -3604,5 +3619,5 @@ export function taskLines(tasks: ProjectTask[], title: string, all = false, work
     for (const c of sorted) if (c.parentId === t.id) line(c, depth + 1);
   };
   for (const t of sorted) if (!t.parentId || !ids.has(t.parentId)) line(t, 0);
-  return [`${title}'s tasks:`, ...out].join('\n');
+  return [`${title}'s tasks:`, ...out, ...more].join('\n');
 }
