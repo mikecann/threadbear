@@ -360,9 +360,24 @@ a pending review is checked for that: a retry of an answer that already
 went through is the same answer (a quiet success), and any other answer
 to an answered review is refused as answered.
 
+A review with several questions gives each option its `question`, its
+`optionTitle` (its title alone; `title` has the question in front, for an app
+that doesn't group them) and `suggested`. Backend API 188 lets the phone
+answer each as the desktop's tray does: the answer's draft takes `noneFor`
+and `later`, lists of question names (None of these, Decide later), and the
+draft or response the phone reads has them too. The runner says
+`perQuestion: true` on a review only when it and its backend take them, and
+an app offers the two only then: without it every question needs a pick. A
+shot's own `note` comes on the shot, and an option with any such note has
+`ownNote`, its own words alone (empty with none); `note` still has them all
+together, for an app from before 188.
+
 The phone's Reviews sheet opens from the pending-review button or a
-`review:<id>` link. It shows reference and recommended options, each shot's
-still, multiple picks, none, per-option notes and a reply. A delivered HTML
+`review:<id>` link. It shows one option at a time, as the desktop's pane
+does: its shots one under the other with the agent's notes under each, and a
+strip of every option along the bottom, a question at a time. It shows
+reference and recommended options, multiple picks (one a question), and a
+reply. A delivered HTML
 file opens full screen with Interact, using the sealed iOS live-pages
 sandbox and Stop to dismiss. HTML, videos and sounds stay on the Mac before
 API 106 or over 10 MB; the phone labels unavailable media's stills (a shot's `kind` is `image`, `video`, `audio` or

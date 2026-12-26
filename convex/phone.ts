@@ -1702,6 +1702,8 @@ export const respondReview = mutation({
       notes: v.array(v.object({ id: v.string(), text: v.string() })),
       reply: v.optional(v.string()),
       none: v.optional(v.boolean()),
+      noneFor: v.optional(v.array(v.string())),
+      later: v.optional(v.array(v.string())),
       marks: v.optional(v.array(reviewMark)),
     }),
   },
@@ -1714,6 +1716,10 @@ export const respondReview = mutation({
     if ((draft.pickedIds?.length ?? 0) > 12 || draft.notes.length > 12 || (draft.reply?.length ?? 0) > 8000 ||
         draft.notes.some((n) => n.text.length > 4000 || n.id.length > 200) || (draft.pickedId?.length ?? 0) > 200 ||
         (draft.pickedIds ?? []).some((id) => id.length > 200)) throw new ConvexError('The review answer is too long.');
+    // Question names (API 188); the runner checks they're the review's own.
+    for (const names of [draft.noneFor, draft.later]) {
+      if (names && (names.length > 12 || names.some((q) => q.length > 200))) throw new ConvexError('The review answer is too long.');
+    }
     if (marks && (marks.length > MAX_REVIEW_MARKS || marks.some((m) =>
       !Number.isSafeInteger(m.n) || m.n < 1 || !Number.isSafeInteger(m.shot) || m.shot < 0 || m.shot >= MAX_REVIEW_SHOTS || m.optionId.length > 200 ||
       m.box.length !== 4 || m.box.some((x) => !Number.isFinite(x) || x < 0 || x > 1)))) throw new ConvexError('Invalid marks in the review answer.');

@@ -285,7 +285,13 @@ const SPEND_LIMIT_API_VERSION = 139;
 // API 186: a council's models carry `pose` (COUNCIL_POSE_API_VERSION).
 // API 187: an `update` carries `permissionMode`, the user's access change from
 // the main Mac's app (relay.ts ACCESS_API).
-export const BACKEND_API_VERSION = 188;
+// API 188: Live pages on the phones, which only the apps use.
+// API 189: a phone's review answer takes `noneFor` and `later`
+// (REVIEW_PER_QUESTION_API_VERSION).
+export const BACKEND_API_VERSION = 189;
+// The first backend whose phone:respondReview takes None of these and Decide
+// later for one question; before it the phone isn't told it may offer them.
+const REVIEW_PER_QUESTION_API_VERSION = 189;
 // An index segment's part (up to 8 MiB) is given the time it takes at a
 // slow uplink (1 Mbit/s: a phone hotspot, hotel wifi), never less than any
 // other POST: at 15 s a part needs 4.5 Mbit/s, so a slower link could never
@@ -7586,7 +7592,7 @@ export class ConvexSync {
         const found = await reviewStills(review, this.deps.home ? paths.media(this.deps.home, id) : undefined);
         const playOk = (this.backendApiVersion ?? 0) >= REVIEW_MEDIA_API_VERSION;
         const stills = playOk ? found.stills : found.stills.filter((s) => !s.media);
-        const result = { review: phoneReview(review, found.noPreview, playOk ? found.media : new Set()) };
+        const result = { review: phoneReview(review, found.noPreview, playOk ? found.media : new Set(), (this.backendApiVersion ?? 0) >= REVIEW_PER_QUESTION_API_VERSION) };
         if (Buffer.byteLength(JSON.stringify(result)) > 250 * 1024) throw new Error('This review is too large for the phone. Open it on the Mac.');
         if (stills.length) {
           // path is the opaque src too, so no path on this Mac goes up.

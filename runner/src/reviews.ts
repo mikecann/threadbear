@@ -586,7 +586,7 @@ export function reviewDraft(review: DesignReview, raw: unknown, answer = false):
   for (const q of questions) {
     const choices = review.options.filter(o => o.question === q && wanted.has(o.id)).length + Number(noneFor.includes(q)) + Number(later.includes(q)) + Number(none);
     if (choices > 1) bad(`Choose only one answer for ${q}.`);
-    if (answer && !choices) bad(`Choose an option for ${q} or decide later on desktop.`);
+    if (answer && !choices) bad(`Choose an option for ${q} or decide later.`);
   }
   if (answer && later.length && later.length === questions.length) bad('Answer at least one question before sending.');
   // Avoid prototype setters for option IDs such as __proto__.

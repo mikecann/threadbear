@@ -973,4 +973,8 @@
 //    saved), and phone:livePage gives one page, as sync:artifactPreview does,
 //    with the frame guard Android runs before it. An app shows its Live pages
 //    button only from 188.
-export const API_VERSION = 188;
+// 189: phone:respondReview's draft takes `noneFor` and `later`, the names of
+//    the questions answered None of these or Decide later. The runner says
+//    `perQuestion` on a review only to 189 or later, and an app sends them
+//    only for a review that says it.
+export const API_VERSION = 189;
