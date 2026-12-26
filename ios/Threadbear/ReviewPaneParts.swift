@@ -185,6 +185,12 @@ actor ReviewMedia {
         failed.insert(key)
     }
 
+    /// For a review that changed: what failed before may play now.
+    func reset() {
+        stop()
+        failed = []
+    }
+
     func stop() {
         player?.pause()
         if let timeObserver { player?.removeTimeObserver(timeObserver) }

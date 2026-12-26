@@ -193,7 +193,19 @@ public struct DesignReviewDraft: Codable, Sendable, Hashable {
         guard loaded.pending else { return loaded.draft }
         var draft = kept ?? loaded.draft
         draft.takeMacMarks(from: loaded.draft)
+        draft.keepSkips(for: loaded)
         return draft
+    }
+
+    /// Drops None of these and Decide later for questions the review no longer
+    /// asks, or all of them when it doesn't take them, and Decide later for its
+    /// only question: the runner refuses those.
+    private mutating func keepSkips(for review: PhoneDesignReview) {
+        let asked = review.perQuestion == true ? review.questions : []
+        let none = (noneFor ?? []).filter(asked.contains)
+        let put = asked.count > 1 ? (later ?? []).filter(asked.contains) : []
+        noneFor = none.isEmpty ? nil : none
+        later = put.isEmpty ? nil : put
     }
 
     /// How many of the phone's marks are over the cap, after the Mac added some.
@@ -249,8 +261,8 @@ public struct DesignReviewDraft: Codable, Sendable, Hashable {
     public mutating func skip(_ question: String, _ how: Skip, selected: Bool, in review: PhoneDesignReview) {
         if selected {
             for option in review.options where option.question == question { pick(option.id, selected: false) }
-            none = nil
         }
+        none = nil
         put(question, in: \.noneFor, selected && how == .noneOfThese)
         put(question, in: \.later, selected && how == .later)
     }

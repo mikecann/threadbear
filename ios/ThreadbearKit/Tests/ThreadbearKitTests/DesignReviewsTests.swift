@@ -214,6 +214,29 @@ struct DesignReviewsTests {
         draft.pick(review.options[0], selected: true, in: review)
         draft.skip("Theme", .noneOfThese, selected: true, in: review)
         #expect(!draft.canSend(to: review))
+        // Loading it again drops them, or Send would stay off for good.
+        #expect(DesignReviewDraft.reopening(review, kept: draft).noneFor == nil)
+    }
+
+    @Test func loadingAgainDropsAnswersToQuestionsThatAreGone() throws {
+        var review = try several()
+        var draft = DesignReviewDraft()
+        draft.skip("Theme", .noneOfThese, selected: true, in: review)
+        draft.later = ["Layout", "Gone"]
+        #expect(DesignReviewDraft.reopening(review, kept: draft).later == ["Layout"])
+        // Its only question can't be put off: the runner refuses that.
+        review.options.removeAll { $0.question != "Layout" }
+        let one = DesignReviewDraft.reopening(review, kept: draft)
+        #expect(one.later == nil && one.noneFor == nil)
+    }
+
+    @Test func aSavedNoneForTheWholeReviewCanBeTakenBack() throws {
+        let review = try several()
+        var draft = DesignReviewDraft()
+        draft.none = true
+        #expect(draft.answer(to: "Theme", in: review) == .noneOfThese)
+        draft.skip("Theme", .noneOfThese, selected: false, in: review)
+        #expect(draft.none == nil && draft.answer(to: "Theme", in: review) == .open)
     }
 
     @Test func canMarkIsMissingFromOlderRunners() throws {

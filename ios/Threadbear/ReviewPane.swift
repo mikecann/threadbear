@@ -85,6 +85,8 @@ struct ReviewPane: View {
     private var pending: Bool { review.pending }
     private var busy: Bool { sending || loading }
     private var several: Bool { review.asksSeveral }
+    /// A reference is there to compare against, so nothing on it is marked.
+    private var onReference: Bool { review.options.indices.contains(at) && review.options[at].reference == true }
     private var question: String? { several && review.options.indices.contains(at) ? review.options[at].question : nil }
 
     var body: some View {
@@ -98,6 +100,7 @@ struct ReviewPane: View {
         .onChange(of: review.options) { _, options in
             cover = nil
             hot = nil
+            playback.reset()
             if !options.indices.contains(at) { at = 0 }
         }
         .onDisappear { playback.stop() }
@@ -132,7 +135,7 @@ struct ReviewPane: View {
                 }
                 .accessibilityLabel("\(review.title), more")
                 .accessibilityHint("All reviews, reload")
-                if canMark && pending { markMenu }
+                if canMark && pending { markMenu.disabled(onReference).opacity(onReference ? 0.35 : 1) }
                 Button { marksOn.toggle(); hot = nil } label: { round(marksOn ? "pencil" : "pencil.slash", on: marksOn) }
                     .accessibilityLabel("The agent's marks")
                     .accessibilityValue(marksOn ? "On" : "Off")
@@ -186,15 +189,24 @@ struct ReviewPane: View {
 
     // MARK: - The option on show
 
-    private func show(_ index: Int, shot: Int? = nil) {
+    private func show(_ index: Int, shot: Int? = nil, forward ahead: Bool? = nil) {
         guard review.options.indices.contains(index) else { return }
         if index != at {
-            forward = index > at
+            forward = ahead ?? (index > at)
             playback.stop()
             hot = nil
+            if review.options[index].reference == true { tool = nil }
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { at = index }
         }
         wanted = shot.map { ShotKey(option: index, shot: $0) }
+    }
+
+    /// The next option or the last, a question's options together however they're listed.
+    private func step(_ next: Bool) {
+        let all = Array(review.options.indices)
+        let order = several ? (review.questions + [nil]).flatMap { q in all.filter { review.options[$0].question == q } } : all
+        guard let i = order.firstIndex(of: at), order.indices.contains(i + (next ? 1 : -1)) else { return }
+        show(order[i + (next ? 1 : -1)], forward: next)
     }
 
     private var stage: some View {
@@ -208,9 +220,9 @@ struct ReviewPane: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
-        .gesture(OptionSwipe(enabled: tool == nil) { next in show(at + (next ? 1 : -1)) })
+        .gesture(OptionSwipe(enabled: tool == nil) { next in step(next) })
         .accessibilityScrollAction { edge in
-            if edge == .trailing { show(at + 1) } else if edge == .leading { show(at - 1) }
+            if edge == .trailing { step(true) } else if edge == .leading { step(false) }
         }
     }
 
@@ -489,6 +501,7 @@ struct ReviewPane: View {
                     markChips
                     replyRow
                 } else {
+                    if noneSaved { noneChip }
                     Text("This review is \(review.status). Answer it on the Mac if it's still open there.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -653,11 +666,36 @@ struct ReviewPane: View {
     /// The phone's marks: the number in its blue, which option it's on.
     @ViewBuilder private var markChips: some View {
         let marks = (draft.marks ?? []).sorted { $0.n < $1.n }
-        if !marks.isEmpty {
+        if !marks.isEmpty || noneSaved {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) { ForEach(marks, id: \.n) { markChip($0) } }
+                HStack(spacing: 6) {
+                    if noneSaved { noneChip }
+                    ForEach(marks, id: \.n) { markChip($0) }
+                }
             }
         }
+    }
+
+    /// None of these, saved for the whole review by an older app: no button
+    /// here sets it, but Send sends it, so it shows. Several questions say it
+    /// in their own rows.
+    private var noneSaved: Bool { !several && (draft.none == true || !(draft.noneFor ?? []).isEmpty) }
+
+    private var noneChip: some View {
+        HStack(spacing: 0) {
+            Text("None of these").font(.footnote).padding(.leading, 12).padding(.trailing, pending ? 0 : 12).frame(height: 32)
+            if pending {
+                Button { draft.none = nil; draft.noneFor = nil } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+                .disabled(busy)
+                .accessibilityLabel("Take back None of these")
+            }
+        }
+        .fixedSize()
+        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
     }
 
     private func markChip(_ mark: ReviewUserMark) -> some View {
@@ -784,7 +822,7 @@ private struct MarkPad: View {
                 .updating($live) { _, on, _ in on = true }
                 .onChanged { value in
                     guard let last = points.last else { points = [value.startLocation]; return }
-                    if points.count < 400, hypot(value.location.x - last.x, value.location.y - last.y) >= 3 { points.append(value.location) }
+                    if hypot(value.location.x - last.x, value.location.y - last.y) >= 3 { points.append(value.location) }
                 }
                 .onEnded { _ in
                     let drawn = points
@@ -802,10 +840,14 @@ private struct MarkPad: View {
         func frac(_ p: CGPoint) -> [Double] { [Double(min(1, max(0, p.x / size.width))), Double(min(1, max(0, p.y / size.height)))] }
         if tool == .pin { done("pin", frac(first) + frac(first), [frac(first)]); return }
         guard drawn.count >= 3 else { return }
+        // At most 200 points, evenly from the whole stroke.
+        let every = max(1, Int((Double(drawn.count) / 199).rounded(.up)))
+        var thinned = stride(from: 0, to: drawn.count, by: every).map { drawn[$0] }
+        if thinned.last != drawn.last, let last = drawn.last { thinned.append(last) }
         let grow: CGFloat = tool == .highlight ? Self.marker / 2 : 0
         let xs = drawn.map(\.x), ys = drawn.map(\.y)
         let a = frac(CGPoint(x: xs.min()! - grow, y: ys.min()! - grow)), b = frac(CGPoint(x: xs.max()! + grow, y: ys.max()! + grow))
-        done(tool == .highlight ? "highlight" : "circle", a + b, drawn.prefix(200).map(frac))
+        done(tool == .highlight ? "highlight" : "circle", a + b, thinned.map(frac))
     }
 }
 
@@ -885,6 +927,8 @@ private struct ReviewStill: View {
     var url: URL?
     var preview: Bool
     @State private var image: UIImage?
+    /// What `image` was loaded from: another shot's never shows in its place.
+    @State private var imageURL: URL?
     @State private var failed = false
 
     var body: some View {
@@ -903,8 +947,10 @@ private struct ReviewStill: View {
             }
         }
         .task(id: url) {
-            guard let url, preview else { return }
+            if imageURL != url { image = nil }
             failed = false
+            guard let url, preview else { return }
+            imageURL = url
             do { image = try await PictureLoader.shared.picture(url, maxPixels: ReplyPicture.maxPixels).image } catch is CancellationError {
             } catch { failed = true }
         }
@@ -922,6 +968,7 @@ private struct ReviewStill: View {
 private struct ReviewThumb: View {
     var url: URL?
     @State private var image: UIImage?
+    @State private var imageURL: URL?
 
     var body: some View {
         Color(uiColor: .tertiarySystemFill)
@@ -929,7 +976,9 @@ private struct ReviewThumb: View {
                 if let image { Image(uiImage: image).resizable().scaledToFill() }
             }
             .task(id: url) {
+                if imageURL != url { image = nil }
                 guard let url else { return }
+                imageURL = url
                 image = try? await PictureLoader.shared.picture(url, maxPixels: ReplyPicture.maxPixels).image
             }
     }
