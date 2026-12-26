@@ -847,6 +847,14 @@ bottom of the window. Choose **Save** or **Dismiss** for each file. Only
 save files you recognise. The tray holds up to eight files (32 MiB each,
 64 MiB together). Reloading the page clears it.
 
+On the iPhone, **Live pages** in the bar at the bottom of the Inbox lists the
+pages that have a web copy, newest first. On Android it's the window button at
+the top of the Inbox. Search by title, and tap a page to run it on the phone,
+with no internet. A page that saves data says so: **Open on web** opens it with
+its data. Share sends its link, and someone opening a private page's link has to
+ask you first. Pages you've never opened on the Mac have no web copy, so they
+aren't on the phone.
+
 A project's Live pages panel opens local files beside the thread. A page
 with only a web copy opens in the main area. Open Anything (⌘K) finds a
 page by title too.
@@ -4010,7 +4018,7 @@ up to read back and it stays where you are, whatever comes in, until you
 scroll back down or send something. The website does the same.
 
 The bar at the bottom of the iPhone Inbox opens **Settings**, **Tasks**
-(when enabled) and **Projects**, with a round **New** beside it. With Tasks
+(when enabled), **Projects** and **Live pages**, with a round **New** beside it. With Tasks
 on, **New** asks whether you want a new thread or a new task. It hides while you search.
 In the sample app, **Settings** is where you can **Leave the demo**.
 

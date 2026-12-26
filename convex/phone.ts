@@ -10,6 +10,7 @@ import { AUTH_SECRET, P256DH, endpointProblem } from './webPushEndpoint';
 import type { Doc, Id } from './_generated/dataModel';
 import { command as commandMachine, queued } from './machines';
 import { mailReply, messageButton, noteCard, projectTask, taskActivityItem, taskActivityPage, runnerDefaults, taskBadgeValidator, taskBadgesValidator, agentFinishedValidator, threadFields, usagePool, userPrefsPatch, userPrefsSnapshot, views } from './schema';
+import { FRAME_GUARD } from './artifactPage';
 import { checkPhoneToken, hasLiveKey, pageLimit, readRunnerOrder, readStarredModels, readUserPrefs, runnerStatsRows, saveRunnerOrder, saveStarredModels, saveUserPrefs, sha256, watchRunnersFor } from './lib';
 import { API_VERSION } from './version';
 import { carryOnArg } from './relay';
@@ -28,7 +29,10 @@ import {
   artifactAccessRequestItem,
   artifactAccessResolveAction,
   artifactAccessResolveResult,
+  artifactVisibility,
+  listArtifacts,
   listPendingArtifactAccessRequests,
+  readOwnerPreview,
   resolveArtifactAccessRequest as settleArtifactAccessRequest,
 } from './artifacts';
 
@@ -1881,6 +1885,34 @@ export const resolveArtifactAccessRequest = mutation({
   handler: async (ctx, { token, id, action, expectedUpdatedAt }) => {
     await checkPhoneToken(ctx, token);
     return settleArtifactAccessRequest(ctx, { id, action, ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}) });
+  },
+});
+
+// The phone's Live pages page (API 188): every page with a web copy, newest
+// first, and never the page itself. Asked once as it opens and on a refresh,
+// not followed, so a page saving doesn't read the whole table again. The path
+// hash stays between the runner and here.
+export const livePages = query({
+  args: { token: v.string() },
+  returns: v.array(v.object({ url: v.string(), title: v.string(), visibility: artifactVisibility, hasTables: v.boolean(), updatedAt: v.number() })),
+  handler: async (ctx, { token }) => {
+    await checkPhoneToken(ctx, token);
+    const rows = await listArtifacts(ctx);
+    return rows
+      .map(({ url, title, visibility, hasTables, updatedAt }) => ({ url, title, visibility, hasTables, updatedAt: updatedAt ?? 0 }))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  },
+});
+
+// One page, for the phone to run sealed. `guard` is the website's own frame
+// guard, which a web view that can't switch WebRTC off (Android's) runs first.
+export const livePage = query({
+  args: { token: v.string(), slug: v.string() },
+  returns: v.union(v.null(), v.object({ html: v.string(), guard: v.string() }), v.object({ download: v.string(), guard: v.string() })),
+  handler: async (ctx, { token, slug }) => {
+    await checkPhoneToken(ctx, token);
+    const page = await readOwnerPreview(ctx, slug);
+    return page ? { ...page, guard: FRAME_GUARD } : null;
   },
 });
 

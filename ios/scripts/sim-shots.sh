@@ -58,6 +58,8 @@ shot save-task-row -ThreadbearOpen a4 -ThreadbearTaskWorkspace
 shot save-task -ThreadbearOpen a4 -ThreadbearTaskWorkspace -ThreadbearSaveTask
 shot saved-task -ThreadbearOpen a4 -ThreadbearTaskWorkspace -ThreadbearSavedTask
 shot project -ThreadbearProject p_garden
+shot live-pages -ThreadbearLivePages
+shot live-page -ThreadbearLivePages -ThreadbearLivePage
 shot tasks -ThreadbearTasks -ThreadbearTasksLayout list
 shot tasks-sorted -ThreadbearTasks -ThreadbearTasksLayout list -taskSort due
 shot tasks-sorted-tags -ThreadbearTasks -ThreadbearTasksLayout list -taskSort tagsReversed

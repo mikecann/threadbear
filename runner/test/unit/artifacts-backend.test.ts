@@ -551,6 +551,30 @@ test('artifactsList gives the owner every page for the Live pages list, and neve
   await assert.rejects(call(b.ctx, sync.artifactsList, { key: 'someone-else' }));
 });
 
+test('phone:livePages lists hosted pages newest first for a paired phone, and phone:livePage gives one with its guard', async () => {
+  const b = await setup();
+  const phone = load('phone');
+  const mine = await call(b.ctx, sync.manageArtifact, {
+    key: OWNER,
+    source: SOURCE,
+    change: { action: 'sync', title: 'Phone sizes', storageId: b.file('html-v1', 2048), digest: DIGEST_A },
+  });
+  await b.ctx.db.insert('artifacts', { slug: 'c'.repeat(32), title: 'Old report', html: '<p>old</p>', updatedAt: 5 });
+  await call(b.ctx, load('migrations').run, { name: 'artifactBodies' });
+  const rows = await call(b.ctx, phone.livePages, { token: TOKEN });
+  assert.deepEqual(rows.map((r: { title: string }) => r.title), ['Phone sizes', 'Old report']);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['hasTables', 'title', 'updatedAt', 'url', 'visibility']);
+  assert.equal(rows[0].visibility, 'private');
+  assert.ok(!JSON.stringify(rows).includes('<p>old</p>'));
+  const file = await call(b.ctx, phone.livePage, { token: TOKEN, slug: slugFromUrl(mine.url) });
+  assert.equal(file.download, 'https://files.example/html-v1');
+  assert.match(file.guard, /RTCPeerConnection/);
+  assert.equal((await call(b.ctx, phone.livePage, { token: TOKEN, slug: 'c'.repeat(32) })).html, '<p>old</p>');
+  assert.equal(await call(b.ctx, phone.livePage, { token: TOKEN, slug: 'd'.repeat(32) }), null);
+  await assert.rejects(call(b.ctx, phone.livePages, { token: 'someone-else' }));
+  await assert.rejects(call(b.ctx, phone.livePage, { token: 'someone-else', slug: 'c'.repeat(32) }));
+});
+
 test('ConvexSync lists hosted pages only from an owner backend of API 137, with links at the site the user opens', async () => {
   const make = (apiVersion: number, key = OWNER) => {
     const h = makeHarness();

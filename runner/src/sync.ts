@@ -285,7 +285,7 @@ const SPEND_LIMIT_API_VERSION = 139;
 // API 186: a council's models carry `pose` (COUNCIL_POSE_API_VERSION).
 // API 187: an `update` carries `permissionMode`, the user's access change from
 // the main Mac's app (relay.ts ACCESS_API).
-export const BACKEND_API_VERSION = 187;
+export const BACKEND_API_VERSION = 188;
 // An index segment's part (up to 8 MiB) is given the time it takes at a
 // slow uplink (1 Mbit/s: a phone hotspot, hotel wifi), never less than any
 // other POST: at 15 s a part needs 4.5 Mbit/s, so a slower link could never

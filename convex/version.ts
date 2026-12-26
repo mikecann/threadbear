@@ -968,4 +968,9 @@
 //    runner's thread's access in the main Mac's app. One not taken
 //    within ACCESS_TAKE_MS (sync.ts) fails, so none applies late. The command's `result` is { permissionMode }, what that runner
 //    applied. Sent only to 187 or later.
-export const API_VERSION = 187;
+// 188: Live pages on the phones. phone:livePages lists every page with a web
+//    copy (link, title, who can open it, whether it holds data, when it was
+//    saved), and phone:livePage gives one page, as sync:artifactPreview does,
+//    with the frame guard Android runs before it. An app shows its Live pages
+//    button only from 188.
+export const API_VERSION = 188;

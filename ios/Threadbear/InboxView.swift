@@ -11,6 +11,7 @@ struct InboxView: View {
     /// New › New task's sheet.
     @State private var newTaskShown = false
     @State private var tasksShown = false
+    @State private var livePagesShown = false
     @State private var projectsShown = false
     @State private var projectShown: ProjectTarget?
     @State private var composeText = ""
@@ -46,11 +47,12 @@ struct InboxView: View {
         .overlay(alignment: .bottom) { BottomToasts() }
         // Reserve space for the last row and keep Undo above the bar.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if path.isEmpty && !settingsOpen && !tasksShown && !searchFocused && query.isEmpty {
+            if path.isEmpty && !settingsOpen && !tasksShown && !livePagesShown && !searchFocused && query.isEmpty {
                 InboxActionBar(
                     settings: { settingsOpen = true },
                     tasks: { tasksShown = true },
                     projects: { projectsShown = true },
+                    livePages: { livePagesShown = true },
                     newThread: { composing = true },
                     newTask: { newTaskShown = true }
                 )
@@ -176,6 +178,7 @@ struct InboxView: View {
                 }
                 // A page of its own, as Settings is, with its own bar at the bottom.
                 .navigationDestination(isPresented: $tasksShown) { TasksPage() }
+                .navigationDestination(isPresented: $livePagesShown) { LivePagesPage() }
                 .sheet(isPresented: $newTaskShown) { NewTaskSheet() }
                 .sheet(isPresented: $projectsShown) {
                     ProjectsList { id in path.append(id) }
@@ -191,6 +194,15 @@ struct InboxView: View {
                     }
                     // `-ThreadbearTasks`: start on the Tasks page, for screenshots.
                     if args.contains("-ThreadbearTasks") { tasksShown = true }
+                    // `-ThreadbearLivePages`: on Live pages (`-ThreadbearLivePage` opens the first).
+                    // Once the Inbox is up, as a tap would: pushed while it's still
+                    // appearing, the stack sometimes spins and draws nothing.
+                    if args.contains("-ThreadbearLivePages") {
+                        Task {
+                            try? await Task.sleep(for: .seconds(1))
+                            livePagesShown = true
+                        }
+                    }
                     // `-ThreadbearNewTask`: start with New task open (`-ThreadbearNewTaskText <text>` fills it).
                     if args.contains("-ThreadbearNewTask") { newTaskShown = true }
                 }
