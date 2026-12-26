@@ -205,11 +205,12 @@ jobs:
     if: github.repository == 'mikecann/threadbear' || github.event_name == 'workflow_dispatch'
     name: windows-latest, Node 24, part ${{ matrix.part }} of ${{ strategy.job-total }}
     runs-on: windows-latest
-    # Split over three machines: as the suite grew, these tests went from 20
-    # minutes on one (17 Dec) to 64 (26 Dec), and with the report after them
-    # ran out the job's 80 though nothing failed. A part takes about 20. When
-    # they near the limit, add a part (the count below is all it takes)
-    # rather than minutes.
+    # Split over three machines: these tests went from 20 minutes on one (17
+    # Dec) to 64 (26 Dec), and with the report after them ran out the job's 80
+    # though nothing failed. About half was one file waiting at its exit on
+    # folders Windows wouldn't delete (test/helpers/tmp.ts), the rest a
+    # growing suite. When a part nears the limit, look for a long gap in its
+    # log first, then add a part (the count below is all it takes).
     timeout-minutes: 45
     strategy:
       fail-fast: false
