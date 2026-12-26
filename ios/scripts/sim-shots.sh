@@ -47,6 +47,7 @@ shot search -ThreadbearSearch settings
 shot approval -ThreadbearOpen a1
 shot question -ThreadbearOpen a2
 shot reply -ThreadbearOpen a3
+shot asks-note -ThreadbearOpen a3 -ThreadbearAskNote "Not yet, wait until they've replied. Can you put the prices on the page first?"
 shot worked-open -ThreadbearOpen a3 -ThreadbearWorkedOpen
 shot running -ThreadbearOpen a5
 shot folded -ThreadbearOpen a8
