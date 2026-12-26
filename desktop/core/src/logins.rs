@@ -543,6 +543,7 @@ pub struct PickerRow {
     pub is_default: bool,
     pub is_selected: bool,
     pub is_older: bool,
+    pub availability: Option<String>,
 }
 
 /// One provider's models in a picker column (ModelPicker.Section), with
@@ -637,9 +638,26 @@ pub fn picker_rows(
         id.filter(|s| !s.is_empty())
             .is_some_and(|id| c.id == id || c.model == id)
     };
+    // A family Claude gives no alias (Mythos has no `mythos`) gets its
+    // first listed id, the newest, as a main row.
+    let aliased: std::collections::HashSet<String> = known
+        .iter()
+        .filter(|c| c.id.chars().all(char::is_alphabetic))
+        .map(|c| c.id.to_lowercase())
+        .chain(["opus", "sonnet", "haiku", "fable"].map(str::to_owned))
+        .collect();
+    let mut families = std::collections::HashSet::new();
+    let newest_unaliased: std::collections::HashSet<&str> = known
+        .iter()
+        .filter(|c| {
+            claude_family(&c.id).is_some_and(|f| !aliased.contains(&f) && families.insert(f))
+        })
+        .map(|c| c.id.as_str())
+        .collect();
     let is_main = |c: &ModelChoice| {
         codex
             || c.id.chars().all(char::is_alphabetic)
+            || newest_unaliased.contains(c.id.as_str())
             || matches(c, default_id)
             || matches(c, selected)
     };
@@ -654,6 +672,7 @@ pub fn picker_rows(
                 is_default: matches(c, default_id),
                 is_selected: matches(c, selected),
                 is_older: older,
+                availability: None,
             });
         }
     };
@@ -669,6 +688,7 @@ pub fn picker_rows(
                 is_default: false,
                 is_selected: true,
                 is_older: false,
+                availability: None,
             });
         }
     }
@@ -692,6 +712,65 @@ pub fn picker_rows(
             r
         })
         .collect()
+}
+
+fn claude_family(id: &str) -> Option<String> {
+    let family = id
+        .to_lowercase()
+        .strip_prefix("claude-")?
+        .split('-')
+        .next()?
+        .to_owned();
+    (!family.is_empty() && family.chars().all(char::is_alphabetic)).then_some(family)
+}
+
+fn merged_choices(logins: &[&Account]) -> Vec<ModelChoice> {
+    let mut out: Vec<ModelChoice> = Vec::new();
+    for choice in logins.iter().flat_map(|a| a.models.iter()) {
+        if !out.iter().any(|c| c.id == choice.id) {
+            out.push(choice.clone());
+        }
+    }
+    out
+}
+
+fn mark_availability(rows: &mut [PickerRow], logins: &[&Account], accounts: &[Account]) {
+    let listing: Vec<&Account> = logins
+        .iter()
+        .copied()
+        .filter(|a| !a.models.is_empty())
+        .collect();
+    if listing.len() < 2 {
+        return;
+    }
+    for row in rows.iter_mut() {
+        let on: Vec<&Account> = listing
+            .iter()
+            .copied()
+            .filter(|a| a.models.iter().any(|c| c.id == row.id || c.model == row.id))
+            .collect();
+        if on.is_empty() || on.len() == listing.len() {
+            continue;
+        }
+        let names = on
+            .iter()
+            .map(|a| short_account_name(&a.id, accounts))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let state = match on.as_slice() {
+            [only] => crate::new_thread::chip_badge(Some(only)).map(|b| match b {
+                crate::new_thread::ChipBadge::Low(left) => format!("{left} left"),
+                crate::new_thread::ChipBadge::Blocked => "at its limit".to_owned(),
+                crate::new_thread::ChipBadge::SignedOut => "signed out".to_owned(),
+                crate::new_thread::ChipBadge::PlanEnded => "plan ended".to_owned(),
+            }),
+            _ => None,
+        };
+        row.availability = Some(match state {
+            Some(state) => format!("Only on {names} \u{00B7} {state}"),
+            None => format!("Only on {names}"),
+        });
+    }
 }
 
 /// ModelPicker.effortLevels: the levels the picker offers for a model.
@@ -971,58 +1050,57 @@ impl<'a> ChipSettings<'a> {
 
     fn group_provider_rows(
         &self,
+        pooled: bool,
         own: bool,
         logins: &[&Account],
         provider: &str,
         query: &str,
     ) -> Vec<PickerRow> {
-        // The login whose list it shows: the thread's own, else (or
-        // when its own lists none, signed out or not yet asked) the
-        // first of the group's that lists models.
-        let listing = logins
-            .iter()
-            .find(|a| !a.models.is_empty())
-            .or(logins.first())
-            .copied();
+        // The thread's own login first, so its model wins when two logins
+        // use one id for different models.
+        let mut ordered: Vec<&Account> = Vec::with_capacity(logins.len());
         if own {
-            let choices = if self.choices().is_empty() {
-                listing.map_or(&[][..], |a| a.models.as_slice())
-            } else {
-                self.choices()
-            };
-            let default = self
-                .default_model()
-                .or_else(|| listing.and_then(|a| a.default_model.clone()));
-            let chosen =
-                resolved_model(&[self.model.as_deref(), default.as_deref()]).map(str::to_owned);
-            picker_rows(
-                choices,
-                default.as_deref(),
-                chosen.as_deref(),
-                query,
-                provider,
-            )
-        } else {
-            let default = self
-                .logins
-                .defaults
-                .model_for(provider)
-                .map(str::to_owned)
-                .or_else(|| listing.and_then(|a| a.default_model.clone()));
-            picker_rows(
-                listing.map_or(&[][..], |a| a.models.as_slice()),
-                default.as_deref(),
-                None,
-                query,
-                provider,
-            )
+            ordered.extend(logins.iter().copied().filter(|a| a.id == self.account));
         }
+        ordered.extend(
+            logins
+                .iter()
+                .copied()
+                .filter(|a| !own || a.id != self.account),
+        );
+        let listing = ordered.iter().find(|a| !a.models.is_empty()).copied();
+        if !pooled {
+            // Nothing moves an unpooled thread to a login that has the model,
+            // so its list can't offer another login's.
+            ordered = listing.into_iter().collect();
+        }
+        let choices = merged_choices(&ordered);
+        let default = if own {
+            self.default_model()
+        } else {
+            self.logins.defaults.model_for(provider).map(str::to_owned)
+        }
+        .or_else(|| listing.and_then(|a| a.default_model.clone()));
+        let chosen = if own {
+            resolved_model(&[self.model.as_deref(), default.as_deref()]).map(str::to_owned)
+        } else {
+            None
+        };
+        let mut rows = picker_rows(
+            &choices,
+            default.as_deref(),
+            chosen.as_deref(),
+            query,
+            provider,
+        );
+        mark_availability(&mut rows, &ordered, &self.logins.accounts);
+        rows
     }
 
     fn pool_provider_rows(&self, shown: &Pool, provider: &str, query: &str) -> Vec<PickerRow> {
         let own = self.pool().is_some_and(|p| p.id == shown.id) && provider == self.provider;
         let logins = crate::new_thread::pool_logins(shown, &self.logins.accounts, Some(provider));
-        self.group_provider_rows(own, &logins, provider, query)
+        self.group_provider_rows(true, own, &logins, provider, query)
     }
 
     fn unpooled_provider_rows(&self, provider: &str, query: &str) -> Vec<PickerRow> {
@@ -1032,7 +1110,7 @@ impl<'a> ChipSettings<'a> {
             &self.logins.accounts,
             Some(provider),
         );
-        self.group_provider_rows(own, &logins, provider, query)
+        self.group_provider_rows(false, own, &logins, provider, query)
     }
 
     /// A column's models (ThreadSettings.sections). Without pools a column
@@ -1882,6 +1960,62 @@ mod tests {
         let sections = settings(&l).sections("claude", "");
         assert_eq!(sections.len(), 1);
         assert_eq!(sections[0].title, None);
+    }
+
+    #[test]
+    fn a_pool_lists_models_only_some_of_its_logins_offer() {
+        let l = RunnerLogins::from_hello(&json!({
+            "accounts": [
+                { "id": "claude-main", "provider": "claude", "email": "alex@example.com", "models": [
+                    { "id": "opus", "model": "claude-opus-5-5", "title": "Opus 5.5" },
+                    { "id": "sonnet", "model": "claude-sonnet-5-5", "title": "Sonnet 5.5" }
+                ]},
+                { "id": "claude-1", "provider": "claude", "email": "alex@example.com",
+                  "usage": { "windows": [{ "kind": "five_hour", "title": "5-hour", "remainingPercent": 0 }] },
+                  "models": [
+                    { "id": "opus", "model": "claude-opus-5-5", "title": "Opus 5.5" },
+                    { "id": "claude-mythos-5-2", "title": "Mythos 5.2" },
+                    { "id": "claude-mythos-5-1", "title": "Mythos 5.1" }
+                ]}
+            ],
+            "pools": [{ "id": "claude", "title": "Claude", "accountIds": ["claude-main", "claude-1"] }],
+            "defaults": { "cwd": "/x", "accountId": "claude-main" }
+        }));
+        let rows = settings(&l).sections("claude", "").remove(0).rows;
+        let row = |id: &str| rows.iter().find(|r| r.id == id).unwrap();
+        assert!(!row("claude-mythos-5-2").is_older);
+        assert!(row("claude-mythos-5-1").is_older);
+        assert_eq!(
+            row("claude-mythos-5-2").availability.as_deref(),
+            Some("Only on claude-1 \u{00B7} 0% left")
+        );
+        assert_eq!(
+            row("sonnet").availability.as_deref(),
+            Some("Only on claude-main")
+        );
+        assert_eq!(row("opus").availability, None);
+    }
+
+    #[test]
+    fn unpooled_logins_do_not_list_each_others_models() {
+        let l = RunnerLogins::from_hello(&json!({
+            "accounts": [
+                { "id": "codex-main", "provider": "codex", "models": [] },
+                { "id": "claude-main", "provider": "claude", "models": [
+                    { "id": "opus", "model": "claude-opus-5-5", "title": "Opus 5.5" }
+                ]},
+                { "id": "claude-1", "provider": "claude", "models": [
+                    { "id": "opus", "model": "claude-opus-5-5", "title": "Opus 5.5" },
+                    { "id": "claude-mythos-5-2", "title": "Mythos 5.2" }
+                ]}
+            ],
+            "pools": [{ "id": "codex", "title": "Codex", "accountIds": ["codex-main"] }],
+            "defaults": { "cwd": "/x", "accountId": "claude-main" }
+        }));
+        let rows = settings(&l).sections(UNPOOLED_COLUMN, "").remove(0).rows;
+        assert!(rows.iter().any(|r| r.id == "opus"));
+        assert!(rows.iter().all(|r| r.id != "claude-mythos-5-2"));
+        assert!(rows.iter().all(|r| r.availability.is_none()));
     }
 
     #[test]

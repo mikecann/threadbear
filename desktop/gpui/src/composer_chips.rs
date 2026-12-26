@@ -3669,12 +3669,16 @@ fn model_row(
         (Some(label), None) => Some(label),
         (None, sub) => sub,
     };
+    let spoken = match &row.availability {
+        Some(note) => format!("{}, {note}", row.title),
+        None => row.title.clone(),
+    };
     h_flex()
         .id(SharedString::from(format!("model-{provider}-{}", row.id)))
         .group(group_name.clone())
         .test_support()
         .role(Role::Button)
-        .aria_label(SharedString::from(row.title.clone()))
+        .aria_label(SharedString::from(spoken))
         .gap(px(10.))
         .px(px(8.))
         .py(px(6.))
@@ -3716,6 +3720,15 @@ fn model_row(
                             .text_color(cx.theme().muted_foreground)
                             .truncate()
                             .child(sub),
+                    )
+                })
+                .when_some(row.availability.clone(), |s, note| {
+                    s.child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(style::faint_text(cx))
+                            .truncate()
+                            .child(note),
                     )
                 }),
         )
@@ -3919,6 +3932,9 @@ fn picker_lines_with(
             }
             if let Some(sub) = row.subtitle.filter(|s| !s.is_empty()) {
                 line.push_str(&format!(" - {sub}"));
+            }
+            if let Some(note) = row.availability {
+                line.push_str(&format!(" - {note}"));
             }
             lines.push(line);
         }
@@ -4312,6 +4328,7 @@ mod unpooled_switch_tests {
             is_default: true,
             is_selected: false,
             is_older: false,
+            availability: None,
         };
         assert_eq!(
             unpooled_provider_switch(&starred, "codex", &logins),
