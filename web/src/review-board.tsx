@@ -12,6 +12,7 @@ import { useConvex } from 'convex/react';
 import { convexReviews, type ReviewBackend, type ReviewPicture } from './review-backend';
 import {
   addMark,
+  answerTo,
   canSend,
   clearNone,
   countOpenQuestions,
@@ -259,7 +260,22 @@ async function cutOut(review: DesignReview, mark: UserMark, pictures: Map<string
   try {
     // Reuse the visible, already budgeted still. Fetching the raw storage
     // URL here would bypass validation and the shared decoder reservation.
-    const img = [...document.querySelectorAll<HTMLImageElement>('img[data-picture-source]')].find((i) => i.dataset.pictureSource === still.url && i.complete && i.naturalWidth > 0);
+    const find = () => [...document.querySelectorAll<HTMLImageElement>('img[data-picture-source]')].find((i) => i.dataset.pictureSource === still.url && i.complete && i.naturalWidth > 0);
+    // Another option showing: its held copy (MarkedPictures) can still be loading.
+    const img = find() ?? (await new Promise<HTMLImageElement | undefined>((resolve) => {
+      const stop = new AbortController();
+      const finish = () => {
+        stop.abort();
+        resolve(find());
+      };
+      const giveUp = setTimeout(finish, 5000);
+      // An img's load doesn't bubble, but it can be caught on the way down.
+      document.addEventListener('load', () => {
+        if (!find()) return;
+        clearTimeout(giveUp);
+        finish();
+      }, { capture: true, signal: stop.signal });
+    }));
     if (!img) return undefined;
     const r = cutOutRect(mark.box, img.naturalWidth, img.naturalHeight);
     if (!r) return undefined;
@@ -438,7 +454,7 @@ function ReviewBoard({
 
   const tray = option ? { review, groups, draft, pictures, currentId: option.id, busy } : undefined;
   const open = countOpenQuestions(draft, review);
-  const allLater = several && !open && !ready && !busy && (draft.later?.length ?? 0) > 0;
+  const allLater = several && !busy && groups.every((g) => !g.question || answerTo(draft, review, g.question).kind === 'later');
   const noneSaved = !several && (draft.none === true || !!draft.noneFor?.length);
 
   return (
@@ -656,6 +672,8 @@ function Stage({
   const stage = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<number>();
+  // Marking stops what's playing, and it stays stopped afterwards.
+  if (tool && active !== undefined) setActive(undefined);
   const toggles = useRef(new Map<number, () => void>());
   const registerToggle = useCallback((index: number, toggle: (() => void) | undefined) => {
     if (toggle) toggles.current.set(index, toggle);
@@ -691,6 +709,8 @@ function Stage({
 
   // A swipe. `touch-action: pan-y` gives a mostly vertical move to the
   // browser to scroll with, which ends this with a pointercancel.
+  // The press that ends a swipe isn't one on the picture under it.
+  const swiped = useRef(false);
   const swipe = useRef<{ id: number; x: number; y: number; at: number; sideways: boolean } | undefined>(undefined);
   const slide = (x: number | undefined) => {
     if (page.current) page.current.style.transform = x === undefined ? '' : `translateX(${x}px)`;
@@ -701,6 +721,7 @@ function Stage({
     swipe.current = undefined;
     slide(undefined);
     if (e.type === 'pointercancel' || !s.sideways) return;
+    swiped.current = true;
     const dx = e.clientX - s.x;
     const quick = Math.abs(dx) / Math.max(1, e.timeStamp - s.at) > 0.5;
     if (Math.abs(dx) > (quick ? 30 : 70) && Math.abs(dx) > 1.5 * Math.abs(e.clientY - s.y)) onStep(dx < 0 ? 1 : -1);
@@ -711,6 +732,7 @@ function Stage({
       ref={stage}
       className="rb-stage"
       onPointerDown={(e) => {
+        swiped.current = false;
         if (e.pointerType === 'mouse' || tool) return;
         if (!e.isPrimary) {
           swipe.current = undefined;
@@ -725,11 +747,21 @@ function Stage({
         const s = swipe.current;
         if (s?.id !== e.pointerId) return;
         const dx = e.clientX - s.x;
-        if (!s.sideways && Math.abs(dx) > 10 && Math.abs(dx) > 1.5 * Math.abs(e.clientY - s.y)) s.sideways = true;
+        if (!s.sideways && Math.abs(dx) > 10 && Math.abs(dx) > 1.5 * Math.abs(e.clientY - s.y)) {
+          s.sideways = true;
+          // Lifted over the bars, it still ends here.
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }
         if (s.sideways) slide(canStep(dx < 0 ? 1 : -1) ? dx : dx / 5);
       }}
       onPointerUp={endSwipe}
       onPointerCancel={endSwipe}
+      onClickCapture={(e) => {
+        if (!swiped.current) return;
+        swiped.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
     >
       <div ref={page} className={`rb-page${place.from ? ` from-${place.from}` : ''}`}>
         {first && review.note?.trim() ? (
@@ -762,7 +794,10 @@ function Stage({
             active={active === i && !tool}
             words={[shotWords(option, shot), i === 0 ? words : ''].filter((w) => w)}
             onActive={setActive}
-            onOpen={onOpen}
+            onOpen={(picture) => {
+              setActive(undefined);
+              onOpen(picture);
+            }}
             onDraw={onDraw}
             registerToggle={registerToggle}
           />

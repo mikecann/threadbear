@@ -7,18 +7,19 @@ const count = (v: unknown, max: number) => v === undefined || (typeof v === 'num
 
 export function boundedReviewResult(value: unknown): boolean {
   if (!object(value)) return false;
-  let text = 0;
-  let lines = 0;
-  let syntax = 0;
+  // Words an older app reads in place of others (`again`) are counted by
+  // themselves, to the same limits: no app draws both.
+  const drawn = { text: 0, lines: 0, syntax: 0 };
+  const older = { text: 0, lines: 0, syntax: 0 };
   const string = (v: unknown, max: number, required = false, again = false): boolean => {
     if (v === undefined) return !required;
     if (typeof v !== 'string' || v.length > max) return false;
-    if (again) return true;
-    text += v.length;
-    lines += (v.match(/\r\n|\r|\n/g) ?? []).length;
+    const sum = again ? older : drawn;
+    sum.text += v.length;
+    sum.lines += (v.match(/\r\n|\r|\n/g) ?? []).length;
     const fieldSyntax = (v.match(/[\[\]*_`#|<>~]/g) ?? []).length;
-    syntax += fieldSyntax;
-    return text <= REVIEW_LIMITS.text && lines <= REVIEW_LIMITS.lines && fieldSyntax <= REVIEW_LIMITS.fieldSyntax && syntax <= REVIEW_LIMITS.syntax;
+    sum.syntax += fieldSyntax;
+    return sum.text <= REVIEW_LIMITS.text && sum.lines <= REVIEW_LIMITS.lines && fieldSyntax <= REVIEW_LIMITS.fieldSyntax && sum.syntax <= REVIEW_LIMITS.syntax;
   };
   if (value.review === undefined) {
     if (!Array.isArray(value.reviews) || value.reviews.length > REVIEW_LIMITS.reviews) return false;

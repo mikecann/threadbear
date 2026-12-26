@@ -282,11 +282,12 @@ export function reopening(loaded: DesignReview, kept?: ReviewDraft): ReviewDraft
 }
 
 /** Drops None of these and Decide later for questions the review no longer
- * asks, or all of them when it doesn't take them: the runner refuses those. */
+ * asks, or all of them when it doesn't take them, and Decide later for its
+ * only question: the runner refuses those. */
 function keepSkips(d: ReviewDraft, review: DesignReview): ReviewDraft {
   const asked = review.perQuestion ? listQuestions(review) : [];
   const out = { ...d };
-  for (const key of ['noneFor', 'later'] as const) setNames(out, key, (d[key] ?? []).filter((q) => asked.includes(q)));
+  for (const key of ['noneFor', 'later'] as const) setNames(out, key, key === 'later' && asked.length < 2 ? [] : (d[key] ?? []).filter((q) => asked.includes(q)));
   return out;
 }
 

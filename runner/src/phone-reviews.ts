@@ -32,15 +32,15 @@ function shotNote(shot: { note?: string }): string | undefined {
 // What the phone may see of a draft: the picks, notes and reply. Not its
 // pictures, which are local paths; an answer from the phone keeps the ones
 // saved on the Mac (withSavedImages in runner/reviews.ts).
-function phoneDraft(d: ReviewDraft) {
+function phoneDraft(d: ReviewDraft, perQuestion: boolean) {
   return {
     notes: d.notes ?? {},
     ...(d.pickedId !== undefined ? { pickedId: d.pickedId } : {}),
     ...(d.pickedIds ? { pickedIds: d.pickedIds } : {}),
     ...(d.reply !== undefined ? { reply: d.reply } : {}),
     ...(d.none ? { none: true as const } : {}),
-    ...(d.noneFor?.length ? { noneFor: d.noneFor } : {}),
-    ...(d.later?.length ? { later: d.later } : {}),
+    ...(perQuestion && d.noneFor?.length ? { noneFor: d.noneFor } : {}),
+    ...(perQuestion && d.later?.length ? { later: d.later } : {}),
   };
 }
 
@@ -76,7 +76,7 @@ export function phoneReview(review: DesignReview, noPreview: ReadonlySet<string>
     ...(perQuestion ? { perQuestion: true as const } : {}),
     ...(review.note ? { note: review.note } : {}),
     ...(review.recommended ? { recommended: review.recommended } : {}),
-    draft: { ...phoneDraft(review.response ?? review.draft), nextMark: Math.max(0, ...(review.draft.marks ?? []).map((m) => m.n)), markCount: review.draft.marks?.length ?? 0 },
+    draft: { ...phoneDraft(review.response ?? review.draft, perQuestion), nextMark: Math.max(0, ...(review.draft.marks ?? []).map((m) => m.n)), markCount: review.draft.marks?.length ?? 0 },
     options: review.options.map((option) => ({
       id: option.id, title: option.question ? `${option.question} · ${option.title}${option.suggested ? ' ★' : ''}`.slice(0,200).replace(/[\uD800-\uDBFF]$/, '') : option.title,
       ...(option.question ? {question:option.question, optionTitle:option.title, suggested:!!option.suggested} : {}),
@@ -84,7 +84,9 @@ export function phoneReview(review: DesignReview, noPreview: ReadonlySet<string>
       // which has one place for them. Where they differ, `ownNote` is the
       // option's alone (empty with none), and each shot carries its own.
       ...(optionWords(option) ? { note: optionWords(option) } : {}),
-      ...(shotsOf(option).some(shotNote) ? { ownNote: option.note?.trim() ? option.note : '' } : {}),
+      // A backend before 188 would count the words twice (reviewResult.ts), so
+      // it gets `note` alone.
+      ...(perQuestion && shotsOf(option).some(shotNote) ? { ownNote: option.note?.trim() ? option.note : '' } : {}),
       ...(option.reference ? { reference: true } : {}),
       shots: shotsOf(option).map((shot) => {
         const src = reviewImageSource(review.id, shot.image.path);
@@ -92,7 +94,7 @@ export function phoneReview(review: DesignReview, noPreview: ReadonlySet<string>
         return {
           src,
           ...(shot.title ? { title: shot.title } : {}),
-          ...(shotNote(shot) ? { note: shotNote(shot) } : {}),
+          ...(perQuestion && shotNote(shot) ? { note: shotNote(shot) } : {}),
           kind: shot.media?.mediaType === 'text/html' ? 'page' : shot.media?.mediaType.startsWith('audio/') ? 'audio' : shot.media ? 'video' : 'image',
           ...(noPreview.has(src) ? { preview: false } : {}),
           ...(play && media.has(play) ? { media: play } : {}),

@@ -27,12 +27,15 @@ test('phone reviews keep choices and labels without exposing local paths or HTML
   const sound = phoneReview({ ...review, options: [{ ...review.options[0], shots: [{ image: review.options[0].image, media: { path: '/private/bed.m4a', mediaType: 'audio/mp4' } }] }] });
   assert.equal(sound.options[0].shots[0].kind, 'audio');
   // A shot's own note is on the shot, and still follows the option's in `note` for an older app.
-  const noted = phoneReview({ ...review, options: [{ ...review.options[0], note: 'Keeps the menu.', shots: [review.options[0].shots![0], { image: review.options[0].image, note: 'A double knock.' }] }] });
+  const noted = phoneReview({ ...review, options: [{ ...review.options[0], note: 'Keeps the menu.', shots: [review.options[0].shots![0], { image: review.options[0].image, note: 'A double knock.' }] }] }, new Set(), new Set(), true);
   assert.equal(noted.options[0].note, 'Keeps the menu.\n\n**2 of 2:** A double knock.');
   assert.equal(noted.options[0].ownNote, 'Keeps the menu.');
   assert.equal(noted.options[0].shots[1].note, 'A double knock.');
   assert.ok(!('note' in noted.options[0].shots[0]) && !('ownNote' in dto.options[0]));
   assert.ok(!('perQuestion' in dto));
+  // A backend before 188 gets the words once, in `note`, or a long review would be over its limit.
+  const old = phoneReview({ ...review, options: [{ ...review.options[0], shots: [{ image: review.options[0].image, note: 'A double knock.' }] }] });
+  assert.ok(!('ownNote' in old.options[0]) && !('note' in old.options[0].shots[0]) && old.options[0].note?.includes('A double knock.'));
   assert.equal(phoneReview(review, new Set(), new Set(), true).perQuestion, true);
   assert.ok(!JSON.stringify(dto).includes('/private'));
   assert.deepEqual(dto.draft, { notes: {}, nextMark: 0, markCount: 0 });
@@ -66,7 +69,7 @@ test("the phone's answer is rebuilt field by field, notes from a list", () => {
   assert.ok(!('later' in draftFromPhone({ notes: [], later: [] })));
   assert.throws(() => draftFromPhone({ notes: [], noneFor: 'Theme' }));
   assert.throws(() => draftFromPhone({ notes: [], later: [1] }));
-  const dto = phoneReview({ ...review, draft: { notes: {}, noneFor: ['Theme'], later: ['Layout'] } });
+  const dto = phoneReview({ ...review, draft: { notes: {}, noneFor: ['Theme'], later: ['Layout'] } }, new Set(), new Set(), true);
   assert.deepEqual([dto.draft.noneFor, dto.draft.later], [['Theme'], ['Layout']]);
 });
 

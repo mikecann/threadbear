@@ -467,33 +467,35 @@ without Full access can't make a button that does more than it could
 itself, and that's checked again when you press it.
 
 On the iPhone and the Android app, tap Reviews in the thread's top bar, or a
-review link in a reply. The board shows the options, their notes and a still of each
-picture, with the agent's marks drawn on it. When the thread runs on a Mac, an HTML
-option's still is the page once its scripts have run and its fades have finished. Videos and sounds play there
-too, up to 10 MB each. On iPhone, a delivered HTML option has **Interact**:
-it opens full screen in the sealed offline view, with **Stop** at the top.
-Android keeps HTML static. Bigger media shows its still, so open it on the Mac. You can mark a picture as you can on the Mac
-(a circle, a highlight or a pin) and put the mark in your reply. Pick any
-options, None of them, or write a reply, then Send. Reference
-options are there to compare and can't be picked. The thread's Mac has to
-be on to load the review and take the answer, and it sends the stills,
-videos, sounds and single HTML files only once you open the review, so they can take a moment
-to turn up. Pictures pasted into an answer on the Mac stay with it, though
-the phone doesn't show them, and so do marks made on the Mac: yours from
-the phone are added to them, up to 20 in all. Reviews need your backend on API 86 or newer;
-marks, videos and sounds need API 106 or newer. If the review changes on
-the Mac while you're answering, your answer stays in the sheet while it
-reloads, ready for you to check and send again.
+review link in a reply. You see one option at a time, as in the Mac's pane: its
+pictures one under the other, with the agent's marks drawn on them and its notes
+underneath. Swipe sideways, or tap a small picture along the bottom, for the next
+option, and tap a picture to see it full screen and zoom in. Tap the ring on a
+small picture to pick that option, write a reply if you like, then Send. A star
+is the agent's pick. Reference options are there to compare and can't be picked.
+The pen at the top hides the agent's marks, and then tapping a note shows just its
+own. When the thread runs on a Mac, an HTML option's still is the page once its
+scripts have run and its fades have finished. Videos and sounds play in place, up
+to 10 MB each. On iPhone, a delivered HTML option has **Interact**: it opens full
+screen in the sealed offline view, with **Stop** at the top. Android keeps HTML
+static. Bigger media shows its still, so open it on the Mac.
 
-On the website it's the same board, over the whole window: click Reviews in
-the thread's header, a review link in a reply, or the card's button. Drag to
-move it, scroll a mouse wheel or pinch a trackpad to zoom (two fingers on a
-trackpad move it), or on a phone drag with one finger and pinch with two.
-Click a picture to fly to it, and again to look closer; the arrows at the
-bottom, or ← and →, step through the agent's order. The tools at the top
-circle, highlight or pin part of a picture as on the iPhone, and ⌘Return
-sends. Your answer stays while the board is closed, until you reload the
-page.
+The mark button at the top puts a circle, a highlight or a pin on a picture and
+its number in your reply, as on the Mac. The thread's Mac has to be on to load
+the review and take the answer, and it sends the stills, videos, sounds and
+single HTML files only once you open the review, so they can take a moment to
+turn up. Pictures pasted into an answer on the Mac stay with it, though the phone
+doesn't show them, and so do marks made on the Mac: yours from the phone are added
+to them, up to 20 in all. Reviews need your backend on API 86 or newer; marks,
+videos and sounds need API 106 or newer. If the review changes on the Mac while
+you're answering, your answer stays in the sheet while it reloads, ready for you
+to check and send again.
+
+The website has the same pane over the whole window: click Reviews in the thread's
+header, a review link in a reply, or the card's button. In a wide window it's laid
+out as on the Mac, and in a narrow one as on the phone. ← and → go between
+options, and ⌘Return sends. Your answer stays while the review is closed, until
+you reload the page.
 
 In the thread, a review's card shows the agent's lead and each option's
 small picture and name. Click one to open the review pane on that
@@ -537,8 +539,11 @@ and Return picks the one on show. Under the rows, write a note for the agent
 if you like; **Send** says how many questions are left and sends every answer
 and the note together once each has a pick, None or Decide later. The thread's
 own message box stays an ordinary one: a message sent there leaves the review
-waiting, and says your picks so far rather than the option on show. The phone and website show each question in the option names. Pick
-one per question to send there.
+waiting, and says your picks so far rather than the option on show. On the phone,
+and on the website in a narrow window, you go through the questions one at a time:
+the numbers along the bottom go between them, with a tick on the ones you've
+answered, and the **⋯** beside them has None of these and Decide later (both need
+your backend on API 188 or newer).
 
 Short tables in replies stay aligned with the prose and as wide as their words
 need. Wide tables, wide Mermaid diagrams, and wide or expanded HTML pages grow

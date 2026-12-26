@@ -156,7 +156,7 @@ test('Relay lists, fetches (with local asset caching), and responds to design re
         },
       ],
     };
-    const dto = phoneReview(sourceReview, new Set(), new Set([htmlSrc]));
+    const dto = phoneReview(sourceReview, new Set(), new Set([htmlSrc]), true);
     const queued: { kind: string; args: Record<string, unknown> }[] = [];
     const downloaded: string[] = [];
     let imageReads = 0;
@@ -242,12 +242,14 @@ test('Relay lists, fetches (with local asset caching), and responds to design re
       threadId: 'B',
       reviewId: 'rev-1',
       revision: 3,
-      draft: { pickedIds: ['A'], notes: { A: 'Ship it' }, reply: 'Go with A [Picture 1]', images: [{ path: '/inbox/shot.png', mediaType: 'image/png' }] },
+      draft: { pickedIds: ['A'], notes: { A: 'Ship it' }, reply: 'Go with A [Picture 1]', noneFor: ['Theme'], later: ['Icon'], images: [{ path: '/inbox/shot.png', mediaType: 'image/png' }] },
     })) as { review: DesignReview };
     assert.equal(answered.review.status, 'answered');
     assert.equal(answered.review.revision, 4);
     assert.equal(queued[2]!.kind, 'respondReview');
     assert.deepEqual(queued[2]!.args.images, ['st-reply']);
+    const sent = queued[2]!.args.draft as { noneFor: string[]; later: string[] };
+    assert.deepEqual([sent.noneFor, sent.later], [['Theme'], ['Icon']]);
     assert.deepEqual((queued[2]!.args.draft as { replyImages: number[] }).replyImages, [0]);
   } finally {
     fs.rmSync(cacheDir, { recursive: true, force: true });

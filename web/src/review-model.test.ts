@@ -1,6 +1,7 @@
 // node --test web/src/review-model.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { boundedReviewResult } from '../../convex/reviewResult.ts';
 import {
   addMark,
   answerTo,
@@ -262,6 +263,17 @@ test('an older runner is never sent them', () => {
   // Loading it again drops them, and ones for a question that's gone.
   assert.equal(reopening(older, d).noneFor, undefined);
   assert.deepEqual(reopening(r, { ...d, later: ['Gone'] }), { ...d });
+  // Its only question can't be put off: the runner refuses that.
+  const one = { ...r, options: r.options.filter((o) => o.question === 'Layout') };
+  assert.equal(reopening(one, { notes: {}, later: ['Layout'] }).later, undefined);
+});
+
+test('words kept for an older app are held to the limits too', () => {
+  const r = several();
+  const result = (note: string) => ({ review: { ...r, options: r.options.map((o) => ({ ...o, note, ownNote: '' })) } });
+  assert.equal(boundedReviewResult(result('Close up.')), true);
+  assert.equal(boundedReviewResult(result('['.repeat(1700))), false);
+  assert.equal(boundedReviewResult({ review: { ...r, options: r.options.map((o) => ({ ...o, note: '\n'.repeat(4000), ownNote: '' })) } }), false);
 });
 
 test('the answer sends notes as a list and marks with their cut-outs', () => {

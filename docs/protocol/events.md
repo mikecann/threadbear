@@ -330,7 +330,7 @@ reply-picture limit (10 MB) or in a format the phone
 doesn't take is shrunk to a JPEG first, and one that can't be sent at all
 comes with `preview: false`, so the phone says so rather than waiting.
 
-Backend API 106 adds the comparison board. Each shot can carry the agent's
+Backend API 106 adds the agent's marks, media and marking up. Each shot can carry the agent's
 `marks` (`[{ kind, box, note?, ink }]`, as on the shot, with `ink` filled
 in as `yellow` when the agent gave none) and `media`, an opaque source
 named like a still's, for a video (`video/mp4`, `video/quicktime`) or
