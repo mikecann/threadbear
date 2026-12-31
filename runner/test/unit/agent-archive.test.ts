@@ -316,6 +316,56 @@ test("tb status says whether the sync's archive server answers", async () => {
   assert.equal(down.calls.some((c) => c.bin === 'launchctl'), false, 'not its machine, so never started from here');
 });
 
+// THREADBEAR-3N: one dropped request, with the server up all along, was a
+// warning (which opens a Sentry issue) each time.
+test('a server that misses one check is no warning; one that misses two running is, once an outage, with why', async () => {
+  let failing = true;
+  const s = setup({
+    repo: false,
+    health: async () => {
+      if (failing) throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect 100.64.0.1:9443'), { code: 'ECONNREFUSED' }) });
+      return { ok: true };
+    },
+  });
+  const logged: string[] = [];
+  const keep = (level: string) => (msg: string, extra?: Record<string, unknown>) => void logged.push(`${level} ${msg}${extra?.error ? `: ${String(extra.error)}` : ''}`);
+  s.a['d'].log = { info: keep('info'), warn: keep('warn'), error: keep('error'), debug: keep('debug') };
+  const check = async (fails: boolean) => {
+    failing = fails;
+    logged.length = 0;
+    s.clock.now = new Date(s.clock.now.getTime() + 10 * 60_000);
+    await s.a.tick();
+    return [...logged];
+  };
+  const missed = 'info agent archive: its server missed a check: fetch failed (ECONNREFUSED)';
+  const warned = 'warn agent archive: its server is not answering: fetch failed (ECONNREFUSED)';
+  const back = 'info agent archive: its server answers again';
+
+  assert.deepEqual(await check(true), [missed], "the runner's first check ever");
+  assert.equal(s.a.status()!.server?.up, false, 'tb status says so from the first');
+  assert.deepEqual(await check(false), [back]);
+  assert.deepEqual(await check(true), [missed], 'a miss after an answer starts the count again');
+  assert.deepEqual(await check(true), [warned], 'a real outage still warns');
+  assert.deepEqual(await check(true), [], 'and only once');
+  assert.deepEqual(await check(false), [back]);
+  assert.deepEqual(await check(true), [missed]);
+  assert.deepEqual(await check(true), [warned], 'the next outage warns too');
+});
+
+test("the sync moving to another archive server counts that one's missed checks from none", async () => {
+  let url = 'https://bruce:9443';
+  const s = setup({ repo: false, health: async () => { throw new Error('ECONNREFUSED'); }, answer: (c) => (c.args.includes('status') ? JSON.stringify({ archiveUrl: url }) : undefined) });
+  const warned: unknown[] = [];
+  s.a['d'].log = { ...noLog, warn: (_msg: string, extra?: Record<string, unknown>) => void warned.push(extra?.url) };
+  await s.a.tick();
+  await s.a.tick();
+  url = 'https://other:9443';
+  await s.a.tick();
+  assert.deepEqual(warned, ['https://bruce:9443']);
+  await s.a.tick();
+  assert.deepEqual(warned, ['https://bruce:9443', 'https://other:9443']);
+});
+
 test("on the server's own machine, a server down two checks running and not running is started, once an hour", { skip: process.platform !== 'darwin' }, async () => {
   let running = false;
   const t = setup({ server: true, repo: false, health: async () => { throw new Error('ECONNREFUSED'); }, answer: (c) => (c.bin === 'launchctl' && c.args[0] === 'print' ? (running ? 'state = running\n\tpid = 123\n' : 'state = not running\n') : undefined) });

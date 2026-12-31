@@ -6,6 +6,7 @@ import { inBackground } from './background.ts';
 import { atomicWriteFileSync, readJsonSync } from './fsutil.ts';
 import { acquireLock } from './lock.ts';
 import type { Logger } from './log.ts';
+import { withNetworkCause } from './network-cause.ts';
 import { ErrorCode, RpcError } from './protocol.ts';
 import type { ThreadRecord } from './store.ts';
 
@@ -51,10 +52,11 @@ const HEALTH_TIMEOUT_MS = 15_000;
 export const BACKUP_STALE_MS = 2 * 86_400_000;
 export const LOW_DISK_BYTES = 10 * 1024 ** 3;
 // The server's LaunchAgent, as the archive's installer names it. Started
-// again only after two checks in a row found it down (a deploy swaps
-// releases in between), and at most once an hour.
+// again at most once an hour, and only once it counts as down.
 export const SERVER_SERVICE = 'app.mikecann.agent-archive-server';
-const DOWN_CHECKS_BEFORE_START = 2;
+// Missed checks running before the server counts as down, to warn of it or
+// start it: one alone is a deploy swapping releases, or a network blip.
+const MISSES_BEFORE_DOWN = 2;
 const START_EVERY_MS = 3_600_000;
 // The sidebar waits on a search, so it gets less than the sync's status.
 const QUERY_TIMEOUT_MS = 20_000;
@@ -467,6 +469,7 @@ export class AgentArchive {
       this.server = undefined;
       return;
     }
+    if (this.server && this.server.url !== url) this.downChecks = 0;
     const now = this.d.now().getTime();
     const prev = this.server?.url === url ? this.server : undefined;
     const ago = (ms: number) => `${Math.round(ms / 86_400_000)} days`;
@@ -479,8 +482,11 @@ export class AgentArchive {
       this.server = { url, checkedAt: now, up: true, ...(typeof release === 'string' ? { release } : {}), ...(problems.length ? { problems } : {}), ...(prev?.startedAt ? { startedAt: prev.startedAt } : {}) };
     } catch (e) {
       this.downChecks++;
-      if (!prev || prev.up) this.d.log.warn('agent archive: its server is not answering', { url, error: errText(e) });
-      this.server = { url, checkedAt: now, up: false, downSince: prev && !prev.up ? (prev.downSince ?? now) : now, error: errText(e), ...(prev?.startedAt ? { startedAt: prev.startedAt } : {}), ...(prev?.startError ? { startError: prev.startError } : {}) };
+      const error = errText(withNetworkCause(e));
+      // Warnings go to Sentry, so one an outage, and none for a single miss.
+      if (this.downChecks < MISSES_BEFORE_DOWN) this.d.log.info('agent archive: its server missed a check', { url, error });
+      else if (this.downChecks === MISSES_BEFORE_DOWN) this.d.log.warn('agent archive: its server is not answering', { url, error });
+      this.server = { url, checkedAt: now, up: false, downSince: prev && !prev.up ? (prev.downSince ?? now) : now, error, ...(prev?.startedAt ? { startedAt: prev.startedAt } : {}), ...(prev?.startError ? { startError: prev.startError } : {}) };
       await this.startServer(now);
     }
   }
@@ -488,7 +494,7 @@ export class AgentArchive {
   private async startServer(now: number): Promise<void> {
     const s = this.server;
     if (!s || process.platform !== 'darwin' || this.d.uid === undefined || !this.isServerHost()) return;
-    if (this.downChecks < DOWN_CHECKS_BEFORE_START || (s.startedAt && now - s.startedAt < START_EVERY_MS)) return;
+    if (this.downChecks < MISSES_BEFORE_DOWN || (s.startedAt && now - s.startedAt < START_EVERY_MS)) return;
     const target = `gui/${this.d.uid}/${SERVER_SERVICE}`;
     let printed: string;
     try {
