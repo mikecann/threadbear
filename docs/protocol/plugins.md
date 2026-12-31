@@ -70,7 +70,7 @@ for clients. `ui` is a path inside the plugin folder:
 - `needs` lists features the contribution can't do without: without one it's
   off and `off` says why. `uses` lists ones it can. The features here:
   `button`, `button.prompt`, `button.url`, `button.run`, `button.read`, `panel.url`,
-  `panel.read`, `panel.url.read`, `panel.url.port`, `panel.server`, `panel.server.badge`, `where.path`, `picture`, `badge`, `summary`, `show`, `sections`,
+  `panel.read`, `panel.url.read`, `panel.url.port`, `panel.server`, `panel.server.badge`, `panel.server.shared`, `where.path`, `picture`, `badge`, `summary`, `show`, `sections`,
   `panel.app`, `afterTurn`, `threadSection`, `replaces`, `reach.run`, `reach.git`, `reach.thread`, `reach.links`,
   `reach.fetch`, `reach.signIn`. A contribution of a
   kind this Threadbear doesn't know is off the same way; the rest works.
@@ -139,6 +139,12 @@ words like any command's, with `{port}` where it's told its port, and the panel'
 - **One for each checkout**, run at its top, so a thread in a worktree sees that worktree's
   code. Its port (21000 to 23999) is worked out from the checkout and the panel, so it's the
   same one next time unless something else has it.
+- **Or one for them all.** With `"shared": true` beside `run` (30 Dec 2026) every thread that has the panel
+  shows the same one, whatever folder it's in, so one Start is enough and a Stop is for all of them. It's for a page
+  about your threads or something else that's in no project. It runs in none: in the folder a section's commands run in, which
+  is empty and can't be written to, with the environment they get, so a file it's given needs its whole path.
+  You allow it apart from one for each checkout (`serveAll`). It lists `panel.server.shared` in `needs`: a
+  Threadbear from before that turns the panel off, and says it needs a newer one.
 - **Stop.** While it's up the button is **Stop <title>** (`…:stop`), which ends it and
   everything it started: asked first, made to after three seconds.
 - **It outlives the runner**, which restarts for every update: what's running is written down
@@ -151,13 +157,13 @@ words like any command's, with `{port}` where it's told its port, and the panel'
 - What it may run is asked again just before it does, with the port in the words and from the
   folder it runs in: still on, and none of the plugin's own files.
 - It runs only when you press Start. What you allow is the whole command, by its panel's id
-  and title (`serve`).
+  and title (`serve`, or `serveAll` for a shared one).
 - **Its count.** `badge` beside `run` is a path on that server, like `"/{threadId}/count"`, where
   it says the panel's `badge` and `summary` as JSON: `{ "badge": 3, "summary": ["3 open"] }`, the same
   two as a read's (30 Dec 2026). A panel with a server can't have a `read`, and a script isn't told which
   thread it's in. The runner asks (`runner/src/plugin-counts.ts`) at most every minute, for each thread in the inbox, while
   the server is up. A path without `{threadId}` is asked once for all of them, and every thread in that checkout shows the
-  same count. It's a GET to the host in the panel's `url`, over http, with no redirect followed, five seconds to
+  same count, or every thread anywhere for a shared one. It's a GET to the host in the panel's `url`, over http, with no redirect followed, five seconds to
   answer and 16 KB at most. Anything but a 200 with an object is no count until it's asked again.
   A server is asked one thing at a time, in turn with the others, and one that doesn't answer in five seconds is left alone
   for half a minute, its other threads keeping what they had and their turn, so no plugin's server holds up another's counts for long.
@@ -601,13 +607,13 @@ A Limited plugin is approved by what it can **reach**, not by its version. `reac
 is a list, each `{ key, kind, text, code? }`: the app shows `text`, then `code` (a
 command, a message, a page or a host, whole and as written), and `key`
 identifies it. Kinds: `run` (each command, by its words), `serve` (each panel's server, by its
-id, title and words), `ask` (where that server is asked for its count, by the panel's id and title, the address and its words), `turn` (each `afterTurn`, by its id,
+id, title and words), `serveAll` (the same, for a shared one), `ask` (where that server is asked for its count, by the panel's id and title, the address, its words and whether it's shared), `turn` (each `afterTurn`, by its id,
 title, `edited`, `tell` and words, as the agent is told its title), `section`, `sectionRun` and
 `sectionFetch` ("A section in the thread list"), `appPanel`, `appRun` and `appFetch` ("A panel in no
 thread"), `git`, `thread` (each
 field), `links` (each host), `fetch` (each host, for a thread's panels and
 buttons, and whether there's a command whose output it can be sent), `signIn` (each, by its name, title, hosts, header or
-addresses, and scopes), `page` (a web panel's page), and for a button, each with
+addresses, and scopes), `page` (a web panel's page, and whether its server is shared), and for a button, each with
 its id and title, `prompt` (its message), `open` (its page) or `press` (its
 command). A version whose
 every key is allowed goes in by itself once its folder has been still for two
