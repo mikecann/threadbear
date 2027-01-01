@@ -958,6 +958,15 @@ impl Threadbear {
         cx.notify();
     }
 
+    /// New Thread from the keyboard, the File menu or the pencil: on a
+    /// project's page it's the page's own New Thread, else a plain one.
+    pub(crate) fn new_thread_from_here(&mut self, cx: &mut Context<Self>) {
+        match self.projects.open.clone() {
+            Some(id) => self.new_thread_in_project(&id, cx),
+            None => self.new_thread(cx),
+        }
+    }
+
     /// A thread from a project's page (`openThread`): shown in the inbox,
     /// with Archived or Hibernating unfolded for one that's put away, and
     /// open in place of the page.

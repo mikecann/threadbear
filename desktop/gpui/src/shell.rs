@@ -1350,7 +1350,7 @@ impl Threadbear {
         cx: &mut Context<Self>,
     ) {
         match command {
-            Command::NewThread => self.new_thread(cx),
+            Command::NewThread => self.new_thread_from_here(cx),
             Command::NewTask => self.open_task_capture(window, cx),
             Command::NewTab => self.new_tab(cx),
             // These act on the thread being typed in: one in a panel of its

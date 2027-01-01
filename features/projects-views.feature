@@ -85,6 +85,19 @@ Feature: Projects: the list, the page of cards and a project's own page
     And I press New Thread on the project's page
     Then the new-thread page names the project "In Walkies"
 
+  @projects.newthread
+  Scenario: Command-N on a project's page starts a thread in it too
+    When I open the project "Walkies"
+    And I press Command-N
+    Then the new-thread page names the project "In Walkies"
+    And the note under the box says "Starts in walkies on the Claude pool"
+
+  @projects.newthread
+  Scenario: Command-N from a project's thread still starts outside the project
+    When I open the thread "Add dark mode to the dashboard"
+    And I press Command-N
+    Then the new-thread page names no project
+
   @sidebar.row.menu
   Scenario: A thread's menu has its projects
     When I right-click the row "Ship the beta to TestFlight"

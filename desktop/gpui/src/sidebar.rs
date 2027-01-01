@@ -3104,7 +3104,7 @@ impl Threadbear {
         )
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|this, _, _, cx| this.new_thread(cx)),
+            cx.listener(|this, _, _, cx| this.new_thread_from_here(cx)),
         )
         .child(icon(
             "square.and.pencil",

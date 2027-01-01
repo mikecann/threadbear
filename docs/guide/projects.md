@@ -17,11 +17,12 @@ open threads' count in the corner, which spins while any is working and has
 a blue dot while one needs you.
 
 To start a thread in a project, press New Thread at the top of its page
-(or New thread… by its Threads). The message box opens with the project's
-folder picked and an "In" chip naming the project (its x starts the thread
-outside it instead). The thread is in the project from its first message,
-so its agent starts with the project's goals, state and notes; it shows
-in your Inbox like any other, and under the project's Threads.
+(or New thread… by its Threads), or ⌘N while the page is open. The message
+box opens with the project's folder picked and an "In" chip naming the
+project (its x starts the thread outside it instead). The thread is in the
+project from its first message, so its agent starts with the project's
+goals, state and notes; it shows in your Inbox like any other, and under
+the project's Threads.
 
 A thread also gets into a project when the librarian files it (below),
 when its agent joins one, or when you put it there, from Projects in its

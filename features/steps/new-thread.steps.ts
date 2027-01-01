@@ -30,6 +30,10 @@ Then('the new-thread page names the project {string}', async function (this: Thr
   await this.until(`the project chip "${project}"`, (d) => d.newThread?.project === project);
 });
 
+Then('the new-thread page names no project', async function (this: ThreadbearWorld) {
+  await this.until('the new-thread page with no project chip', (d) => d.newThread != null && !d.newThread.project);
+});
+
 Then('the room cards say {string}', async function (this: ThreadbearWorld, list: string) {
   const wanted = split(list);
   await this.until(`the cards ${list}`, (d) => {
