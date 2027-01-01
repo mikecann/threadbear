@@ -364,7 +364,9 @@ async function fetchHealth(url: string): Promise<unknown> {
 export class AgentArchive {
   private readonly d: Required<Omit<AgentArchiveDeps, 'serverDir' | 'uid'>> & { serverDir?: string; uid?: number };
   private server: ArchiveServerHealth | undefined;
+  // Missed checks running, of the server at checkedUrl.
   private downChecks = 0;
+  private checkedUrl: string | undefined;
   private first: NodeJS.Timeout | undefined;
   private timer: NodeJS.Timeout | undefined;
   private sync: ArchiveSyncState | undefined;
@@ -469,7 +471,8 @@ export class AgentArchive {
       this.server = undefined;
       return;
     }
-    if (this.server && this.server.url !== url) this.downChecks = 0;
+    if (this.checkedUrl !== url) this.downChecks = 0;
+    this.checkedUrl = url;
     const now = this.d.now().getTime();
     const prev = this.server?.url === url ? this.server : undefined;
     const ago = (ms: number) => `${Math.round(ms / 86_400_000)} days`;

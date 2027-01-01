@@ -353,7 +353,7 @@ test('a server that misses one check is no warning; one that misses two running 
 });
 
 test("the sync moving to another archive server counts that one's missed checks from none", async () => {
-  let url = 'https://bruce:9443';
+  let url: string | undefined = 'https://bruce:9443';
   const s = setup({ repo: false, health: async () => { throw new Error('ECONNREFUSED'); }, answer: (c) => (c.args.includes('status') ? JSON.stringify({ archiveUrl: url }) : undefined) });
   const warned: unknown[] = [];
   s.a['d'].log = { ...noLog, warn: (_msg: string, extra?: Record<string, unknown>) => void warned.push(extra?.url) };
@@ -364,6 +364,14 @@ test("the sync moving to another archive server counts that one's missed checks 
   assert.deepEqual(warned, ['https://bruce:9443']);
   await s.a.tick();
   assert.deepEqual(warned, ['https://bruce:9443', 'https://other:9443']);
+  // And through a check where the sync didn't say which server it has.
+  url = undefined;
+  await s.a.tick();
+  url = 'https://third:9443';
+  await s.a.tick();
+  assert.equal(warned.length, 2);
+  await s.a.tick();
+  assert.deepEqual(warned.slice(2), ['https://third:9443']);
 });
 
 test("on the server's own machine, a server down two checks running and not running is started, once an hour", { skip: process.platform !== 'darwin' }, async () => {
