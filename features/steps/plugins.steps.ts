@@ -1,9 +1,9 @@
 // The Plugins page (features/plugins.feature). The dump's `sidebar.plugins`
 // has the list as it's drawn and the main panel's words, from the same
 // `Detail` it's drawn from (desktop/core/src/plugins_page.rs).
-import { type DataTable, Then, When } from '@cucumber/cucumber';
+import { type DataTable, Given, Then, When } from '@cucumber/cucumber';
 import assert from 'node:assert/strict';
-import { okValue } from '../support/driver.ts';
+import { okValue, sleep } from '../support/driver.ts';
 import { clickPluginRow } from '../support/plugins-list.ts';
 import type { ThreadbearWorld } from '../support/world.ts';
 
@@ -19,13 +19,13 @@ type Detail = {
 type Sheet = { title: string; full: string[] | null; sections: Section[]; cannot: string | null; notes: string[]; confirm: string; tip: string; current: boolean };
 // What the page starts with (desktop/core/src/plugins_find.rs).
 type Get = {
-  showing: boolean; text: string; looking: boolean; making: boolean; makes: string | null; problem: string | null;
+  showing: boolean; text: string; linked: { words: string; waits: boolean } | null; looking: boolean; making: boolean; makes: string | null; problem: string | null;
   answer: { groups?: { heading: string; note: string | null; rows: { name: string; stands: string | null; by: string | null }[] }[]; nothing?: true; failed?: string } | null;
 };
 // Other people's (desktop/core/src/plugins_listed.rs): the newest under the
 // box, and `all` once See all is pressed.
 type Card = { name: string; line: string; kind: string; by: string };
-type Others = { newest: Card[]; all: Card[] | null; problem: string | null };
+type Others = { newest: Card[]; all: Card[] | null; problem: string | null; wanted: { id: string; missing: string | null } | null };
 // Patches from before there were plugins, by folder. `make` and `hide` are
 // their buttons' tooltips.
 type OldPatches = { name: string; files: string; make: string; hide: string; making: boolean; problem: string | null };
@@ -387,8 +387,10 @@ Then('all of the ones from other people are {string}', async function (this: Thr
   await this.until(`all of ${want}`, (d) => names(others(d)?.all) === want);
 });
 
-Then('it says nobody has checked the ones other people made', async function (this: ThreadbearWorld) {
-  await this.until('that nobody has checked them', (d) => Boolean(get(d)?.answer?.groups?.some((g) => g.note === 'Nobody has checked these. Anyone can share one.' && g.rows.every((r) => r.by !== null))));
+const UNCHECKED = "Other people make these, so it's up to you to check one before you add it. Each says what it can reach, and Threadbear asks you before it's turned on.";
+
+Then("it says it's up to me to check the ones other people made", async function (this: ThreadbearWorld) {
+  await this.until("that they're mine to check", (d) => Boolean(get(d)?.answer?.groups?.some((g) => g.note === UNCHECKED && g.rows.every((r) => r.by !== null))));
 });
 
 When('I see all of the ones from other people', async function (this: ThreadbearWorld) {
@@ -413,6 +415,52 @@ Then('the plugin is shared by {string}', async function (this: ThreadbearWorld, 
 
 When('the version of {string} I have is blocked, because {string}', async function (this: ThreadbearWorld, id: string, why: string) {
   await this.app.do({ cmd: 'mock', method: 'pluginBlocked', params: { id, why } });
+});
+
+When('I report the plugin', async function (this: ThreadbearWorld) {
+  const tip = "Say what's wrong with it, on the list's GitHub page";
+  await scrollTo(this, tip);
+  await this.app.do({ cmd: 'opened' });
+  await this.app.do({ cmd: 'click', title: tip });
+});
+
+Then('the browser opened {string}', async function (this: ThreadbearWorld, url: string) {
+  const deadline = Date.now() + 5_000;
+  const seen: string[] = [];
+  while (!seen.includes(url)) {
+    if (Date.now() > deadline) assert.fail(`expected ${url}, opened: ${JSON.stringify(seen)}`);
+    seen.push(...(JSON.parse(okValue(await this.app.do({ cmd: 'opened' }))) as string[]));
+    await sleep(100);
+  }
+});
+
+Given('{string} goes on the list after the runner asked for it', async function (this: ThreadbearWorld, id: string) {
+  await this.app.do({ cmd: 'mock', method: 'pluginListedLate', params: { id } });
+});
+
+Then('the Plugins page says {string}', async function (this: ThreadbearWorld, want: string) {
+  await this.until(want, (d) => others(d)?.wanted?.missing === want);
+});
+
+Then("a link's words {string} wait in the box", async function (this: ThreadbearWorld, want: string) {
+  await this.until(`the box with ${want}`, (d) => get(d)?.showing === true && get(d)?.linked?.words === want && get(d)?.linked?.waits === true);
+  // Longer than typing has to stop for.
+  await sleep(1_000);
+  const now = get(await this.app.dump());
+  assert.deepEqual([now?.text, now?.linked?.waits, now?.looking, now?.answer], [want, true, false, null]);
+});
+
+When('I look for what the link asked for', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'click', title: 'Look for a plugin that does this' });
+});
+
+Given("the runner hasn't said what plugins there are yet", async function (this: ThreadbearWorld) {
+  await this.until('the Plugins page from the runner', (d) => plugins(d)?.on === true && plugins(d)?.listRevision !== null);
+  await this.app.do({ cmd: 'plugins', starting: true });
+});
+
+When('the runner says what plugins there are', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'plugins', started: true });
 });
 
 // ------------------------------------------------------------ old patches

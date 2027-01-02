@@ -30,6 +30,16 @@ const ICONS = {
   "lifebuoy": "Lifebuoy", "compass": "Compass", "book-open": "BookOpen",
   // The docs search box (src/docs-search.js).
   "magnifying-glass": "MagnifyingGlass",
+  // What a shared plugin can have on its tile (site/plugin-icons.json).
+  "app-window": "AppWindow", "arrow-clockwise": "ArrowClockwise", "book": "Book", "briefcase": "Briefcase", "bug": "Bug", "calendar": "Calendar",
+  "camera": "Camera", "chart-bar": "ChartBar", "chart-line": "ChartLine", "chart-pie": "ChartPie", "chat-circle": "ChatCircle", "cloud": "Cloud",
+  "cpu": "Cpu", "eye": "Eye", "file-text": "FileText", "film-strip": "FilmStrip", "fire": "Fire", "flag": "Flag", "folder": "Folder",
+  "game-controller": "GameController", "gauge": "Gauge", "git-branch": "GitBranch", "git-merge": "GitMerge", "git-pull-request": "GitPullRequest",
+  "globe": "Globe", "hammer": "Hammer", "hash": "Hash", "headphones": "Headphones", "heart": "Heart", "house": "House", "image": "Image",
+  "leaf": "Leaf", "list": "List", "list-checks": "ListChecks", "map-trifold": "MapTrifold", "money": "Money", "monitor-play": "MonitorPlay",
+  "music-note": "MusicNote", "package": "Package", "paint-brush": "PaintBrush", "paw-print": "PawPrint", "pencil": "Pencil", "play": "Play",
+  "scales": "Scales", "shopping-cart": "ShoppingCart", "sparkle": "Sparkle", "squares-four": "SquaresFour", "sun": "Sun", "table": "Table",
+  "tag": "Tag", "text-aa": "TextAa", "trend-up": "TrendUp", "users": "Users", "video-camera": "VideoCamera", "waveform": "Waveform",
 };
 for (const [file, entry] of Object.entries(ICONS)) {
   const [name, weight] = Array.isArray(entry) ? entry : [entry, "regular"];

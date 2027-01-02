@@ -1,0 +1,56 @@
+{
+  "plugins": [
+    {
+      "id": "mikecann/storybook",
+      "by": "mikecann",
+      "title": "Storybook",
+      "line": "Your project's Storybook beside the thread that's changing it",
+      "adds": ["A panel in a thread"],
+      "reach": ["Runs npm run storybook in the project", "Shows a page from this computer"],
+      "icon": "book",
+      "color": "#d6457a",
+      "find": "storybook your project's storybook beside the thread that's changing it a panel in a thread you can see a component while the agent is still working on it, and point at what's wrong instead of describing it press start storybook above the message box. it opens on the right of the thread press the pin on its bar and click what you want changed send. the agent gets your note with the story, its file and a picture",
+      "listedAt": "2027-01-02T04:10:00Z",
+      "url": "https://github.com/mikecann/threadbear-storybook/tree/1c0474faabcba32f28d8a0df7bc5a7c543fbed84"
+    },
+    {
+      "id": "mikecann/pull-requests",
+      "by": "mikecann",
+      "title": "Pull requests",
+      "line": "Pull requests waiting on your review, in your thread list",
+      "adds": ["A section in the thread list"],
+      "reach": ["Runs gh search prs every 5 minutes", "Nothing in your projects"],
+      "icon": "arrow.triangle.pull",
+      "color": "#3f7ae0",
+      "find": "pull requests waiting on your review, in your thread list a section in the thread list review requests has the pull requests waiting on your review, with how long each has waited, in orange after three days your reviewed prs has your own open ones that have been approved or need changes click one to open it on github drag a heading to put the section where you want it, or right-click it to refresh",
+      "listedAt": "2027-01-02T04:00:00Z",
+      "url": "https://github.com/mikecann/threadbear-pull-requests/tree/2222222222222222222222222222222222222222"
+    },
+    {
+      "id": "northwind-labs/page-weight",
+      "by": "northwind-labs",
+      "title": "Page weight",
+      "line": "How heavy your page got since the last commit, after each turn",
+      "adds": ["A check after each turn"],
+      "reach": ["Runs npx size-limit in the project", "Nothing on the internet"],
+      "icon": "gauge.with.dots.needle.33percent",
+      "color": "#2f9a62",
+      "find": "page weight how heavy your page got since the last commit, after each turn a check after each turn weighs each page after the agent changes the site. if one got a lot heavier, the agent hears about it straight away and can fix it before you look",
+      "listedAt": "2026-12-30T09:00:00Z",
+      "url": "https://github.com/northwind-labs/page-weight/tree/3333333333333333333333333333333333333333/plugin"
+    },
+    {
+      "id": "tidepool-dev/server-status",
+      "by": "tidepool-dev",
+      "title": "Server status",
+      "line": "Whether your servers are up, whichever thread you're in",
+      "adds": ["A panel that's always there"],
+      "reach": ["Asks status.fly.io", "Signs in with a key you paste"],
+      "icon": "cloud",
+      "color": "#c27a16",
+      "find": "server status whether your servers are up, whichever thread you're in a panel that's always there each server with how quickly it answered, and the ones that are down at the top open server status at the bottom right, in any thread",
+      "listedAt": "2026-12-28T21:30:00Z",
+      "url": "https://github.com/tidepool-dev/server-status/tree/4444444444444444444444444444444444444444"
+    }
+  ]
+}

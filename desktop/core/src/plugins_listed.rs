@@ -3,15 +3,16 @@
 //! what you'd like in, the rest behind See all, and a page for each. Mike
 //! picked it over a tab in the list and a page of cards (24 Dec 2026).
 //!
-//! Anyone can list one and nobody checks them. That's said wherever they're
-//! listed and on the sheet that asks, and nothing here may suggest otherwise:
-//! no "verified", "official", "trusted" or "safe", no ticks, no counts.
+//! Anyone can list one and nobody checks them, so it's up to you. That's said
+//! wherever they're listed and on the sheet that asks, and nothing here may
+//! suggest otherwise: no "verified", "official", "trusted" or "safe", no ticks,
+//! no counts.
 //!
 //! A listing says what one's for, never which bytes it is. `plugins.look`
 //! fetches it and says what's in its files, and only that can be allowed.
 use crate::plugins_page::{
     installed_detail, line, sketch, string, trust_request, words, Access, Act, AddsKind, Detail,
-    Installed, MainButton, Pick, Shared, Sketch, Tile,
+    Installed, MainButton, Pick, Shared, Sketch, Snapshot, Tile,
 };
 use chrono::{DateTime, TimeZone};
 use serde_json::{json, Value};
@@ -19,12 +20,17 @@ use std::collections::HashMap;
 
 pub const NEW: &str = "New from other people";
 pub const ALL: &str = "From other people";
-pub const UNCHECKED: &str = "Nobody has checked these. Anyone can share one.";
+/// The website's plugins page says the same (site/src/plugins.html).
+pub const UNCHECKED: &str = "Other people make these, so it's up to you to check one before you add it. Each says what it can reach, and Threadbear asks you before it's turned on.";
 /// How many of the newest are under the box.
 pub const NEWEST: usize = 3;
 /// How many See all lists. The box finds the rest.
 pub const LISTED: usize = 100;
 const FETCHING: &str = "Getting it from GitHub";
+/// On the page of one a link opened: a link alone fetches nothing.
+const NOT_FETCHED: &str =
+    "Turn on gets it from GitHub and shows you what it can reach. Nothing's on until you say yes to that.";
+const FETCH_TIP: &str = "Get it from GitHub and see what it can do, then turn it on";
 const FULL: &str = "It needs Full access, which one from other people can't have yet.";
 
 /// One that somebody shares.
@@ -156,6 +162,26 @@ impl Directory {
         self.known.get(id)
     }
 
+    /// What a link to one opens: the one you have, if you've added it, or its
+    /// page. Nothing while the list as last heard has no such one.
+    pub fn linked(&self, id: &str, list: &Snapshot) -> Option<Pick> {
+        let yours = list.shared(id).map(|p| Pick::Installed(p.id.clone()));
+        yours.or_else(|| {
+            self.known
+                .contains_key(id)
+                .then(|| Pick::Listed(id.to_owned()))
+        })
+    }
+
+    /// Why a link to one shows nothing, once the list's been asked for.
+    pub fn missing(&self, id: &str) -> String {
+        match &self.problem {
+            // It may be there all the same.
+            Some(why) => cant_look(id, why),
+            None => format!("{id} isn't on the list of plugins people share. It may have been taken off since, or the link may be wrong."),
+        }
+    }
+
     fn listed(&self) -> impl Iterator<Item = &Listed> {
         self.order.iter().filter_map(|id| self.known.get(id))
     }
@@ -206,6 +232,11 @@ impl Directory {
         self.looks.insert(id.to_owned(), look);
     }
 
+    /// It's been fetched, or couldn't be.
+    pub fn is_fetched(&self, id: &str) -> bool {
+        self.read(id).is_some()
+    }
+
     fn read(&self, id: &str) -> Option<&Result<Installed, String>> {
         self.looks.get(id)?.read.as_ref()
     }
@@ -245,13 +276,23 @@ impl Directory {
                 act: Act::AddListed,
                 ..main
             }),
-            None => d.main.map(|main| MainButton {
+            None if going => d.main.map(|main| MainButton {
                 act: Act::AddListed,
                 tip: FETCHING.to_owned(),
                 blocked: Some(FETCHING),
                 spins: true,
                 ..main
             }),
+            None => {
+                d.notes.push(NOT_FETCHED.to_owned());
+                d.main.map(|main| MainButton {
+                    act: Act::AddListed,
+                    tip: FETCH_TIP.to_owned(),
+                    blocked: None,
+                    spins: false,
+                    ..main
+                })
+            }
         };
         Some(d)
     }
@@ -266,6 +307,11 @@ impl Directory {
             json!({ "listing": id, "which": look.which, "digest": yes["digest"], "reach": yes["reach"], "everywhere": true }),
         )
     }
+}
+
+/// Why a link to one shows nothing, when the list couldn't be asked for.
+pub fn cant_look(id: &str, why: &str) -> String {
+    line(&format!("Threadbear couldn't look for {id}. {why}"))
 }
 
 /// The listings among `plugins.find`'s hits.
@@ -287,7 +333,6 @@ pub fn more(count: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugins_page::Snapshot;
     use chrono::Utc;
 
     fn listing(id: &str) -> Value {
@@ -350,6 +395,7 @@ mod tests {
     #[test]
     fn its_page_waits_for_its_files_before_it_can_be_turned_on() {
         let mut d = directory(&["ann/a"]);
+        assert!(d.look("ann/a") && !d.look("ann/a"));
         let before = page(&d, "ann/a");
         let main = before.main.unwrap();
         assert_eq!((main.act, main.label), (Act::AddListed, "Turn on"));
@@ -357,13 +403,15 @@ mod tests {
         assert!(before.sheet.is_none(), "nothing's been read to agree to");
         assert!(d.request("ann/a").is_err());
 
-        assert!(d.look("ann/a") && !d.look("ann/a"));
         d.looked("ann/a", Ok(&found_in("ann/a", json!({}))));
         let after = page(&d, "ann/a");
         assert_eq!(after.main.unwrap().blocked, None);
         let sheet = after.sheet.unwrap();
         assert_eq!(sheet.title, "Turn on Page weight?");
-        assert_eq!(sheet.from, "Shared by ann. Nobody has checked it.");
+        assert_eq!(
+            sheet.from,
+            "Shared by ann. Other people make these, so it's up to you to check one before you add it."
+        );
         assert_eq!(
             sheet.sections[0].lines[0].code.as_deref(),
             Some("./bin/weigh")
@@ -375,6 +423,60 @@ mod tests {
         let shared = after.shared.unwrap();
         assert_eq!(shared.at, "github.com/ann/a");
         assert_eq!(shared.owner_url, "https://github.com/ann");
+    }
+
+    #[test]
+    fn one_a_link_opened_is_fetched_only_once_you_press() {
+        let mut d = directory(&["ann/a"]);
+        let p = page(&d, "ann/a");
+        let main = p.main.unwrap();
+        assert_eq!(
+            (main.act, main.label, main.blocked, main.spins),
+            (Act::AddListed, "Turn on", None, false)
+        );
+        assert_eq!(p.notes, [NOT_FETCHED]);
+        assert!(p.sheet.is_none() && !d.is_fetched("ann/a"));
+        assert!(d.request("ann/a").is_err(), "nothing to say yes to yet");
+        d.look("ann/a");
+        let p = page(&d, "ann/a");
+        assert!(p.notes.is_empty() && p.main.unwrap().spins);
+        d.looked("ann/a", Ok(&found_in("ann/a", json!({}))));
+        assert!(d.is_fetched("ann/a") && page(&d, "ann/a").sheet.is_some());
+    }
+
+    #[test]
+    fn a_link_opens_the_one_you_have_or_its_page_or_says_why_not() {
+        let mut d = directory(&["ann/a", "bo/b"]);
+        let mine = Snapshot::decode(&json!({ "ui": true, "plugins": [{
+            "id": "a", "dir": "/d", "name": "a", "enabled": true, "valid": true, "trustState": "trusted",
+            "from": { "listing": "ann/a", "by": "ann", "url": "https://github.com/ann/a/tree/abc" } }] }));
+        assert_eq!(d.linked("ann/a", &mine), Some(Pick::Installed("a".into())));
+        assert_eq!(
+            d.linked("ann/a", &Snapshot::default()),
+            Some(Pick::Listed("ann/a".into()))
+        );
+        assert_eq!(d.linked("bo/b", &mine), Some(Pick::Listed("bo/b".into())));
+        assert_eq!(d.linked("cy/c", &mine), None);
+        assert!(d.missing("cy/c").starts_with("cy/c isn't on the list"));
+        // With the list not to be had, that's all that can be said.
+        d.set(&json!({ "listed": [listing("ann/a")], "problem": "The list couldn't be read: GitHub answered 503" }));
+        assert_eq!(
+            d.missing("cy/c"),
+            "Threadbear couldn't look for cy/c. The list couldn't be read: GitHub answered 503"
+        );
+    }
+
+    #[test]
+    fn one_can_be_reported_where_the_list_is_kept() {
+        let report = |id: &str| {
+            let shared = Shared::decode(&listing("ann/a"), id).unwrap();
+            shared.report_url()
+        };
+        assert_eq!(
+            report("northwind-labs/page-weight").as_deref(),
+            Some("https://github.com/mikecann/threadbear-plugins/issues/new?title=Report%3A%20northwind-labs%2Fpage-weight")
+        );
+        assert_eq!(report("ann/a&body=x"), None);
     }
 
     #[test]

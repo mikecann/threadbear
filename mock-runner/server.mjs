@@ -1609,7 +1609,9 @@ async function pluginsRequest(method, p) {
       if (p.project?.includes('gone')) throw bad("That project's folder isn't on this computer.");
       return { cwd: p.project ?? '/Users/alex/.threadbear', text: `Make me a Threadbear plugin: ${p.text}\n\nIt's for ${p.project ?? 'every project'}, and just for me.` };
     case 'plugins.directory':
-      return { listed: pluginsListed().map(listedPlugin) };
+      // One that went in since the list was last asked for comes once it's named.
+      for (const l of mockPlugins.listed) if (l.id === p.want) l.late = false;
+      return { listed: pluginsListed().filter((l) => !l.late).map(listedPlugin) };
     case 'plugins.look':
     case 'plugins.addListed': {
       // Fetching it: long enough to see the button wait.
@@ -1689,6 +1691,10 @@ async function pluginsRequest(method, p) {
       return {};
     case 'mock.appPanelReads':
       return { count: 0, opened: 0, ...mockPlugins.appReads[p.title] };
+    // Specs only: it goes on the list after the runner last asked for that.
+    case 'mock.pluginListedLate':
+      mockPlugins.listed.find((l) => l.id === p.id).late = true;
+      return {};
     // Specs only: the list says the version you have is blocked.
     case 'mock.pluginBlocked': {
       const entry = mustGet();
@@ -2105,6 +2111,7 @@ async function dispatch(client, method, p) {
     case 'mock.appPanelAsks':
     case 'mock.appPanelReads':
     case 'mock.pluginBlocked':
+    case 'mock.pluginListedLate':
     case 'mock.pluginFilesChanged':
     case 'mock.pluginUnseen':
       return pluginsRequest(method, p);

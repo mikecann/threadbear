@@ -36,6 +36,36 @@ has the format.
 - One with no skills or MCP servers updates itself, and only asks when a new version wants to do more. The left bar's button gets a dot, **Review** shows what's new, and until you say yes you keep the version you have. **Stay on** that version and it stops asking until there's another.
 - A plugin with skills or MCP servers is **Full access**: it can do anything you can do on this computer, and it waits for you to trust it again whenever its files change. A suggested one is only added, turned off, and turning it on warns you and lists what it starts.
 
+### Plugins other people share
+
+[Plugins](https://threadbear.mikecann.app/plugins) on the website asks the same question as
+**Get a plugin**: say what you'd like Threadbear to do, and it shows the ones people share that would do it, each
+with what it adds, what it can reach and a link to its code. What you type there is looked for in the page, and isn't
+sent anywhere. In the app they're on the Plugins page, under the box.
+
+**Other people make these, so it's up to you to check one before you add it.** Each says
+what it can reach, and Threadbear asks you before it's turned on.
+
+- **Add to Threadbear** on the website opens the app on that plugin's page, or on the one you have if
+  you've added it already. The link does nothing else: nothing of the plugin is fetched, added or turned on
+  until you press **Turn on** and say yes to what it can do.
+- **Make it** there opens the app with your words in the box, above the button that has an agent make it. Nothing is
+  looked for or made until you press. The app shows the whole of what a link put in the box, as
+  any web page can have a link like this.
+- **Report**, on the website and at the foot of the plugin's page in the app, opens an issue on GitHub
+  for one that does something it shouldn't.
+
+Both links need Threadbear on the computer you're at. If pressing one does nothing, yours is older than
+they are: update it ([Changing Threadbear itself](changing-threadbear.md), "Mike's updates") and press it again.
+
+### Sharing one you made
+
+Keep the plugin in a public GitHub repo of your own, then ask an agent in a thread to share it. It runs
+`tb plugin submit` on the plugin's folder, and asks you first, as everybody can see what's shared. Only a plugin
+that isn't Full access can be shared for now: one with skills or MCP servers can't.
+[Writing plugins](https://github.com/mikecann/threadbear/blob/main/docs/writing-plugins.md) says what to put on its page,
+which is what people decide from.
+
 ### Buttons and panels in a thread
 
 Buttons sit on shelves along the top edge of the message box, one shelf

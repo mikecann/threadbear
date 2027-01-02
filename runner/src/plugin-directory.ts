@@ -135,10 +135,16 @@ export class PluginDirectory {
     return this.plugins.filter((p) => !p.withdrawn && !this.blocked(p.key, p.ownerId) && !have.has(p.id)).sort((a, b) => b.listedAt - a.listedAt || (a.id < b.id ? -1 : 1));
   }
 
-  /** plugins.directory: what the page shows of other people's. */
-  async list(): Promise<{ listed: ListedPlugin[]; problem?: string }> {
-    await this.refresh(FRESH_MS);
-    return { listed: this.listings().slice(0, LISTED_MAX).map(listedPlugin), ...(this.problem ? { problem: this.problem } : {}) };
+  /**
+   * plugins.directory: what the page shows of other people's. `want` is the one a link opened
+   * the page on: one that isn't in the list as last heard may have gone in since, so that's asked
+   * for again sooner, and it's sent however many newer ones there are.
+   */
+  async list(want?: string): Promise<{ listed: ListedPlugin[]; problem?: string }> {
+    const isWanted = (p: Listing) => p.id === want;
+    await this.refresh(want === undefined || this.listings().some(isWanted) ? FRESH_MS : RETRY_MS);
+    const listed = this.listings().filter((p, i) => i < LISTED_MAX || isWanted(p));
+    return { listed: listed.map(listedPlugin), ...(this.problem ? { problem: this.problem } : {}) };
   }
 
   /** Every few hours while you have one from it. The runner calls this often. */
@@ -294,7 +300,7 @@ export function pluginDirectoryMethods(d: Pick<PluginDirectory, 'list' | 'look' 
   };
   const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
   return {
-    'plugins.directory': () => d.list(),
+    'plugins.directory': (p) => d.list(typeof p.want === 'string' ? p.want : undefined),
     'plugins.look': (p) => d.look(str(p, 'listing')),
     'plugins.addListed': (p) => d.add(str(p, 'listing'), str(p, 'which'), str(p, 'digest'), strings(p.reach) ? p.reach : []),
   };

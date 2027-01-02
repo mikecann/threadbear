@@ -453,6 +453,18 @@ function icon(name) {
     .replace(/ xmlns="[^"]*"/, "");
 }
 
+/**
+ * The icons a shared plugin can have on its tile, for the Plugins page: a symbol for each name the
+ * app knows a plugin's icon by (plugin-icons.json, after desktop/gpui/src/icons.rs), and a plain
+ * one for the rest. They're in the page rather than a file, as its script draws with <use>.
+ */
+function pluginIcons() {
+  const names = JSON.parse(readFileSync(join(root, "plugin-icons.json"), "utf8"));
+  const symbols = Object.entries(names).map(([name, file]) =>
+    icon(file).replace(/^<svg .*?(viewBox="[^"]*").*?>/, `<symbol id="plugin-icon-${name}" $1>`).replace("</svg>", "</symbol>"));
+  return `<svg width="0" height="0" class="patch-shapes" aria-hidden="true"><defs>${symbols.join("")}</defs></svg>`;
+}
+
 /** Fills {{name}} from `values`, and {{mac ...}}, {{phone ...}} and {{icon ...}}. */
 function fill(template, values) {
   return template.replace(/\{\{(\w+)((?: [\w-]+)*)\}\}/g, (match, key, args) => {
@@ -484,10 +496,12 @@ const styles = fingerprint("styles.css");
 const siteScript = fingerprint("site.js");
 // The home page hero's live inbox, only on the home page.
 const liveInboxScript = fingerprint("live-inbox.js");
+// The Plugins page's list and its box, a module, only there.
+const pluginsScript = fingerprint("plugins.js");
 const layout = readFileSync(join(src, "layout.html"), "utf8");
 const shared = {
   site: SITE_URL, styles, commits: commits.toLocaleString("en-AU"), firstDay,
-  appStoreBadge: appStoreBadge(), androidBadge: androidBadge(), copyButton: copyButton(), prompt: escape(INSTALL_PROMPT), showcase: showcase(), launchVideo: launchVideo(), faq: faq(), githubCorner: githubCorner(), convexCorner: convexCorner(), platforms: platforms(),
+  appStoreBadge: appStoreBadge(), androidBadge: androidBadge(), copyButton: copyButton(), prompt: escape(INSTALL_PROMPT), showcase: showcase(), launchVideo: launchVideo(), faq: faq(), githubCorner: githubCorner(), convexCorner: convexCorner(), platforms: platforms(), pluginIcons: pluginIcons(),
   latestRelease: readReleases(join(root, "changelog"))[0]?.release ?? "",
   // Moves the top bar in to clear the corner, when there is one.
   bodyClass: GITHUB_PUBLIC ? " has-corner" : "",
@@ -511,13 +525,14 @@ function writePage(name, page, content, label = `${name}.html`) {
     privacyCurrent: name === "privacy" ? ' aria-current="page"' : "",
     supportCurrent: name === "support" ? ' aria-current="page"' : "",
     changelogCurrent: name === "changelog" ? ' aria-current="page"' : "",
+    pluginsCurrent: name === "plugins" ? ' aria-current="page"' : "",
     guidesCurrent: inGuides ? ' aria-current="page"' : "",
     // Every docs page is under Docs in the nav, so it's marked there too (the index only in
     // the docs list, where it's the page itself).
     docsCurrent: inDocs ? ' aria-current="page"' : "",
     structuredData: structuredDataFor(name, page, page.lastmod || ""),
     // The docs pages also get their search box's script (src/docs-search.js), a module.
-    script: `<script src="${siteScript}" defer></script>${name === "index" ? `\n  <script src="${liveInboxScript}" defer></script>` : ""}${inDocs ? `\n  <script type="module" src="${docsSearchScript}"></script>` : ""}`,
+    script: `<script src="${siteScript}" defer></script>${name === "index" ? `\n  <script src="${liveInboxScript}" defer></script>` : ""}${inDocs ? `\n  <script type="module" src="${docsSearchScript}"></script>` : ""}${name === "plugins" ? `\n  <script type="module" src="${pluginsScript}"></script>` : ""}`,
     content,
   });
   if (/\{\{[\w -]+\}\}/.test(out)) throw new Error(`${label} has a {{placeholder}} left over: ${out.match(/\{\{[\w -]+\}\}/)[0]}`);
@@ -674,6 +689,7 @@ const llms = [
   ...(GITHUB_PUBLIC ? [`- Source code (MIT): ${GITHUB_URL}`] : []),
   ...(APP_STORE_LIVE ? [`- iPhone app (App Store): ${APP_STORE_URL}`] : []),
   `- Android app (APK): ${SITE_URL}/docs/phone-and-browser#on-android`,
+  `- Plugins people share: ${SITE_URL}/plugins`,
   `- Changelog: ${SITE_URL}/changelog`,
   "",
   "## Install prompt (for Claude Code or Codex)",

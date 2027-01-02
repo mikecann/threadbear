@@ -309,7 +309,7 @@ Feature: Plugins
     And I go to get a plugin
     And I type "tell me if a page gets heavier" in the box
     Then it found "Page weight (northwind-labs), Deploys (jo-park)" under "Someone's made one"
-    And it says nobody has checked the ones other people made
+    And it says it's up to me to check the ones other people made
     When I open "Page weight" from what it found
     Then the plugin's page is titled "Page weight"
     And the plugin is shared by "northwind-labs"
@@ -339,6 +339,66 @@ Feature: Plugins
     When I press "Try again" on the plugin's page
     Then the plugin's page says "It couldn't be fetched from GitHub: GitHub answered 404"
     And "Try again" on the plugin's page can be pressed
+
+  @plugins.others @plugins
+  Scenario: One from other people can be reported where the list is kept
+    When I open the Plugins page
+    And I go to get a plugin
+    And I open "What's new" from the ones other people share
+    And I report the plugin
+    Then the browser opened "https://github.com/mikecann/threadbear-plugins/issues/new?title=Report%3A%20h-lindqvist%2Fwhats-new"
+
+  # The website's plugins page has a link to each, and its box has one to this box.
+  # A link is input from outside the app, so all it does is show something.
+  @plugins.others @nav.deeplink @plugins
+  Scenario: A link to one shows its page, and it's fetched only once I press Turn on
+    When the link "threadbear://plugins?listing=northwind-labs/page-weight" comes from outside the app
+    Then the sidebar shows the "plugins" view
+    And the plugin's page is titled "Page weight"
+    And the plugin is shared by "northwind-labs"
+    And the plugin's page says "Turn on gets it from GitHub and shows you what it can reach. Nothing's on until you say yes to that."
+    And "Turn on" on the plugin's page can be pressed
+    When I press "Turn on" on the plugin's page
+    Then the plugin's sheet asks "Turn on Page weight?"
+    When I press "Turn on" on the sheet
+    Then the plugin's switch is on
+    # It's one of mine now, so that's what the same link opens.
+    When I pick the plugin "Worktrees"
+    And the link "threadbear://plugins?listing=northwind-labs/page-weight" comes from outside the app
+    Then the plugin's page is titled "Page weight"
+    And the plugin's switch is on
+
+  @plugins.others @nav.deeplink @plugins
+  Scenario: The list is asked for again for one that went on it since
+    Given "mira-codes/before-and-after" goes on the list after the runner asked for it
+    When I open the Plugins page
+    And I go to get a plugin
+    Then the newest from other people are "Deploys, What's new, Page weight"
+    When the link "threadbear://plugins?listing=mira-codes/before-and-after" comes from outside the app
+    Then the plugin's page is titled "Before and after"
+
+  @plugins.others @nav.deeplink @plugins
+  Scenario: A link to one that isn't on the list says so
+    When the link "threadbear://plugins?listing=northwind-labs/gone" comes from outside the app
+    Then the Plugins page says "northwind-labs/gone isn't on the list of plugins people share. It may have been taken off since, or the link may be wrong."
+    When I go back from the plugin
+    Then the newest from other people are "Deploys, Before and after, What's new"
+
+  @plugins.find @nav.deeplink @plugins
+  Scenario: A link with words puts them in the box, and nothing's looked for until I press
+    When the link "threadbear://plugins?ask=tell%20me%20if%20a%20page%20gets%20heavier" comes from outside the app
+    Then a link's words "tell me if a page gets heavier" wait in the box
+    And having it made is for "every project"
+    When I look for what the link asked for
+    Then it found "Page weight (northwind-labs), Deploys (jo-park)" under "Someone's made one"
+
+  @plugins.others @nav.deeplink @plugins
+  Scenario: A link that comes while the app's still starting waits for the Plugins page
+    Given the runner hasn't said what plugins there are yet
+    When the link "threadbear://plugins?listing=northwind-labs/page-weight" comes from outside the app
+    Then the sidebar shows the "inbox" view
+    When the runner says what plugins there are
+    Then the plugin's page is titled "Page weight"
 
   @plugins.page @plugins
   Scenario: Adding a folder shows it before anything runs
@@ -383,3 +443,9 @@ Feature: Plugins
     When I ask for the Plugins page
     Then the sidebar shows the "inbox" view
     And the activity bar has no "Plugins" button
+
+  @plugins.page @nav.deeplink @plugins-off
+  Scenario: A link to the Plugins page says when the runner hasn't got it
+    When the link "threadbear://plugins?listing=northwind-labs/page-weight" comes from outside the app
+    Then the error bar says "That link is for the Plugins page, and the runner on this computer is too old for it. Update the runner, then open the link again."
+    And the sidebar shows the "inbox" view

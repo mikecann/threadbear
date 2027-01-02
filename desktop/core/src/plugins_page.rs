@@ -518,9 +518,24 @@ impl Shared {
         format!("From {}", self.at)
     }
 
-    /// On the sheet that asks.
+    /// On the sheet that asks. Not the rest of `plugins_listed::UNCHECKED`, as
+    /// what it can reach and being asked are the sheet itself.
     pub(crate) fn said(&self) -> String {
-        format!("Shared by {}. Nobody has checked it.", self.by)
+        format!(
+            "Shared by {}. Other people make these, so it's up to you to check one before you add it.",
+            self.by
+        )
+    }
+
+    /// Where you'd say something's wrong with it: the list's own repo, as the
+    /// website's Report has it (site/src/plugins.js, `makeReportLink`).
+    pub fn report_url(&self) -> Option<String> {
+        crate::thread_link::is_listing_id(&self.listing).then(|| {
+            let id = self.listing.replace('/', "%2F");
+            format!(
+                "https://github.com/mikecann/threadbear-plugins/issues/new?title=Report%3A%20{id}"
+            )
+        })
     }
 }
 

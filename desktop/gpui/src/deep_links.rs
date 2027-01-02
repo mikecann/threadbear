@@ -1,13 +1,13 @@
-// threadbear://thread/<id>, threadbear://new?text= and threadbear://settings[/<section>]
-// links from outside the app: BrowserBear's Open thread pill on an agent's
+// threadbear://thread/<id>, threadbear://new?text=, threadbear://settings[/<section>]
+// and threadbear://plugins?listing= links from outside the app: BrowserBear's Open thread pill on an agent's
 // Chrome tab runs `open` on one, and the thread comes up in the window as it
 // does from a notification (the Swift app's `application(_:open:)`). The bundle
 // claims the scheme in its Info.plist (desktop/scripts/install-app.sh, which
 // also says which of the two apps gets the links while both are installed). A
 // link is input from outside the app, so all it can do is name a thread to
-// show, fill in the new-thread box for Mike to send, or open one of Settings'
-// fixed sections (threadbear_core::thread_link); anything else under the scheme
-// is left alone.
+// show, fill in the new-thread box for Mike to send, open one of Settings'
+// fixed sections, or show the Plugins page (threadbear_core::thread_link);
+// anything else under the scheme is left alone.
 use crate::app::Threadbear;
 use crate::settings_window::Tab;
 use futures::channel::mpsc::{unbounded, UnboundedReceiver};
@@ -58,6 +58,11 @@ pub(crate) fn listen(
                     cx.update(|cx| open_settings_link(&app, tab, true, cx));
                     break;
                 }
+                if let Some(link) = thread_link::plugins(url) {
+                    let app = app.clone();
+                    cx.update(|cx| show_plugins(&app, window, link, true, cx));
+                    break;
+                }
                 if let Some(link) = thread_link::sign_in(url) {
                     let app = app.clone();
                     cx.update(|cx| open_sign_in(&app, window, link, true, cx));
@@ -81,6 +86,25 @@ fn open_settings_link(app: &WeakEntity<Threadbear>, tab: Tab, activate: bool, cx
         cx.activate(true);
     }
     app.update(cx, |this, cx| this.open_settings(Some(tab), cx))
+        .ok();
+}
+
+/// The Plugins page, on one or with words in its box
+/// (plugins_page/links.rs).
+fn show_plugins(
+    app: &WeakEntity<Threadbear>,
+    window: AnyWindowHandle,
+    link: thread_link::PluginsLink,
+    activate: bool,
+    cx: &mut App,
+) {
+    if activate {
+        cx.activate(true);
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .ok();
+    }
+    app.update(cx, |this, cx| this.open_plugins_link(link, cx))
         .ok();
 }
 
@@ -177,6 +201,7 @@ impl Threadbear {
     ) {
         // The newest link wins over one still waiting.
         self.waiting_link = None;
+        self.plugins_page.link = None;
         let project = link
             .project
             .as_deref()
@@ -215,6 +240,8 @@ impl Threadbear {
         if activate {
             window.activate_window();
         }
+        // The newest link wins over one to the Plugins page still waiting.
+        self.plugins_page.link = None;
         // Not until the lists it could be in have come: this Mac's, and the
         // other Macs' (which can come later, and a link to one of their
         // threads opened at launch went nowhere: Codex's review, 12 Nov).
@@ -232,8 +259,8 @@ impl Threadbear {
     }
 }
 
-/// How long a link waits for the lists before saying its thread isn't there.
-const LINK_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+/// How long a link waits for the lists before saying what it's for isn't there.
+pub(crate) const LINK_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 /// How long a link to a thread the lists don't have waits for it to come,
 /// once they're in.
 const LINK_NEW_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
@@ -319,6 +346,11 @@ pub(crate) fn automation(
     if let Some(tab) = settings_tab(url) {
         let weak = app.downgrade();
         cx.defer(move |cx| open_settings_link(&weak, tab, false, cx));
+        return Ok(serde_json::json!("ok"));
+    }
+    if let Some(link) = thread_link::plugins(url) {
+        let weak = app.downgrade();
+        cx.defer(move |cx| show_plugins(&weak, window, link, false, cx));
         return Ok(serde_json::json!("ok"));
     }
     if let Some(link) = thread_link::sign_in(url) {

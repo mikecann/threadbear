@@ -3,12 +3,16 @@
 // anything that isn't a file gets 404.html with a 404, only GET and HEAD are allowed, and every
 // response gets the same headers as prod (headers.mjs). `npm run serve` (HOST and PORT change
 // where). Copied from Quick Ask's.
-import { createReadStream, existsSync, realpathSync, statSync } from "node:fs";
+//
+// The Plugins page's list is sample-plugins.json, beside this: some real plugins and some made up,
+// never what's on GitHub. PLUGINS=empty or PLUGINS=down is the page with none, or with no list.
+import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { pipeline } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { headersFor } from "../headers.mjs";
+import { readPluginList } from "../plugin-list.mjs";
 
 const types = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
   ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".xml": "application/xml",
@@ -33,7 +37,14 @@ export function byteRange(header, size) {
   return [start, Math.min(end, size - 1)];
 }
 
-export function createSiteServer(folder = fileURLToPath(new URL("../dist/", import.meta.url)), mediaFolder = fileURLToPath(new URL("../.media/", import.meta.url))) {
+/** What /plugins.json says: the sample as the Worker would hand it on, `empty`, or `down` for null. */
+function samplePlugins(which) {
+  if (which === "down") return null;
+  const sample = readFileSync(new URL("./sample-plugins.json", import.meta.url), "utf8");
+  return JSON.stringify(readPluginList(which === "empty" ? '{"plugins":[]}' : sample));
+}
+
+export function createSiteServer(folder = fileURLToPath(new URL("../dist/", import.meta.url)), mediaFolder = fileURLToPath(new URL("../.media/", import.meta.url)), plugins = "sample") {
   // Ending in a slash, so `../dist-other/x` can't pass for being inside it.
   const dist = resolve(folder) + sep;
   // The changelog's pictures and clips before they go up to R2 (prod serves /media/ from there).
@@ -79,6 +90,12 @@ export function createSiteServer(folder = fileURLToPath(new URL("../dist/", impo
       res.writeHead(307, { Location: clean }).end();
       return;
     }
+    if (pathname === "/plugins.json") {
+      const list = samplePlugins(plugins);
+      const head = { "Content-Type": "application/json", ...headersFor(pathname, "application/json"), ...(list === null ? { "Cache-Control": "no-store" } : {}) };
+      res.writeHead(list === null ? 503 : 200, head).end(req.method === "HEAD" ? undefined : (list ?? "{}"));
+      return;
+    }
     if (pathname.startsWith("/media/")) {
       const local = normalize(join(media, pathname.slice("/media/".length)));
       if (isFile(local, media)) return send(req, res, 200, local, pathname);
@@ -119,5 +136,5 @@ export function createSiteServer(folder = fileURLToPath(new URL("../dist/", impo
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const port = Number(process.env.PORT ?? 5176);
   const host = process.env.HOST ?? "127.0.0.1";
-  createSiteServer().listen(port, host, () => console.log(`http://localhost:${port}`));
+  createSiteServer(undefined, undefined, process.env.PLUGINS).listen(port, host, () => console.log(`http://localhost:${port}`));
 }

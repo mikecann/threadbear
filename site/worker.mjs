@@ -4,6 +4,7 @@
 // Static assets do the rest: / serves index.html, and anything that isn't there gets 404.html
 // with a 404. Copied from Quick Ask's site.
 import { headersFor } from "./headers.mjs";
+import { fetchPluginList } from "./plugin-list.mjs";
 
 export default {
   async fetch(request, env) {
@@ -12,6 +13,7 @@ export default {
     }
     const url = new URL(request.url);
     if (url.pathname.startsWith("/media/")) return media(request, env, url.pathname);
+    if (url.pathname === "/plugins.json") return plugins(request);
     const response = await env.ASSETS.fetch(request);
     const headers = new Headers(response.headers);
     const extra = headersFor(url.pathname, headers.get("Content-Type") ?? "");
@@ -72,6 +74,18 @@ async function media(request, env, pathname) {
   }
   headers.set("Content-Length", String(object.size));
   return new Response(request.method === "HEAD" ? null : object.body, { headers });
+}
+
+/**
+ * The plugins other people share, for the Plugins page (plugin-list.mjs): nothing of the request
+ * goes any further than here. With no list to give it's a 503, which the page says plainly, rather
+ * than an empty one, which would say nobody shares any.
+ */
+async function plugins(request) {
+  const list = await fetchPluginList({ fetch: (url, init) => fetch(url, init), cache: caches.default });
+  const headers = new Headers({ "Content-Type": "application/json", ...headersFor("/plugins.json", "application/json") });
+  if (list === null) headers.set("Cache-Control", "no-store");
+  return new Response(request.method === "HEAD" ? null : (list ?? "{}"), { status: list === null ? 503 : 200, headers });
 }
 
 /** The site's own 404 page, with a 404, for a media path that isn't there. */

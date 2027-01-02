@@ -1,11 +1,13 @@
-// `threadbear://thread/<id>`, `threadbear://new?…`, `threadbear://settings[/<section>]`
+// `threadbear://thread/<id>`, `threadbear://new?…`, `threadbear://settings[/<section>]`,
+// `threadbear://plugins?listing=<owner/name>` or `?ask=<text>`
 // and `threadbear://sign-in[?page=<slug>[&owner=1]]`:
 // links that act inside the app, a port of ThreadbearCore's ThreadLink.swift.
 // BrowserBear's Open thread pill on an agent's Chrome tab opens one
 // (`open threadbear://thread/<id>`), so the thread shows in the app rather
 // than on the website. A link comes from outside the app, so all it can ever
 // do is name a thread to show, fill in the new-thread box, open one of
-// Settings' fixed sections, or open the browser sign-in approval modal (which
+// Settings' fixed sections, open the Plugins page on one or with words in its
+// box, or open the browser sign-in approval modal (which
 // carries no secret and never lets the link pick a host): anything else under
 // the scheme (the phone's `threadbear://pair`) opens nothing here.
 
@@ -175,6 +177,82 @@ pub fn settings(url: &str) -> Option<SettingsLink> {
         return None;
     }
     Some(SettingsLink { tab: Some(tab) })
+}
+
+/// A `threadbear://plugins?…` link, from the plugins page on the website. It
+/// shows the Plugins page and no more: nothing is added, turned on, looked for
+/// or made until you press something there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginsLink {
+    /// `listing=<owner/name>`: that plugin's page.
+    Listing(String),
+    /// `ask=<text>`: what you'd like, in the page's box.
+    Ask(String),
+}
+
+/// The most words a link may put in the Plugins page's box, in characters.
+pub const PLUGIN_ASK_MAX: usize = 300;
+
+/// What a link has the Plugins page show, or None for any other link, and for
+/// one that names no plugin and says nothing.
+pub fn plugins(url: &str) -> Option<PluginsLink> {
+    let (scheme, rest) = url.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case(SCHEME) {
+        return None;
+    }
+    let rest = rest.strip_prefix("//")?;
+    let rest = &rest[..rest.find('#').unwrap_or(rest.len())];
+    let (authority, query) = rest.split_once('?')?;
+    if !authority
+        .trim_end_matches('/')
+        .eq_ignore_ascii_case("plugins")
+    {
+        return None;
+    }
+    let mut link = None;
+    for pair in query.split('&') {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let value = crate::open_policy::percent_decode(&value.replace('+', " "));
+        match key {
+            "listing" => {
+                let id = value.to_ascii_lowercase();
+                if is_listing_id(&id) {
+                    link = Some(PluginsLink::Listing(id));
+                }
+            }
+            "ask" => {
+                // One line, as the box is: a gap in it could push words out of sight.
+                let words = plain_words(&value);
+                let words: Vec<&str> = words.split_whitespace().collect();
+                let text: String = words.join(" ").chars().take(PLUGIN_ASK_MAX).collect();
+                if !text.is_empty() {
+                    link = Some(PluginsLink::Ask(text));
+                }
+            }
+            _ => {}
+        }
+    }
+    link
+}
+
+/// `owner/name` as the list of plugins has it: a GitHub owner and a plugin's
+/// name, in small letters (the runner's `plugin-listing.ts`). It's shown, sent
+/// to the runner and put in an address, so nothing else gets through.
+pub fn is_listing_id(id: &str) -> bool {
+    let Some((owner, name)) = id.split_once('/') else {
+        return false;
+    };
+    let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
+    let starts = |s: &str| s.bytes().next().is_some_and(plain);
+    owner.len() <= 39
+        && starts(owner)
+        && owner.bytes().all(|c| plain(c) || c == b'-')
+        && name.len() <= 64
+        && starts(name)
+        && name.bytes().next_back().is_some_and(plain)
+        && name.bytes().all(|c| plain(c) || matches!(c, b'.' | b'-'))
+        && !name.contains("--")
+        && !name.contains("..")
 }
 
 /// Whether `slug` is an artifact page slug: 32 lowercase ASCII hex characters
@@ -402,6 +480,90 @@ mod tests {
         ] {
             assert_eq!(settings(link), None, "{link}");
         }
+    }
+
+    #[test]
+    fn a_plugins_link_names_one_or_fills_the_box() {
+        let listing = |id: &str| Some(PluginsLink::Listing(id.to_owned()));
+        let ask = |text: &str| Some(PluginsLink::Ask(text.to_owned()));
+        for (link, what) in [
+            (
+                "threadbear://plugins?listing=northwind-labs/page-weight",
+                listing("northwind-labs/page-weight"),
+            ),
+            (
+                "THREADBEAR://Plugins/?listing=Northwind-Labs%2Fpage.weight#top",
+                listing("northwind-labs/page.weight"),
+            ),
+            (
+                "threadbear://plugins?ask=Show%20me+pull%20requests%3F",
+                ask("Show me pull requests?"),
+            ),
+            ("threadbear://plugins?from=web&ask=a%2Bb%26c", ask("a+b&c")),
+            // One that names nothing leaves the one that does.
+            (
+                "threadbear://plugins?listing=a/b&listing=..&ask=",
+                listing("a/b"),
+            ),
+        ] {
+            assert_eq!(plugins(link), what, "{link}");
+        }
+    }
+
+    #[test]
+    fn a_plugins_link_hides_nothing_in_the_box() {
+        let said = |link: &str| match plugins(link) {
+            Some(PluginsLink::Ask(text)) => text,
+            other => panic!("{link} is {other:?}"),
+        };
+        assert_eq!(
+            said("threadbear://plugins?ask=ok%E2%80%AEevil%00%1B[31m%E2%80%8Bx%F3%A0%81%B2"),
+            "okevil[31mx"
+        );
+        // A page of blank lines, with more under it, is one line that's all there.
+        assert_eq!(
+            said(
+                "threadbear://plugins?ask=%0A%0Aa%20button%0D%0A%0A%09%09%E3%80%80%20and%20more%20"
+            ),
+            "a button and more"
+        );
+        let long = format!("threadbear://plugins?ask={}", "%C3%A9".repeat(400));
+        assert_eq!(said(&long).chars().count(), PLUGIN_ASK_MAX);
+    }
+
+    #[test]
+    fn other_links_open_no_plugin() {
+        for link in [
+            "threadbear://plugins",
+            "threadbear://plugins/",
+            "threadbear://plugins?",
+            "threadbear://plugins?listing=",
+            "threadbear://plugins?ask=%20%0A%E2%80%8B",
+            "threadbear://plugins/northwind-labs/page-weight",
+            "threadbear://plugins/x?listing=a/b",
+            "threadbear:plugins?listing=a/b",
+            "https://plugins?listing=a/b",
+            "threadbear://new?listing=a/b",
+            "",
+        ] {
+            assert_eq!(plugins(link), None, "{link}");
+        }
+        for id in [
+            "a", "a/", "/b", "a/b/c", "a//b", "../b", "a/..", "a/.b", "a/b.", "a/b..c", "a/b--c",
+            "-a/b", "a/b-", "a.b/c", "a/b%20c", "a/b%0A", "a/b%3Fx", "%C3%A9/b", "a/$(rm)",
+        ] {
+            let link = format!("threadbear://plugins?listing={id}");
+            assert_eq!(plugins(&link), None, "{id}");
+        }
+        let long = |owner: usize, name: usize| {
+            let (owner, name) = ("a".repeat(owner), "b".repeat(name));
+            plugins(&format!("threadbear://plugins?listing={owner}/{name}"))
+        };
+        assert!(long(39, 64).is_some() && long(40, 1).is_none() && long(1, 65).is_none());
+        // And it's no other kind of link.
+        let link = "threadbear://plugins?listing=a/b";
+        assert!(thread_id(link).is_none() && new_thread(link).is_none());
+        assert!(settings(link).is_none() && sign_in(link).is_none());
     }
 
     #[test]

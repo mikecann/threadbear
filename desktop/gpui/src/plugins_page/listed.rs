@@ -7,8 +7,9 @@ use crate::app::Threadbear;
 use crate::call;
 use crate::push_button::PushButton;
 use crate::sidebar::{icon, tipped};
+use crate::spinner::Spinner;
 use crate::style::{self, px};
-use gpui_kit::component::{h_flex, v_flex, StyledExt as _};
+use gpui_kit::component::{h_flex, v_flex, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde_json::json;
@@ -27,8 +28,19 @@ pub(super) struct Others {
     pub(super) directory: Directory,
     /// See all is what's up while no plugin's picked.
     pub(super) all: bool,
+    /// One a link named that the list as last heard hasn't got.
+    pub(super) wanted: Option<Wanted>,
+    /// Turn on was pressed on one that hadn't been fetched, so its sheet comes
+    /// up once it has.
+    pub(super) asks: Option<String>,
     /// Counts the asks, so an older answer never replaces a newer one.
     asked: u64,
+}
+
+/// The page while it's asked for, and then why there isn't one.
+pub(super) struct Wanted {
+    pub(super) id: String,
+    pub(super) missing: Option<String>,
 }
 
 impl Threadbear {
@@ -37,22 +49,55 @@ impl Threadbear {
         let others = &mut self.plugins_page.others;
         others.asked += 1;
         let asked = others.asked;
+        // So the runner asks for the list again if it isn't in the one it has.
+        let params = match &others.wanted {
+            Some(w) => json!({ "want": w.id }),
+            None => json!({}),
+        };
         let client = self.client.clone();
         cx.spawn(async move |this, cx| {
-            // An older runner has none, and with no connection what's shown stays.
-            let Ok(answer) = call(client, "plugins.directory", json!({})).await else {
-                return;
-            };
+            let answer = call(client, "plugins.directory", params).await;
             this.update(cx, |this, cx| {
                 let others = &mut this.plugins_page.others;
-                if others.asked == asked {
-                    others.directory.set(&answer);
-                    cx.notify();
+                if others.asked != asked {
+                    return;
                 }
+                // An older runner has none, and with no connection what's shown stays.
+                if let Ok(answer) = &answer {
+                    others.directory.set(answer);
+                }
+                this.settle_wanted(answer.err().map(|e| e.message), cx);
+                cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    /// One a link named: the page says it's being looked for till the runner
+    /// has asked for the list again.
+    pub(super) fn want_listed(&mut self, id: String, cx: &mut Context<Self>) {
+        self.plugins_page.others.wanted = Some(Wanted { id, missing: None });
+        self.load_directory(cx);
+    }
+
+    /// The list's here, or why it isn't: the page of the one a link named, or
+    /// why there's none.
+    fn settle_wanted(&mut self, failed: Option<String>, cx: &mut Context<Self>) {
+        let state = &mut self.plugins_page;
+        let directory = &state.others.directory;
+        let Some(wanted) = &mut state.others.wanted else {
+            return;
+        };
+        if let Some(pick) = directory.linked(&wanted.id, &state.list) {
+            state.pick(Some(pick));
+        } else {
+            wanted.missing = Some(match failed {
+                Some(why) => rules::cant_look(&wanted.id, &why),
+                None => directory.missing(&wanted.id),
+            });
+        }
+        cx.notify();
     }
 
     /// Has the runner fetch one, which runs nothing, to say what's in its files.
@@ -67,11 +112,36 @@ impl Threadbear {
             this.update(cx, |this, cx| {
                 let answer = answer.as_ref().map_err(|e| e.message.clone());
                 this.plugins_page.others.directory.looked(&id, answer);
+                this.ask_for_fetched(&id, cx);
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    /// Turn on was pressed before this one was fetched, and it's here: its
+    /// sheet, if its page is still what's up. One that couldn't be had says so
+    /// on its page.
+    fn ask_for_fetched(&mut self, id: &str, cx: &mut Context<Self>) {
+        let state = &mut self.plugins_page;
+        let pressed = state.others.asks.take_if(|asks| asks == id).is_some();
+        let pick = Pick::Listed(id.to_owned());
+        let can = state.others.directory.request(id).is_ok();
+        if !pressed || !can || state.picked.as_ref() != Some(&pick) || !self.plugins_page_showing()
+        {
+            return;
+        }
+        let (me, window) = (cx.entity().downgrade(), self.main_window);
+        // Not from inside this update: the window's comes back to this entity.
+        cx.defer(move |cx| {
+            window
+                .update(cx, |_, window, cx| {
+                    me.update(cx, |this, cx| this.press_plugin_button(pick, window, cx))
+                        .ok();
+                })
+                .ok();
+        });
     }
 
     pub(super) fn show_all_listed(&mut self, all: bool, cx: &mut Context<Self>) {
@@ -93,13 +163,14 @@ impl Threadbear {
             "newest": cards(rules::NEWEST),
             "all": (others.all && self.plugins_page.picked.is_none()).then(|| cards(rules::LISTED)),
             "problem": others.directory.problem(),
+            "wanted": others.wanted.as_ref().map(|w| json!({ "id": w.id, "missing": w.missing })),
         })
     }
 
     // --------------------------------------------------------- the drawing
 
-    /// Under the box and what it found. `said`: that nobody checks them is up
-    /// already, over the ones it found.
+    /// Under the box and what it found. `said`: that they're yours to check is
+    /// up already, over the ones it found.
     pub(super) fn render_newest(&self, said: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let directory = &self.plugins_page.others.directory;
         if let Some(why) = directory.problem() {
@@ -118,22 +189,19 @@ impl Threadbear {
                     cx.listener(|this, _: &ClickEvent, _, cx| this.show_all_listed(true, cx)),
                 )
         });
-        let heading = h_flex()
+        let heading = v_flex()
             .w_full()
             .pt(px(14.))
-            .gap(px(10.))
-            .items_center()
+            .gap(px(2.))
             .child(
                 h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .flex_wrap()
-                    .gap_x(px(8.))
-                    .items_baseline()
-                    .child(look::heading(rules::NEW).pb(px(0.)))
-                    .when(!said, |s| s.child(look::quiet(cx).child(rules::UNCHECKED))),
+                    .w_full()
+                    .gap(px(10.))
+                    .items_center()
+                    .child(look::heading(rules::NEW).flex_1().min_w_0().pb(px(0.)))
+                    .children(all),
             )
-            .children(all);
+            .when(!said, |s| s.child(look::quiet(cx).child(rules::UNCHECKED)));
         Some(
             v_flex()
                 .w_full()
@@ -165,10 +233,39 @@ impl Threadbear {
             .child(self.render_back(plugins_find::ROW, cx))
             .child(super::centred(super::page_title(rules::ALL.to_owned())))
             .child(super::centred(
-                look::quiet(cx).pb(px(14.)).child(rules::UNCHECKED),
+                look::quiet(cx)
+                    .pb(px(14.))
+                    .text_center()
+                    .child(rules::UNCHECKED),
             ))
             .children(rows)
             .children(rules::more(directory.count()).map(|s| look::quiet(cx).child(s)))
+            .into_any_element()
+    }
+
+    /// While one a link named is being looked for, and if it isn't there.
+    pub(super) fn render_wanted(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(wanted) = &self.plugins_page.others.wanted else {
+            return div().into_any_element();
+        };
+        let said = match &wanted.missing {
+            Some(why) => look::problem_line(why, cx),
+            None => h_flex()
+                .gap(px(8.))
+                .items_center()
+                .child(
+                    Spinner::new()
+                        .color(style::secondary_text(cx))
+                        .with_size(px(14.)),
+                )
+                .child(look::quiet(cx).child(format!("Looking for {} on the list", wanted.id)))
+                .into_any_element(),
+        };
+        v_flex()
+            .w_full()
+            .gap(px(40.))
+            .child(self.render_back(plugins_find::ROW, cx))
+            .child(super::centred(said))
             .into_any_element()
     }
 
@@ -215,24 +312,32 @@ pub(super) fn render_owner(shared: &Shared, cx: &App) -> AnyElement {
         .child(
             quiet_link("plugin-owner", OWNER_TIP, false, cx)
                 .on_click(move |_, _, cx| crate::open_gate::open_web_page(&url, cx))
-                .child(shared.by.clone()),
+                .flex_shrink(1.)
+                .min_w_0()
+                .child(div().min_w_0().child(shared.by.clone())),
         )
         .into_any_element()
 }
 
-/// "From github.com/northwind-labs/page-weight", at the foot.
+/// "From github.com/northwind-labs/page-weight", at the foot. The repo is always
+/// all there, over as many lines as it takes: a title can copy somebody else's,
+/// and it can't.
 pub(super) fn render_source(shared: &Shared, version: Option<&String>, cx: &App) -> AnyElement {
     let url = shared.url.clone();
     h_flex()
+        .w_full()
         .min_w_0()
         .gap(px(4.))
-        .child("From")
+        .items_start()
+        .child(div().flex_none().child("From"))
         .child(
             quiet_link("plugin-files", FILES_TIP, false, cx)
                 .on_click(move |_, _, cx| crate::open_gate::open_web_page(&url, cx))
-                .child(shared.at.clone()),
+                .flex_shrink(1.)
+                .min_w_0()
+                .child(div().min_w_0().child(shared.at.clone())),
         )
-        .children(version.map(|v| format!("\u{00B7} {v}")))
+        .children(version.map(|v| div().flex_none().child(format!("\u{00B7} {v}"))))
         .into_any_element()
 }
 
@@ -272,20 +377,24 @@ pub(super) fn found_row(
             .flex_1()
             .min_w_0()
             .child(
+                // Who it's by goes under a long name, as that can copy
+                // somebody else's.
                 h_flex()
                     .w_full()
-                    .gap(px(5.))
+                    .flex_wrap()
+                    .gap_x(px(5.))
                     .items_baseline()
                     .child(
                         div()
                             .min_w_0()
+                            .max_w_full()
                             .truncate()
                             .text_size(px(14.))
                             .line_height(px(20.))
                             .font_semibold()
                             .child(name),
                     )
-                    .children(by.map(|by| look::quiet(cx).flex_none().child(format!("by {by}")))),
+                    .children(by.map(|by| look::quiet(cx).max_w_full().child(format!("by {by}")))),
             )
             .child(look::quiet(cx).truncate().child(line)),
     )
@@ -352,15 +461,20 @@ fn render_card(card: Card, cx: &mut Context<Threadbear>) -> AnyElement {
                         h_flex()
                             .pt(px(6.))
                             .gap(px(6.))
-                            .items_center()
+                            .items_start()
                             .text_size(px(style::size::SMALL))
                             .line_height(px(15.))
                             .text_color(ink)
-                            .child(icon(card.icon, 11., ink))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .pt(px(2.))
+                                    .child(icon(card.icon, 11., ink)),
+                            )
+                            // All of it, however long the owner's name is.
                             .child(
                                 div()
                                     .min_w_0()
-                                    .truncate()
                                     .child(format!("{} \u{00B7} {}", card.kind, card.by)),
                             ),
                     ),

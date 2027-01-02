@@ -472,6 +472,11 @@ about four months, some by outside authors, so a directory grows slowly.
      suggested, and **Make it** (docs/protocol/plugins.md, "Finding one, or having
      it made"). Matching on words alone missed 5 of 11 real asks, so a small model
      picks.
+   - Built, 2 Jan 2027: the same question on the website, over the list, with links that
+     open the app on one or with the words in its box, and Report (docs/protocol/plugins.md,
+     "On the website"). Mike picked it over a page of plugins shown working and a plain
+     list: don't offer either as new. It matches on words alone, in the browser, as what's
+     typed there goes nowhere, so Make it stays under anything it finds.
    - Built, 24 Dec 2026, but with no list to read yet: other people's plugins in the
      same box and underneath it, one's page, Turn on, updates after three days and
      the block list (docs/protocol/plugins.md, "Other people's, from the

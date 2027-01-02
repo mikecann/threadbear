@@ -24,6 +24,7 @@ use threadbear_core::plugins_listed;
 use threadbear_core::plugins_page::shown_path;
 
 const BOX_TIP: &str = "Say what you'd like. Return looks straight away";
+const LINKED_TIP: &str = "Look for a plugin that does this";
 const EXAMPLE_TIP: &str = "Put this in the box";
 const FOR_TIP: &str = "Pick which project it's for";
 const MAKE_TIP: &str = "Start a thread that makes this plugin for you";
@@ -107,6 +108,26 @@ impl Threadbear {
         crate::web_panels::keyboard_to_app(window);
         // A value that's set says nothing of having changed.
         let start = self.plugins_page.get.wish.typed(words);
+        self.look_for_plugin(start, cx);
+        cx.notify();
+    }
+
+    /// A link's words, in the box for you to read: looked for, or made, only
+    /// once you press. So the box isn't left taking keys meant for elsewhere.
+    pub(super) fn put_wish(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.wish_input(window, cx);
+        input.update(cx, |state, cx| state.set_value(words, window, cx));
+        if input.read(cx).focus_handle(cx).is_focused(window) {
+            window.blur(cx);
+        }
+        let get = &mut self.plugins_page.get;
+        get.wish.put(words);
+        (get.asking, get.project, get.problem) = (None, None, None);
+        cx.notify();
+    }
+
+    fn press_wish(&mut self, cx: &mut Context<Self>) {
+        let start = self.plugins_page.get.wish.pressed();
         self.look_for_plugin(start, cx);
         cx.notify();
     }
@@ -335,7 +356,8 @@ impl Threadbear {
                     .w_full()
                     .gap(px(18.))
                     .child(centred(page_title(rules::TITLE.to_owned())))
-                    .child(self.render_wish_box(&input, window, cx)),
+                    .child(self.render_wish_box(&input, window, cx))
+                    .children(self.render_linked(cx)),
             )
             .children(answer.map(|a| render_answer(a, cx)));
         let page = if said {
@@ -401,6 +423,42 @@ impl Threadbear {
             )
         })
         .into_any_element()
+    }
+
+    /// Under the box, while what's in it is a link's: all of its words, as the
+    /// box only shows the start of a long one.
+    fn render_linked(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (words, waits) = self.plugins_page.get.wish.linked()?;
+        if !self.plugins_page.get.wish.said() {
+            return None;
+        }
+        let look = waits.then(|| {
+            PushButton::new("plugins-linked-look", rules::LINKED_LOOK, LINKED_TIP)
+                .small()
+                .render(
+                    cx,
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.press_wish(cx)),
+                )
+        });
+        let card = look::card(cx)
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap(px(2.))
+                    .child(look::quiet(cx).child(rules::LINKED))
+                    .child(div().w_full().child(words.to_owned())),
+            )
+            .children(look.map(|look| {
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .justify_between()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(look::quiet(cx).child(rules::LINKED_WAITS))
+                    .child(look)
+            }));
+        Some(card.into_any_element())
     }
 
     /// Have an agent make it: who for, and the button.
@@ -485,8 +543,9 @@ impl Threadbear {
             Answer::Failed(why) => json!({ "failed": why }),
         });
         json!({
-            "showing": state.list.find && state.picked.is_none() && !state.others.all,
+            "showing": state.list.find && state.picked.is_none() && !state.others.all && state.others.wanted.is_none(),
             "text": get.wish.text(),
+            "linked": get.wish.linked().map(|(words, waits)| json!({ "words": words, "waits": waits })),
             "looking": get.wish.looking(),
             "answer": answer,
             "makes": get.wish.said().then(|| get.project.as_deref().unwrap_or(rules::EVERY_PROJECT)),
@@ -561,11 +620,9 @@ fn render_among(of: Among, cx: &mut Context<Threadbear>) -> AnyElement {
         .w_full()
         .gap(px(8.))
         .child(
-            h_flex()
+            v_flex()
                 .w_full()
-                .flex_wrap()
-                .gap_x(px(8.))
-                .items_baseline()
+                .gap(px(2.))
                 .child(look::heading(of.heading).pb(px(0.)))
                 .children(of.note.map(|n| look::quiet(cx).child(n))),
         )

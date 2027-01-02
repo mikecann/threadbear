@@ -3,9 +3,9 @@
 // views: the plugins you've added and the ones your repos suggest where the
 // threads' list is, and the one picked in the main panel. How a plugin looks
 // is look.rs, the sheet that asks what it may do is sheet.rs, the accounts of
-// yours it uses are sign_in.rs, and other people's are listed.rs. The patches
-// still in your folders from before plugins are old_patches.rs, at the end of
-// the list.
+// yours it uses are sign_in.rs, other people's are listed.rs, and the links to
+// it from the website are links.rs. The patches still in your folders from
+// before plugins are old_patches.rs, at the end of the list.
 //
 // All of it is there only while the runner says `ui`, which one from before
 // the page doesn't. Settings > Plugins stays as it was, on its own copy of the
@@ -17,6 +17,7 @@
 // end. Only a row's name and line in the list, and the picture's words, can
 // end in an ellipsis.
 mod get;
+mod links;
 mod listed;
 mod look;
 mod old_patches;
@@ -48,6 +49,7 @@ use threadbear_core::plugins_page::{
 };
 #[cfg(feature = "automation")]
 use threadbear_core::plugins_page::{Line, Section};
+use threadbear_core::thread_link::PluginsLink;
 
 const FULL: &str = "Full access";
 const ABOUT: &str = "What it's for";
@@ -60,6 +62,7 @@ const ALL_TIP: &str = "See what each of these can do, and turn them all on with 
 const THREAD_TIP: &str = "Go to the thread you used last that has it";
 const FOLDER_TIP: &str = "See its files, on this computer";
 const ASK_TIP: &str = "Say what you'd like changed, on its GitHub page";
+const REPORT_TIP: &str = "Say what's wrong with it, on the list's GitHub page";
 const REMOVE_TIP: &str = "Take it out of Threadbear";
 const SWITCH_OFF: &str = "On. Turn it off and what it adds goes from your threads";
 const SWITCH_ON: &str = "Off. Turn it on again";
@@ -140,6 +143,8 @@ pub(crate) struct PluginsState {
     others: listed::Others,
     /// The patches still in your folders (old_patches.rs).
     old: old_patches::Old,
+    /// A link here that came before the list did, and when (links.rs).
+    pub(crate) link: Option<(PluginsLink, std::time::Instant)>,
 }
 
 impl PluginsState {
@@ -157,6 +162,17 @@ impl PluginsState {
         }
         list.old_patches.retain(|o| !self.old.hiding(&o.repo));
         list
+    }
+
+    /// What the main panel has now. Nothing's fetched for it.
+    fn pick(&mut self, pick: Option<Pick>) {
+        self.others.wanted = None;
+        if self.picked != pick {
+            self.picture = None;
+            self.others.asks = None;
+            self.home_scroll.set_offset(Point::default());
+        }
+        self.picked = pick;
     }
 
     /// The big one of a plugin's screenshots, of the `count` it has now.
@@ -316,6 +332,7 @@ impl Threadbear {
             self.set_mode(SidebarMode::Inbox, cx);
         }
         self.sign_ins_listed(&signed_in, cx);
+        self.try_plugins_link(cx);
         cx.notify();
     }
 
@@ -331,6 +348,8 @@ impl Threadbear {
             return;
         }
         let state = &mut self.plugins_page;
+        // That a link's plugin isn't there was said the last time.
+        state.others.wanted.take_if(|w| w.missing.is_some());
         let rows = || list_rows(&state.list).into_iter().flat_map(|(_, of)| of);
         let waiting = rows().find(|r| r.dot);
         // An older runner has nothing to say with none picked.
@@ -353,13 +372,8 @@ impl Threadbear {
     }
 
     fn pick_plugin(&mut self, pick: Option<Pick>, cx: &mut Context<Self>) {
-        let state = &mut self.plugins_page;
-        if state.picked != pick {
-            state.picture = None;
-            state.home_scroll.set_offset(Point::default());
-        }
-        state.picked = pick;
-        if let Some(Pick::Listed(id)) = state.picked.clone() {
+        self.plugins_page.pick(pick);
+        if let Some(Pick::Listed(id)) = self.plugins_page.picked.clone() {
             self.look_at_listed(&id, cx);
         }
         cx.notify();
@@ -470,11 +484,15 @@ impl Threadbear {
         }
     }
 
-    /// Turn on, for somebody else's: added, allowed and on. Or Try again, for one that couldn't be fetched.
+    /// Turn on, for somebody else's: added, allowed and on. Or Try again, for
+    /// one that couldn't be fetched. One a link opened hasn't been: that's done
+    /// now, and then its sheet asks.
     fn press_listed(&mut self, pick: Pick, id: String, cx: &mut Context<Self>) {
-        let state = &self.plugins_page;
+        let state = &mut self.plugins_page;
         let act = (state.detail()).and_then(|(_, d)| d.main.map(|m| m.act));
-        if act == Some(Act::LookAgain) {
+        let fetched = state.others.directory.is_fetched(&id);
+        if act == Some(Act::LookAgain) || !fetched {
+            state.others.asks = (!fetched).then(|| id.clone());
             return self.look_at_listed(&id, cx);
         }
         let Ok(params) = state.others.directory.request(&id) else {
@@ -981,6 +999,7 @@ impl Threadbear {
         let background = cx.theme().background;
         let body = match self.plugins_page.detail() {
             Some((pick, detail)) => self.render_plugin_detail(&pick, &detail, cx),
+            None if self.plugins_page.others.wanted.is_some() => self.render_wanted(cx),
             None if self.plugins_page.others.all => self.render_all_listed(cx),
             None if self.plugins_page.list.find => self.render_get_page(window, cx),
             None => v_flex()
@@ -1307,6 +1326,13 @@ impl Threadbear {
                         .child("Suggest a change"),
                 );
         }
+        if let Some(url) = d.shared.as_ref().and_then(|s| s.report_url()) {
+            links = links.child(
+                quiet_link("plugin-report", REPORT_TIP, false, cx)
+                    .on_click(move |_, _, cx| crate::open_gate::open_web_page(&url, cx))
+                    .child("Report"),
+            );
+        }
         if let (true, Pick::Installed(id)) = (d.removable, pick) {
             let (busy, spinning) = self.plugins_page.busy(pick, "remove");
             let id = id.clone();
@@ -1568,8 +1594,13 @@ fn page_title(words: String) -> Div {
         .child(words)
 }
 
+/// In the middle, over as many lines as it takes: a sentence straight in the
+/// row never wrapped, and a long one lost both its ends.
 fn centred(what: impl IntoElement) -> Div {
-    h_flex().w_full().justify_center().child(what)
+    h_flex()
+        .w_full()
+        .justify_center()
+        .child(div().min_w_0().max_w_full().child(what))
 }
 
 /// A group's name, a line across, and how many are in it.
@@ -1714,7 +1745,7 @@ pub(crate) fn automation(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<Value, String> {
-    if !app.read(cx).plugins_page.on {
+    if !app.read(cx).plugins_page.on && cmd["started"] != true {
         return Err("the runner has no Plugins page".into());
     }
     if let Some(dir) = cmd["add"].as_str() {
@@ -1722,6 +1753,17 @@ pub(crate) fn automation(
     }
     if let Some(words) = cmd["wish"].as_str() {
         app.update(cx, |t, cx| t.set_wish(words, window, cx));
+    }
+    // As a new launch has it until the runner says what there is, and then it
+    // saying so: for a link that comes in between.
+    if cmd["starting"] == true {
+        app.update(cx, |t, _| {
+            t.plugins_page.asked += 1;
+            (t.plugins_page.on, t.plugins_page.loaded) = (false, false);
+        });
+    }
+    if cmd["started"] == true {
+        app.update(cx, |t, cx| t.load_plugins_page(cx));
     }
     if let Some(folder) = cmd["makeFor"].as_str() {
         app.update(cx, |t, cx| t.set_make_for(Some(folder.to_owned()), cx));

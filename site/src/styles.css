@@ -479,6 +479,65 @@ a.video-card:hover .video-play { scale: 1.06; }
 }
 
 
+/* ---------- the Plugins page (src/plugins.html; its rows are made by src/plugins.js) ---------- */
+.plug { max-width: 760px; margin: 0 auto; padding: var(--s-600) var(--s-300) var(--s-700); text-align: center; }
+.plug h1 { font-size: 48px; line-height: 48px; letter-spacing: -.03em; max-width: 560px; margin: 0 auto; }
+.plug-ask {
+  display: block; width: 100%; margin-top: var(--s-400); padding: var(--s-200); border: 1px solid var(--line); border-radius: var(--r-2xl);
+  background: var(--card); box-shadow: var(--lift); color: var(--ink); font: 400 18px/28px var(--sans);
+}
+.plug-ask::placeholder { color: var(--ink-soft); opacity: 1; }
+.plug-ask:focus-visible { border-radius: var(--r-2xl); outline-offset: 0; }
+/* A chip's line is kept for them, so the list doesn't jump down when they come with it. */
+.plug-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-75); min-height: 34px; margin-top: var(--s-100); }
+.plug-chips button {
+  padding: var(--s-75) var(--s-100); border: 1px solid var(--line); border-radius: var(--r-full); background: transparent; cursor: pointer;
+  font: 500 14px/16px var(--sans); color: var(--ink-soft); transition: background-color 300ms var(--ease), color 300ms var(--ease);
+}
+.plug-chips button:hover { background: rgba(31, 28, 24, .05); color: var(--ink); }
+.plug-results { display: grid; gap: var(--s-75); margin-top: var(--s-300); list-style: none; text-align: left; }
+/* The tile, the words and the button, with what it can reach across under the last two. */
+.plug-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--s-200); align-items: start; padding: var(--s-200); border: 1px solid var(--line); border-radius: var(--r-2xl); background: var(--card); box-shadow: var(--lift); }
+.plug-tile { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-xl); background: var(--ink-soft); color: #fff; font-size: 20px; }
+.plug-tile .icon { fill: currentColor; }
+/* A name can be a hundred letters with no gap in it. */
+.plug-words, .plug-about, .plug-note { min-width: 0; overflow-wrap: anywhere; }
+.plug-words:first-child { grid-column: 1 / 3; }
+.plug-about { grid-area: 2 / 2 / auto / -1; }
+.plug-card h2 { font-size: 16px; line-height: 24px; font-weight: 600; text-wrap: wrap; }
+.plug-by { font-size: 14px; line-height: 20px; font-weight: 400; color: var(--ink-soft); }
+.plug-card p { font-size: 15px; line-height: 22px; color: var(--body); }
+.plug-card .btn { grid-area: 1 / 3; align-self: center; }
+/* What it adds and can reach, one after another with a dot between. Each has the dot before it,
+   and the ones that start a line are cut off with the list's left edge. */
+.plug-reach { display: flex; flex-wrap: wrap; margin: var(--s-50) 0 0 -18px; clip-path: inset(-4px -4px -4px 18px); list-style: none; font-size: 14px; line-height: 20px; color: var(--ink-soft); }
+.plug-reach li { position: relative; padding-left: 18px; }
+.plug-reach li::before { content: "\00b7"; position: absolute; left: 7px; }
+.plug-more { border: 0; background: none; cursor: pointer; font: 500 14px/20px var(--sans); color: var(--ink-soft); text-decoration: underline; text-underline-offset: 3px; }
+.plug-more:hover { color: var(--honey-d); }
+.plug-card .plug-links { display: flex; flex-wrap: wrap; gap: var(--s-25) var(--s-200); margin-top: var(--s-50); font-size: 14px; line-height: 20px; }
+.plug-links a { color: var(--ink-soft); }
+.plug-links a:hover { color: var(--honey-d); }
+/* What to do if the app didn't open: a line of its own, across the card. */
+.plug-card .plug-note { grid-column: 1 / -1; margin-top: var(--s-200); padding-top: var(--s-100); border-top: 1px solid var(--line); font-size: 14px; line-height: 20px; }
+.plug-warn, .plug-noscript { margin-top: var(--s-200); padding: var(--s-100) var(--s-200); border-radius: var(--r-xl); background: var(--honey-tint); font-size: 14px; line-height: 20px; color: var(--body); text-align: left; }
+.plug-warn b { font-weight: 600; color: var(--ink); }
+.plug-share { display: flex; align-items: center; justify-content: space-between; gap: var(--s-200); margin-top: var(--s-400); padding-top: var(--s-200); border-top: 1px solid var(--line); text-align: left; font-size: 16px; line-height: 24px; color: var(--ink-soft); }
+.plug-share .btn { flex: none; }
+/* The box can find nothing without JavaScript, so it isn't there to type in. */
+@media (scripting: none) { .plug-ask, .plug-chips { display: none; } }
+@media (max-width: 860px) {
+  .plug { padding: var(--s-500) var(--s-200) var(--s-600); }
+  .plug h1 { font-size: 36px; line-height: 40px; }
+}
+@media (max-width: 560px) {
+  /* The button goes under the words, where a thumb gets to it. */
+  .plug-words { grid-column: 2 / -1; }
+  .plug-words:first-child { grid-column: 1 / -1; }
+  .plug-card .btn { grid-area: auto / 1 / auto / -1; justify-self: stretch; margin-top: var(--s-200); }
+  .plug-share { flex-direction: column; align-items: flex-start; }
+}
+
 /* The privacy page: one readable column on a card. */
 .legal { max-width: 720px; margin: var(--s-700) auto var(--s-900); padding: var(--s-600); background: var(--card); border-radius: var(--r-3xl); box-shadow: var(--lift); }
 .legal h2 { font-size: 20px; line-height: 28px; font-weight: 600; margin-top: var(--s-400); }

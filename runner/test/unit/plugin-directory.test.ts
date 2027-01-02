@@ -727,11 +727,49 @@ test('the list is asked for now and then, and the last one is kept when it fails
   assert.deepEqual(none.asked, [], 'with no directory there is nothing to ask');
 });
 
+test('one a link names is asked for again when the list as last heard has no such one', async () => {
+  const w = world();
+  w.put(plugin());
+  const asks = () => w.asked.filter((u) => u === INDEX).length;
+  const ids = async (want?: string) => (await w.directory.list(want)).listed.map((p) => p.id);
+  assert.deepEqual(await ids(), [ID]);
+  // It's there, so a link to it asks for nothing.
+  w.clock.on(2 * 60_000);
+  assert.deepEqual(await ids(ID), [ID]);
+  assert.equal(asks(), 1);
+  // Shared a moment ago: not in the list the runner has, which is too new to ask for otherwise.
+  const other = plugin({ name: 'deploys' });
+  w.put(plugin(), {}, { also: [entry(other, { id: 'northwind-labs/deploys', listedAt: '2026-12-19T04:10:00Z' })] });
+  assert.deepEqual(await ids(), [ID]);
+  assert.deepEqual(await ids('northwind-labs/deploys'), [ID, 'northwind-labs/deploys']);
+  assert.equal(asks(), 2);
+  // However often a page's links are pressed, GitHub isn't asked over and over.
+  for (let i = 0; i < 5; i++) await ids('nobody/nothing');
+  assert.equal(asks(), 2);
+  w.clock.on(61_000);
+  await ids('nobody/nothing');
+  assert.equal(asks(), 3);
+});
+
+test('one a link names is sent however many newer ones there are', async () => {
+  const w = world();
+  const others = Array.from({ length: 210 }, (_, i) => entry(plugin({ name: `p${i}` }), { id: `northwind-labs/p${i}`, ownerId: 1000 + i, listedAt: '2026-12-21T04:10:00Z' }));
+  w.put(plugin(), {}, { also: others });
+  const { listed } = await w.directory.list();
+  assert.equal(listed.length, 200);
+  assert.ok(!listed.some((p) => p.id === ID));
+  const wanted = (await w.directory.list(ID)).listed;
+  assert.equal(wanted.length, 201);
+  assert.equal(wanted.at(-1)!.id, ID);
+});
+
 test('only you ask for these, and only what the app sends is taken', async () => {
   const gate = new CallerGate({ runner: { has: () => true, get: () => ({ permissionMode: 'full', title: 'x' }), accessOf: () => 'full' } } as never);
   const got: unknown[] = [];
-  const methods = pluginDirectoryMethods({ list: async () => ({ listed: [] }), look: async (id) => void got.push(id) as never, add: async (...a) => void got.push(a) as never });
+  const methods = pluginDirectoryMethods({ list: async (want) => void got.push(want) as never, look: async (id) => void got.push(id) as never, add: async (...a) => void got.push(a) as never });
   for (const method of Object.keys(methods)) await assert.rejects(async () => gate.check('t', method, {}), /user's to do/, method);
+  for (const p of [{}, { want: ID }, { want: 7 }]) await methods['plugins.directory']!(p);
+  assert.deepEqual(got.splice(0), [undefined, ID, undefined]);
   await methods['plugins.look']!({ listing: ID });
   await methods['plugins.addListed']!({ listing: ID, which: 'w', digest: 'd', reach: ['git', 7], projects: ['/a'], everywhere: 'yes' });
   await methods['plugins.addListed']!({ listing: ID, which: 'w', digest: 'd', reach: ['git'] });

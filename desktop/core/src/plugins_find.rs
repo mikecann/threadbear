@@ -27,6 +27,13 @@ pub const MAKE_LINE: &str =
 pub const EVERY_PROJECT: &str = "every project";
 /// Fewer characters than this are the start of a word.
 pub const MIN_CHARS: usize = 4;
+/// Under the box, before the words a link put in it, and after them until
+/// something's pressed. Any page can have a link, so the words are all there to
+/// read: the box only shows the start of a long one, and an agent told to make
+/// it reads the rest too.
+pub const LINKED: &str = "A link put this in the box:";
+pub const LINKED_WAITS: &str = "Nothing's looked for or made until you press.";
+pub const LINKED_LOOK: &str = "Look for one";
 /// The most `plugins.find` and `plugins.brief` take.
 pub const MAX_TEXT: usize = 500;
 /// How long typing has to stop before it looks by itself.
@@ -77,6 +84,8 @@ pub struct Wish {
     /// The last answer. It stays up, as it was, while the next one's looked
     /// for: cleared on every letter, the page jumped about.
     found: Option<Result<Vec<Hit>, String>>,
+    /// The words are a link's, as they came.
+    linked: bool,
 }
 
 impl Wish {
@@ -101,6 +110,7 @@ impl Wish {
             return Start::Nothing;
         }
         self.text = text;
+        self.linked = false;
         self.asked += 1;
         self.looking = self.said();
         if !self.looking {
@@ -110,6 +120,26 @@ impl Wish {
         Start::Pause(self.asked)
     }
 
+    /// A link's words, put in the box. Unlike typed ones they're looked for
+    /// only once you press (`pressed`), and a question that's on its way is
+    /// dropped.
+    pub fn put(&mut self, words: &str) {
+        self.typed(words);
+        self.asked += 1;
+        (self.looking, self.found) = (false, None);
+        self.linked = true;
+    }
+
+    /// The words a link put there, for as long as they're as it had them, and
+    /// whether they're still waiting to be looked for.
+    pub fn linked(&self) -> Option<(&str, bool)> {
+        self.linked.then(|| (self.text.as_str(), self.waits()))
+    }
+
+    fn waits(&self) -> bool {
+        self.linked && self.said() && !self.looking && self.found.is_none()
+    }
+
     /// Typing stopped. False when it went on since, or Return asked already.
     pub fn paused(&self, asked: u64) -> bool {
         self.looking && self.asked == asked
@@ -117,7 +147,7 @@ impl Wish {
 
     /// Return: look now, or again if that went wrong.
     pub fn pressed(&mut self) -> Start {
-        let again = matches!(self.found, Some(Err(_)));
+        let again = self.waits() || matches!(self.found, Some(Err(_)));
         if !self.said() || !(self.looking || again) {
             return Start::Nothing;
         }
@@ -312,6 +342,41 @@ mod tests {
             panic!("Return didn't ask again")
         };
         wish.answered(again, Ok(vec![]));
+        assert_eq!(wish.pressed(), Start::Nothing);
+    }
+
+    #[test]
+    fn a_links_words_wait_for_you_to_press() {
+        let none = Directory::default();
+        let mut wish = Wish::default();
+        let typed = asked(&mut wish, "weigh the pages");
+        wish.put("play some music");
+        assert_eq!(wish.linked(), Some(("play some music", true)));
+        // What was typed before isn't looked for, and its answer's nobody's.
+        assert!(!wish.paused(typed) && !wish.looking() && wish.said());
+        wish.answered(typed, Ok(vec![]));
+        assert!(wish.answer(&list(), &none).is_none());
+        // The box saying what it holds starts nothing.
+        assert_eq!(wish.typed("play some music"), Start::Nothing);
+        let Start::Ask(now) = wish.pressed() else {
+            panic!("pressing didn't look")
+        };
+        assert_eq!(wish.linked(), Some(("play some music", false)));
+        wish.answered(now, Ok(vec![]));
+        assert_eq!(wish.answer(&list(), &none), Some(Answer::Nothing));
+        // Still a link's words, to read before they're made.
+        assert_eq!(wish.linked(), Some(("play some music", false)));
+        assert_eq!(wish.pressed(), Start::Nothing);
+        // Changed, they're yours, and looked for as any are.
+        asked(&mut wish, "play some music, quietly");
+        assert_eq!(wish.linked(), None);
+        // The same words from a link as are there wait too.
+        wish.put("play some music, quietly");
+        assert!(!wish.looking());
+        assert_eq!(wish.linked(), Some(("play some music, quietly", true)));
+        // Too few to look for.
+        wish.put("hi");
+        assert_eq!(wish.linked(), Some(("hi", false)));
         assert_eq!(wish.pressed(), Start::Nothing);
     }
 

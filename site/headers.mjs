@@ -39,6 +39,10 @@ export function headersFor(pathname, contentType = "") {
     // Forks' runners read it for their Updates panel (scripts/changelog.mjs, changelogFeed), and a
     // release's entry is written a few hours after the release, so five minutes, like a page.
     headers["Cache-Control"] = "public, max-age=300";
+  } else if (pathname === "/plugins.json") {
+    // The plugins other people share (plugin-list.mjs), asked of GitHub every five minutes. One
+    // that turns out to be harmful has to be gone from here as soon.
+    headers["Cache-Control"] = "public, max-age=300";
   } else if (HASHED.test(pathname)) {
     // A changed file gets a new name, so the old one can be kept for a year.
     headers["Cache-Control"] = "public, max-age=31536000, immutable";

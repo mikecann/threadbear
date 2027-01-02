@@ -711,6 +711,31 @@ where the runner has these; without it the app shows no box.
 
 Both are the user's, refused to threads like the rest.
 
+### On the website
+
+threadbear.mikecann.app/plugins asks the same question, over the plugins other people share
+("Other people's, from the directory"). `site/worker.mjs` has them at `/plugins.json`: the
+`site.json` on the list repo's `built` branch, where that repo's own run writes it. It's fetched
+from GitHub's host for files at most every five minutes, and the last good copy is served while
+that can't be had (`site/plugin-list.mjs`). Each entry is checked for its shape and length, and
+one that's wrong in any part is left out. What's typed is matched in the browser
+(`site/src/plugins.js`) and sent nowhere. Everything in an entry is a stranger's words: it's set
+as text, its colour only as a checked hex value, and its links go to GitHub.
+
+Two links open the app from there (`desktop/core/src/thread_link.rs`, `plugins`):
+
+- `threadbear://plugins?listing=<owner/name>`: the one you have, if you've added it, or its page.
+  If the app doesn't know of it, the runner is told which (`want`, on `plugins.directory`) and
+  asks for the list again. Its files aren't fetched until you press Turn on, which then shows
+  what it can reach and asks.
+- `threadbear://plugins?ask=<text>`: the words in the page's box, as one line of at most 300
+  characters, cleaned as `threadbear://new` cleans its own. They're looked for, or made, only
+  once you press. Until you change them, the page shows all of them under the box and says a
+  link put them there, as any page can have such a link.
+
+Report, on the website and at the foot of a plugin's page, starts an issue on the list's repo
+with the plugin's id as its title. Nothing's sent until you post it there.
+
 ### Old patches
 
 A patch was a `.threadbear/patches/*.ts`, `.js` or `.mjs` file in a repo or in
@@ -829,9 +854,11 @@ itself, in that plugin or any other of theirs you have: remove the one that was 
 saved version that doesn't say which it is (an older Threadbear let it in) isn't kept, and if
 it was the one running, the plugin is off until you allow it again.
 
-- **`plugins.directory`** `{}` -> `{ listed: ListedPlugin[], problem? }`: what's in the list,
+- **`plugins.directory`** `{ want? }` -> `{ listed: ListedPlugin[], problem? }`: what's in the list,
   newest first, without those you've added. `problem` says why it couldn't be asked for;
-  `listed` is then the last there was.
+  `listed` is then the last there was. `want` is the id of one a link named: if it isn't in the
+  list as last heard, that's asked for again, at most once a minute, and it's sent even with 200
+  newer ones. An older runner ignores it.
 - **`plugins.find`** looks through them too, apart from yours, and adds at most 4 of theirs
   after your own. A hit for one is `{ listing, sure }`, with `listing` its `ListedPlugin`.
 - **`plugins.look`** `{ listing: id }` -> `{ found, which }`: fetches it and says what it

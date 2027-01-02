@@ -1,0 +1,22 @@
+<!--page {"title": "Plugins · Threadbear", "description": "Say what you'd like Threadbear to do, and find a plugin somebody has shared for it: buttons, panels and checks for your Claude Code and Codex threads.", "path": "/plugins"} -->
+<!-- The plugins other people share (docs/protocol/plugins.md, "On the website"). Mike picked a box
+     to say what you'd like in over a page of plugins shown working, and over a plain list (2 Jan
+     2027), as the app's own Plugins page has it. The warning's words are the app's too
+     (desktop/core/src/plugins_listed.rs). Everything under the box is src/plugins.js's: the list
+     is strangers' words, so none of it's ever in here as markup. -->
+    <div class="plug">
+      <h1>What would you like Threadbear to do?</h1>
+      <input id="plug-ask" class="plug-ask" type="text" maxlength="300" placeholder="Show me pull requests I need to review" aria-label="What would you like Threadbear to do?" autocomplete="off" enterkeyhint="search">
+      <div id="plug-chips" class="plug-chips" role="group" aria-label="Examples"></div>
+      <p id="plug-status" class="visually-hidden" role="status"></p>
+      <ul id="plug-results" class="plug-results" aria-label="Plugins"></ul>
+      <noscript><p class="plug-noscript">This page needs JavaScript to find you one. Without it, the plugins are all in <a href="https://github.com/mikecann/threadbear-plugins/tree/main/plugins">the list on GitHub</a>, and the Plugins page in Threadbear has them too.</p></noscript>
+      <!-- Under a row once its button's pressed (src/plugins.js). Here, so the build checks where they go. -->
+      <template id="plug-nothing-happened">Nothing happened? <a href="/#get">Get Threadbear</a>, or <a href="/docs/changing-threadbear#mike-s-updates">update the one you have</a> and press it again.</template>
+      <p class="plug-warn"><b>Other people make these, so it's up to you to check one before you add it.</b> Each says what it can reach, and Threadbear asks you before it's turned on.</p>
+      <div class="plug-share">
+        <p>Made one? Keep it in a public GitHub repo of your own, and ask an agent in Threadbear to share it.</p>
+        <a class="btn btn-sm btn-ghost" href="/docs/plugins#sharing-one-you-made">How to share yours</a>
+      </div>
+    </div>
+    {{pluginIcons}}
