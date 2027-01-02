@@ -105,6 +105,8 @@ const ALLOWED_LINES: &[(&str, &str, usize)] = &[
     // This standalone harness makes its own descriptors/media; it never renders runner data.
     ("gpui/tests/native/media_hover.m", "extern size_t tb_media_thumbnail(int fd,long long length,const char *name,bool pdf,const TBMediaVersion *expected,unsigned char *out,size_t capacity);", 1),
     ("gpui/tests/native/media_hover.m", "count=tb_media_thumbnail(fd,size,name,pdf,&expected,out.mutableBytes,capacity);", 1),
+    // The film bar's own test, run by hand with the film its script just made; not in the app.
+    ("gpui/tests/native/film_bar.m", "void *handle = tb_media_open((__bridge void *)parent, fd, info.st_size, argv[1], TBPaneVideo, false, 1);", 1),
     // The raster helper also receives only the gate's checked descriptor.
     ("gpui/native/media_views.m", "size_t tb_media_thumbnail(int fd, long long length, const char *name, bool pdf, const TBMediaVersion *expected, unsigned char *out, size_t capacity) {", 1),
     // Where the video and PDF views are made, called only from the gate.
