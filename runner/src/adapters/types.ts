@@ -292,6 +292,17 @@ export interface SessionSink {
 // apart from ones it starts by itself.
 export type UserInput = { persistentOnce?: true; fastOnce?: true; id?: string; text: string; images: ImageRef[] };
 
+// Another program has the session open for writing: Codex lets one program
+// write a thread at a time, and the ChatGPT app opens ones it didn't start.
+// The user reads the message, so it says what to do. Their message is saved
+// for the next one (saveUnreadAtExit), so never to send it again.
+export class SessionHeldElsewhereError extends Error {
+  constructor(then = 'send "continue". The message you just sent is saved and goes with it') {
+    super(`Another app on this computer has this Codex chat open, most likely the ChatGPT app. Quit that app, then ${then}.`);
+    this.name = 'SessionHeldElsewhereError';
+  }
+}
+
 // Passed to SessionSink.exited when the session to resume doesn't
 // exist (never started, deleted in the CLI's own app, a moved home): the
 // runner then starts a fresh session once, with a handoff note.

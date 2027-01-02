@@ -14,7 +14,7 @@ import type { RunnerMcpServer } from '../../agent-plugins.ts';
 import type { Logger } from '../../log.ts';
 import type { ProcessRegistry } from '../../proc.ts';
 import type { AdapterOutput, AgentAdapter, AgentSession, RewindRequest, RewindResult, SessionSink, StartSessionOptions, TurnResult, UseResetResult, UserInput } from '../types.ts';
-import { RewindRefusedError, SessionNotFoundError } from '../types.ts';
+import { RewindRefusedError, SessionHeldElsewhereError, SessionNotFoundError } from '../types.ts';
 import { CODEX_END_TURN_NUDGE, endTurnTaken } from '../../needs.ts';
 import { fileContext, type NormalizerContext } from '../context.ts';
 import {
@@ -456,12 +456,14 @@ export class CodexAdapter implements AgentAdapter {
     return withShortLivedProcess(
       { ...this.shortLived(req.account, `rewind:${req.threadId}`), cwd: req.cwd },
       async (p) => {
+        const ask = (method: string, params: object) =>
+          untilLetGo(() => p.request(method, params), this.deps.timings?.closingRetryStartMs ?? DEFAULT_CODEX_TIMINGS.closingRetryStartMs, 'try again');
         try {
-          await p.request('thread/resume', { threadId: req.sessionId, excludeTurns: true });
+          await ask('thread/resume', { threadId: req.sessionId, excludeTurns: true });
         } catch (e) {
           if (!/archived/i.test(errText(e))) throw e;
-          await p.request('thread/unarchive', { threadId: req.sessionId });
-          await p.request('thread/resume', { threadId: req.sessionId, excludeTurns: true });
+          await ask('thread/unarchive', { threadId: req.sessionId });
+          await ask('thread/resume', { threadId: req.sessionId, excludeTurns: true });
         }
         const found = await findCodexTurn(p, req.sessionId, req.messageId);
         if (!found) throw new RewindRefusedError("This message isn't in the thread's current Codex session (it has moved to another login or provider since), so it can't be edited.");
@@ -625,7 +627,26 @@ function inputItems(input: UserInput): UserInputItem[] {
 
 const CLOSING_RESUME = /is closing; retry thread\/resume/i;
 const CLOSING_TURN = /is closing; retry after the thread is closed/i;
+// Codex's lock on a thread's file: another app-server has it loaded.
+const HELD_ELSEWHERE = /already has an active writer/i;
+// Four more tries take 3.75 s: longer than a CLI of our own that was told to
+// stop can live on (terminateMs), so what's left is another app.
+const HELD_TRIES = 4;
 const NOT_FOUND = /no rollout found|thread not found|no such thread|unknown thread|does not exist/i;
+
+// A request that needs the thread's lock, tried again for a moment: a program
+// that's just closing lets go, while an app with the thread open can keep it for hours.
+async function untilLetGo<T>(ask: () => Promise<T>, firstWaitMs: number, then?: string): Promise<T> {
+  for (let tries = 0; ; tries++) {
+    try {
+      return await ask();
+    } catch (e) {
+      if (!HELD_ELSEWHERE.test(errText(e))) throw e;
+      if (tries >= HELD_TRIES) throw new SessionHeldElsewhereError(then);
+      await sleep(firstWaitMs * 2 ** tries);
+    }
+  }
+}
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -946,7 +967,7 @@ export class CodexSession implements AgentSession {
     try {
       for (;;) {
         try {
-          return await this.proc.request<ThreadStartResponse>('thread/resume', params);
+          return await untilLetGo(() => this.proc.request<ThreadStartResponse>('thread/resume', params), this.t.closingRetryStartMs);
         } catch (e) {
           const msg = errText(e);
           if (e instanceof CodexExitedError) throw e;
@@ -957,7 +978,7 @@ export class CodexSession implements AgentSession {
           }
           if (/archived/i.test(msg) && !unarchived) {
             unarchived = true;
-            await this.proc.request('thread/unarchive', { threadId: params.threadId });
+            await untilLetGo(() => this.proc.request('thread/unarchive', { threadId: params.threadId }), this.t.closingRetryStartMs);
             continue;
           }
           if (NOT_FOUND.test(msg)) throw new SessionNotFoundError(`The Codex thread to resume wasn't found (${msg}).`);

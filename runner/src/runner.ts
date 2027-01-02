@@ -5805,9 +5805,9 @@ export class Runner {
     const { rec, rt } = st;
     // An older CLI's exit is stale: nothing moves. Else the session goes,
     // and it says whether it was asked to stop.
-    // A session to resume that was missing isn't the CLI failing: it was fine.
+    // A session to resume that was missing, or open in another app, isn't the CLI failing: it was fine.
     const missing = err && (err instanceof SessionNotFoundError || err.name === 'SessionNotFoundError' || /no conversation found/i.test(err.message));
-    const exit = this.cli(st, { kind: 'exited', gen, ...(err && !missing ? { failed: true } : {}) });
+    const exit = this.cli(st, { kind: 'exited', gen, ...(err && !missing && err.name !== 'SessionHeldElsewhereError' ? { failed: true } : {}) });
     if (!exit.ok) return;
     this.syncRestrictedWindow(st);
     const released = exit.out.released === true;

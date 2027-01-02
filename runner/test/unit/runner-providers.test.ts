@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CODEX_ACCOUNT, CODEX_MODELS, FakeAccounts, FakeAdapter, makeHarness, tick, tmpDir, withCodex } from '../helpers/fakes.ts';
 import { checkSummary } from '../helpers/protocol-check.ts';
-import { SessionNotFoundError } from '../../src/adapters/types.ts';
+import { SessionHeldElsewhereError, SessionNotFoundError } from '../../src/adapters/types.ts';
 import { writeRunnerJson } from '../../src/config.ts';
 import type { Account, CliStatus } from '../../src/protocol.ts';
 import type { CliControl, UsageSink } from '../../src/runner.ts';
@@ -790,6 +790,33 @@ test('sessions tell CliUpdates whether they got going, on the version new sessio
     ['codex', '0.165.0', true],
     ['codex', '0.165.0', true],
   ]);
+});
+
+// Its error says to send "continue": the message is saved and goes with that, once.
+test("a Codex thread open in another app isn't Codex failing to start, and keeps its message", async () => {
+  const h = codexHarness();
+  const f = fakeClis([codexStatus('0.165.0')]);
+  const told: boolean[] = [];
+  f.clis.sessionStarted = (_p, _v, ok) => void told.push(ok);
+  h.runner.attachClis(f.clis);
+  const { thread } = h.runner.create({ text: 'x', accountId: 'codex-main' });
+  h.codex.last.init('019a-held', 'gpt-6.1-sol');
+  h.codex.last.result();
+  h.clock.advance(31 * 60 * SEC);
+  await tick();
+  h.runner.send(thread.id, 'paint it teal');
+  await tick();
+  const held = h.codex.last;
+  const sent = held.sent.at(-1)!;
+  held.sink.exited(new SessionHeldElsewhereError(), [sent.id!]);
+  await tick();
+  assert.ok(!told.includes(false));
+  h.runner.send(thread.id, 'continue');
+  await tick();
+  assert.notEqual(h.codex.last, held);
+  const next = h.codex.last.sent.at(-1)!.text;
+  assert.equal(next.split('paint it teal').length, 2, next);
+  assert.match(next, /continue/);
 });
 
 // Antigravity says no version at startup: it got going all the same, and a
