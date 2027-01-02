@@ -27,10 +27,11 @@ const SELF = '00000000-0000-4000-8000-000000000000';
 // The same on every Mac and in every worktree: the repo's path and the
 // user's name are in the instructions, so they're swapped for fixed words.
 // A release's guide is in its checkout (guidePath), which can differ from
-// the folder these tests run in.
+// the folder these tests run in. The guide's own path goes first, whole, as
+// Windows writes it with backslashes.
 const GUIDE_ROOT = path.dirname(path.dirname(guidePath()));
 function norm(s: string): string {
-  let out = s.split(GUIDE_ROOT).join('/repo').split(REPO).join('/repo');
+  let out = s.split(guidePath()).join('/repo/docs/guide.md').split(GUIDE_ROOT).join('/repo').split(REPO).join('/repo');
   if (USER_NAME) out = out.split(`The user is ${USER_NAME}. `).join('The user is Name. ');
   return out;
 }
