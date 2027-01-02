@@ -42,6 +42,12 @@ pub fn path_of(root: &str, inside: &[String]) -> String {
 
 /// A place's folders, then its Markdown files, each by name.
 pub fn list_documents(root: &str, inside: &[String]) -> Result<Vec<FolderEntry>, Unread> {
+    // Another system's path (a Mac's `/Users/...` on Windows, `C:\...` on a
+    // Mac) has no meaning here, and would be looked up from wherever the app
+    // runs, or refused as if it were here.
+    if !Path::new(root).is_absolute() {
+        return Err(Unread::NotHere);
+    }
     let real_root = real_path(Path::new(root)).map_err(|e| unread(&e, Unread::NotHere))?;
     let folder = path_of(root, inside);
     let real_folder = real_path(Path::new(&folder)).map_err(|e| unread(&e, Unread::Gone))?;
@@ -219,6 +225,18 @@ mod tests {
     }
 
     #[test]
+    fn another_systems_folder_is_not_on_this_computer() {
+        let theirs = if cfg!(windows) {
+            "/Users/alex/dev/walkies"
+        } else {
+            r"C:\Users\alex\walkies"
+        };
+        assert_eq!(list_documents(theirs, &[]), Err(Unread::NotHere));
+        // Nor is one that would be found from the app's own folder.
+        assert_eq!(list_documents("src", &[]), Err(Unread::NotHere));
+    }
+
+    #[test]
     fn a_file_where_the_folder_should_be_is_unreadable() {
         let demo = Demo::new("file");
         demo.file("README.md");
@@ -263,7 +281,9 @@ mod tests {
     }
 
     /// A link moved to another folder while it's read gives one folder's list
-    /// or the other's, never one's names looked up in the other.
+    /// or the other's, never one's names looked up in the other. A read may
+    /// come back an error instead, which mixes nothing: one did on GitHub's
+    /// macOS 26 (2 Jan 2027), though never in 300,000 tries on macOS 27.
     #[cfg(unix)]
     #[test]
     fn a_link_moved_while_it_is_read_never_mixes_two_folders() {
@@ -297,8 +317,13 @@ mod tests {
             done.store(true, Ordering::Relaxed);
             lists
         });
-        for list in lists {
-            let list: Vec<_> = list.unwrap().into_iter().map(|e| e.name).collect();
+        let (read, failed): (Vec<_>, Vec<_>) = lists.into_iter().partition(Result::is_ok);
+        assert!(failed.len() < 100, "{} of 200 reads failed", failed.len());
+        for why in failed {
+            assert_eq!(why, Err(Unread::Unreadable));
+        }
+        for list in read.into_iter().flatten() {
+            let list: Vec<_> = list.into_iter().map(|e| e.name).collect();
             assert!(
                 list == names("one") || list == names("two"),
                 "{} of 200 names",

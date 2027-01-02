@@ -80,6 +80,17 @@ Feature: Working on a file in the side pane
     And I close the "hero.ts" tab
     Then no file or folder panel is open
 
+  # The ✓ that comes with typing takes room from the tabs, which pushed this
+  # one's × out of view (2 Jan 2027).
+  @file.conflict @dock.bars
+  Scenario: A file's tab keeps its × in a narrow window once I can type in it
+    When the window is 1014 by 675 points
+    And I open the thread "Rebuild the three landing pages"
+    And I open "src/hero.ts" in the thread's folder in the pane
+    And I start editing the pane's file
+    And I close the "hero.ts" tab
+    Then no file or folder panel is open
+
   @file.conflict
   Scenario: What I typed in a file waiting on that question is there when I come back to its thread
     When I open the thread "Rebuild the three landing pages"

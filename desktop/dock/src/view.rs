@@ -119,8 +119,8 @@ pub struct DockView {
     /// dividers (the 80 pt minimum is in points).
     split_lengths: Rc<RefCell<HashMap<String, f64>>>,
     /// Each group's tab strip, which scrolls sideways once its tabs don't
-    /// fit, and the tab it last brought into view (`tab_strip`).
-    tab_scrolls: HashMap<String, (ScrollHandle, PanelId)>,
+    /// fit, the tab it last brought into view, and its width then (`tab_strip`).
+    tab_scrolls: HashMap<String, (ScrollHandle, PanelId, Pixels)>,
     // The drag's animations: SwiftUI gets these from withAnimation; here they
     // run on GPUI's frames, driven by time, not frame counts.
     pub(crate) lift: Option<SpringRun>,
@@ -1192,6 +1192,8 @@ impl DockView {
         // one at the bar's end, a thread's own panel could only be closed
         // from a right-click menu (Wayne, 19 Nov 2026).
         let header_close = custom.is_some() && self.content.closable(&selected, cx);
+        // The tab strip, and its width as of the last frame.
+        let mut tabs_drawn: Option<(ScrollHandle, Pixels)> = None;
         if let Some(custom) = custom {
             let press_panel = selected.clone();
             bar = bar.child(
@@ -1217,27 +1219,28 @@ impl DockView {
         } else {
             // Tabs that don't fit scroll, rather than running off the bar's
             // trailing edge where no one could reach them (Ville, 11 Nov 2026).
-            let fresh = !self.tab_scrolls.contains_key(&group.id);
-            let (handle, shown) = self
+            let (handle, shown, width) = self
                 .tab_scrolls
                 .entry(group.id.clone())
-                .or_insert_with(|| (ScrollHandle::new(), PanelId::default()))
+                .or_insert_with(|| (ScrollHandle::new(), PanelId::default(), px(0.)))
                 .clone();
-            if shown != group.selected {
+            // The tab showing is brought into view when it's picked, and when
+            // the strip gets narrower: a file's ✓ joins its bar once it can
+            // be typed in, which pushed the tab's × out of a narrow pane
+            // (2 Jan 2027). Not when it widens, so scrolling by hand stays.
+            // A strip drawn for the first time (0 wide until then) didn't yet
+            // know it scrolls sideways, and spent its request on nothing.
+            let drawn = handle.bounds().size.width;
+            if shown != group.selected || drawn < width || width == px(0.) {
                 if let Some(i) = group.panels.iter().position(|p| *p == group.selected) {
                     handle.scroll_to_item(i);
                 }
-                // A new strip's handle doesn't know it scrolls sideways until
-                // it's been drawn once, and spends the request on nothing:
-                // ask again on the next frame, or a tab opened into a narrow
-                // pane could stay with its × out of view (10 Dec 2026).
-                if fresh {
-                    cx.on_next_frame(window, |_, _, cx| cx.notify());
-                } else {
-                    self.tab_scrolls
-                        .insert(group.id.clone(), (handle.clone(), group.selected.clone()));
-                }
             }
+            self.tab_scrolls.insert(
+                group.id.clone(),
+                (handle.clone(), group.selected.clone(), drawn),
+            );
+            tabs_drawn = Some((handle.clone(), drawn));
             let mut strip = h_flex()
                 .id(ElementId::Name(format!("dock-tabs-{}", group.id).into()))
                 .flex_shrink_1()
@@ -1269,6 +1272,7 @@ impl DockView {
         // The empty part of a bar: moves its panel (or the window, HoldDrag).
         let press_panel = selected.clone();
         let space_root = root_bounds;
+        let this = cx.entity().downgrade();
         bar = bar.child(
             div()
                 .id(ElementId::Name(
@@ -1278,7 +1282,15 @@ impl DockView {
                 .when(!fills, |d| d.flex_1())
                 .h_full()
                 .min_w(px(0.))
-                .child(measure(move |bounds, _, cx| {
+                .child(measure(move |bounds, window, cx| {
+                    // The strip, laid out just before this, came out another
+                    // width (or is new, and its handle only now knows it
+                    // scrolls sideways): draw again, for it to scroll then.
+                    if tabs_drawn.is_some_and(|(tabs, was)| tabs.bounds().size.width != was) {
+                        window.on_next_frame(move |_, cx| {
+                            this.update(cx, |_, cx| cx.notify()).ok();
+                        });
+                    }
                     let origin = space_root.get().origin;
                     let min_x = (bounds.origin.x - origin.x).as_f32() as f64;
                     model2.update(cx, |m, _| {
