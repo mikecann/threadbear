@@ -255,10 +255,15 @@ test("submit stops, with the next step, for one that isn't public, on GitHub or 
     fs.writeFileSync(path.join(plain, at), body as string);
   }
   await refused({ ...shared(), dir: plain }, /isn't in a git repo.*gh repo create/s);
-  await refused(shared({ origin: 'git@gitlab.com:ann/x.git' }), /isn't on GitHub/);
+  await refused(shared({ origin: 'git@gitlab.com:ann/x.git' }), /isn't on GitHub.*everything ever committed.*gh repo create/s);
+  // In a folder of a bigger one, that would be all of it.
+  const inside = shared({ folder: 'tools/weight', origin: 'git@gitlab.com:ann/x.git' });
+  const r = await run(['submit', inside.dir], {}, inside.deps);
+  assert.match(r.err, /all of it.*everything ever committed.*folder of its own/s);
+  assert.doesNotMatch(r.err, /gh repo create/);
   const hidden = shared();
   hidden.github.repos['Ann-Labs/page-weight']!.private = true;
-  await refused(hidden, /no public repo.*Make it public/);
+  await refused(hidden, /no public repo.*shows everything in it.*ever committed.*repo of the plugin's own/);
   const dirty = shared();
   dirty.write({ 'new.txt': 'x', 'plugin.json': `${pluginFiles()['plugin.json'] as string} ` });
   await refused(dirty, /new\.txt.*plugin\.json.*Commit/s);
@@ -312,13 +317,15 @@ test('submit asks which repo when it has more than one on GitHub, and quotes wha
 });
 
 test('submit looks through the very commit it would send, and stops if git cannot give it', submitTest, async () => {
-  const s = shared({ files: { ...(pluginFiles() as Record<string, string>), 'notes.md': 'mail ann.labs@gmail.com\n' } });
+  // The one in its plugin.json is there to be seen.
+  const s = shared({ files: { ...(pluginFiles({ manifest: { author: { name: 'Ann', email: 'ann@labs.dev' } } }) as Record<string, string>), 'README.md': 'From ann@labs.dev\n', 'notes.md': 'mail ann.labs@gmail.com\n' } });
   // Not in the folder, so nothing there says it's in the commit.
   s.git('update-index', '--skip-worktree', 'notes.md');
   fs.rmSync(path.join(s.dir, 'notes.md'));
   const r = await run(['submit', s.dir], { yes: true }, s.deps);
   assert.equal(r.code, 1);
   assert.match(r.err, /notes\.md, line 1: an email address/);
+  assert.doesNotMatch(r.err, /plugin\.json/);
   // What stands in for it here isn't what GitHub has.
   const sha = s.git('rev-parse', 'HEAD:notes.md');
   fs.writeFileSync(path.join(s.repo, '.git/clean'), 'nothing\n');

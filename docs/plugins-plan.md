@@ -358,15 +358,18 @@ copies of other people's code.
   seen. It can't catch everything, and an old commit in the repo is public too.
 - **Named by owner,** `mikecann/storybook`, so nobody can take a well-known name.
 - **Checks:** the listing is well formed, the commit is on the repo's main branch (one that's
-  only in a fork of it isn't), and the repo's owner is who sent it. An organisation's repo waits
-  for a person, as who may speak for one isn't public. Nothing looks at what it does.
+  only in a fork of it isn't), and the repo's owner is who sent it. Who may speak for an
+  organisation isn't public, so that's for the person who lets it in. Nothing looks at what it does.
 - **A person merges each one, for now** (2 Jan 2027). Listing was to be automatic when
   the checks pass, as merging by hand can look like approval, and whether it will be is Mike's to
   decide. A person is the safer start (Gemini): it keeps spam off the website while there are
   few. The check treats the pull request only as text, never runs anything from it, and
   takes one listing file and nothing else. It runs as `main` has it, as a pull request could
-  change the workflow that checks it (Codex and Gemini). Anything unusual, a changed owner or a
-  fork included, waits for a person either way.
+  change the workflow that checks it (Codex and Gemini).
+- **They do it from our side,** with `plugin-list.ts accept`, not GitHub's button: a pull request can
+  put a green tick of its own there, so nothing goes by GitHub's (Codex and Gemini, 2 Jan 2027). That
+  leaves the check on GitHub as a help to whoever sent it. As a person sees every one, whatever harms
+  nobody is a warning to them, never a refusal.
 - **What's built is on a branch of its own** (2 Jan 2027), `built`, and `main` has only what people
   write. `main` can then be closed to everything but pull requests with no key for the build to get
   past that, which would be one more thing to lose. The block list stays on `main`, so a build that
@@ -473,7 +476,7 @@ about four months, some by outside authors, so a directory grows slowly.
      directory"). Only Limited ones, and none with `replaces`.
    - Built, 2 Jan 2027: what checks and builds the list, its repo's own files, and
      `tb plugin submit` (docs/protocol/plugins.md, "The list's repo"). Left: making that repo
-     public, with its first build and the rules for `main` as its README says, pointing `directoryBase` at it, Share in the app, a Report
+     public, with its first build, the rules and the Actions settings as its README says, pointing `directoryBase` at it, Share in the app, a Report
      link, then Full access ones with a switch each for updates.
    - For the directory, from a second opinion on this plan (Gemini, 24 Dec 2026):
      one digest of the files that works out the same on GitHub and on any

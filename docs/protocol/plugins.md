@@ -390,7 +390,7 @@ It's only in the desktop app, for this computer's runner. It can't be pinned: it
 ```
 
 - `icon` is an SF Symbol name and `color` one of `blue`, `green`, `orange`, `pink`,
-  `purple`, `red`, `teal` and `grey`: the tile beside its name. No icon on the page can be
+  `purple`, `red`, `teal` and `grey`: the tile beside its name. That icon can't be
   a tick, a cross, a warning, a shield, a padlock or the like, or one of Threadbear's own
   (`task.`, `bear.`, `threadbear.`, a paw), which would look like Threadbear vouching for it: it's left out, and
   `tb plugin check` says so.
@@ -744,9 +744,9 @@ and wherever they're shown it says whose job that is: "Other people make these, 
 you to check one before you add it. Each says what it can reach, and Threadbear asks you before
 it's turned on." Nothing of ours says otherwise: no "verified", "official", "trusted", "safe" or
 "featured", no ticks, and no counts of installs or stars. Its author's words could: so in the list
-`version` is a plain version or isn't shown, no icon can be a tick or one of Threadbear's own, and
-a person reads a title, description or owner that says "official", "verified", "trusted" or
-Threadbear's name, or nearly does, before it goes in (`runner/src/plugin-vouch.ts`). Being built (24 Dec 2026): until the
+`version` is a plain version or isn't shown, its tile can't be a tick or one of Threadbear's own, and
+whoever lets one in is told of a name, title, description or owner that says "official", "verified",
+"trusted" or Threadbear's name, or nearly does (`runner/src/plugin-vouch.ts`). Being built (24 Dec 2026): until the
 list's repo is there the runner asks for nothing, and `plugins.directory` is empty.
 
 The list is two JSON files in that repo (`LIST_FILES` in `runner/src/plugin-listing.ts`).
@@ -789,7 +789,7 @@ and acted on first, so that neither a list strangers fill nor a build that fails
 - `text` is the plugin's `plugin.json` and the two files it names, word for word, each of
   them the bytes its line in `files` says: 32 KB with every path. What a listing shows is read
   from those, so it can't say anything the plugin doesn't.
-- An owner has 20 plugins in the list at most, so nobody fills it by themselves.
+- An owner has 20 plugins in the list at most, besides any withdrawn, so nobody fills it by themselves.
 - `withdrawn`, a reason, stops new installs and tells people who have it.
 - **What names a version** is the SHA-256 of `threadbear-plugin/1`, a line break, then a
   line for each file in order of its path's bytes: `x` or `-` (whether it's a program), its
@@ -871,7 +871,7 @@ writes. So `main` can refuse everything but a pull request, and the build needs 
 **A pull request** is checked by `main`'s own copy of the check (`pull_request_target`), whatever
 the pull request does to it, in a run that can only read. It checks out `main` and none of the pull
 request. What that changes is asked of GitHub at the commit the event names, and its one file read
-as text. It says one of three things:
+as text. It's only a help to whoever sent it: nothing goes in by it. It says one of two things:
 
 - *Put this right* (exit 1), in words for whoever sent it:
   - It changes anything but one listing file, each named, with both names of one that was
@@ -879,40 +879,57 @@ as text. It says one of three things:
   - Its file isn't where its repo and `plugin.json` say, or has anything more in it.
   - Its repo isn't public, has moved, or isn't the sender's (by GitHub's numbers), or the commit
     isn't on the repo's main branch: GitHub also gives a fork's commits through the repo.
+  - The repo or its owner isn't the one that was listed by that name, by GitHub's numbers: a runner
+    gives nobody who has the plugin anything from another.
   - It has a link, a submodule or a name some computers can't have, over 200 files, 10 MB or
     32 KB of words, or too much for GitHub to list. All that is known before any of it is fetched.
-  - It isn't Limited, or `readIndex` wouldn't take it, or `tb plugin check` would have something
-    under To fix: its `plugin.json`, its `ui.json`, its page, its pictures, and a command that
-    names one of its own files by where they are in the repo.
-  - It has no `description`, its `version` isn't plain, or an icon would look like Threadbear
-    vouching for it.
-  - It's an owner's 21st, or there's no room for it.
-- *A person has to look* (exit 2), once there's nothing of that left: the repo is an
-  organisation's, as who may speak for one isn't public; it's a fork, and of what; the repo or its
-  owner is another one than was listed; it or its owner is blocked; or its words could read as
-  Threadbear vouching for it.
-- *Good* (0). That's only that the listing is filled in properly. A person merges it.
+  - It isn't Limited, or `readIndex` wouldn't take it, or its `ui.json`, its page or its pictures
+    have something `tb plugin check` would put under To fix, or a command names one of its own
+    files by where they are in the repo. Its folder's name alone, as in `npm run build`, isn't that.
+  - It has no `description`, or its tile's icon would look like Threadbear vouching for it.
+  - Its owner has 20 others on the list that aren't withdrawn, or there's no room for it.
+- *Good* (0), with what the person who lets it in will be told: the repo is an organisation's, as who
+  may speak for one isn't public; it's a fork, and of what; it or its owner is blocked; its name,
+  title or words could read as Threadbear vouching for it; its `version` isn't plain, so isn't shown;
+  or its `plugin.json` has a field nothing reads.
 
-With 3, GitHub couldn't be asked. Its owner can add `withdrawn` even once the repo is gone.
-Deleting the file is refused, as then nobody who has the plugin would be told. What keeps all this
-from being gone around is the protection on `main`, which the repo's README has.
+With 3, GitHub couldn't be asked. Its owner can add `withdrawn` even once the repo is gone, or before
+it's built. Deleting the file is refused, as then nobody who has the plugin would be told.
+
+**A listing goes in by `accept`**, which the list's owner runs on their own computer from Threadbear's
+code, and never by GitHub's button (`runner/src/plugin-accept.ts`):
+
+```sh
+node runner/scripts/plugin-list.ts accept <number>                  # shows it, and merges nothing
+node runner/scripts/plugin-list.ts accept <number> --yes <commit>   # merges that commit, if it's still the one
+```
+
+A tick on GitHub can be a pull request's own doing, so this goes by none of it. It asks GitHub for the
+pull request through `gh`, runs the same check at its newest commit, and prints what there is to decide
+on: whose it is, the repo and what that's a fork of, what it says, adds and can reach, what has changed
+since the version listed, links, and the warnings above. It gives the line that lets it in, with the
+commit in it. That line looks again, and merges only if nothing's to put right and it's the same
+commit. GitHub is given the commit too, so one sent in between isn't merged.
 
 **The build** runs on each push to `main` and once a day, one at a time, and writes `index.json` and
 `site.json` to `built` with its run's own token, on top of what's there and never over it. It starts
 from the `index.json` it wrote last. With no such branch it's the first build, and makes it. One that's
-there and can't be read stops it, with nothing written. What's on the list already is settled first, with nothing asked of GitHub, so neither a
-deleted repo nor GitHub having trouble takes anything off. Then come newer versions, then new ones.
-Each has two minutes and is by itself: one that's wrong or too slow is left out, or stays at the
-version before, the rest go in, and the run ends red and says which. The next run tries it again.
+there and can't be read stops it, with nothing written, and so does one entry in it that can't, or
+having nothing left to list. What's on the list already is settled first, with nothing asked of
+GitHub, so neither a deleted repo nor GitHub having trouble takes anything off. Then come newer
+versions, then new ones. Each is checked again, all but who sent it, and has two minutes. One with
+anything to put right, or too slow, is left out or stays at the version before, the rest go in, and
+the run ends red and says which. The next run tries it again.
 
 - **Room.** Runners read at most 8 MB of `index.json` and 5,000 plugins, and the website 4 MB of
   `site.json`, all in bytes. A new one that would go past that, less 512 KB kept so one can always
   be withdrawn, is refused by the check and left out by the build. What's there stays.
 - **`listedAt`** stays while the plugin's files are the same, whatever the commit, and starts again
-  when `withdrawn` is taken off.
+  when `withdrawn` is taken off, which is as for a new one: its repo has to be there.
 - **Gone.** Once a day it also asks whether what's listed can still be had, 300 of them a day, each
   in turn. One whose repo or commit can't is said, the run ends red, and it stays listed until a
-  person withdraws it.
+  person withdraws it. One that has moved can: GitHub gives its files by the old name too. If GitHub
+  stops answering, it says how many it got to.
 
 `site.json` is what the website reads
 (`https://raw.githubusercontent.com/mikecann/threadbear-plugins/built/site.json`), newest first, without
@@ -936,7 +953,10 @@ more there are. The rest is its author's, and only ever text.
 (`checkListing`), against the list and what's blocked as they are now, asking GitHub as anybody
 would. Before that it looks for what you wouldn't want public (`runner/src/plugin-private.ts`), in
 the files' names and in what they hold at the commit it would send, as git has them: if git can't
-give one, it stops. With more than one repo on GitHub among the remotes, `--remote` says which.
+give one, it stops. The email address `plugin.json` gives for its author is there to be seen, so
+isn't said. When the repo would have to be made public, it says that shows all of it and its history,
+and that a repo of its own shows only the plugin. With more than one repo on GitHub among the
+remotes, `--remote` says which.
 
 It prints every file that would be seen, the remote it went by, what a person would have to look at,
 and all that `--yes` does in your name: a public fork of the list in your account, or the one you

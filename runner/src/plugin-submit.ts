@@ -36,7 +36,7 @@ export type SubmitDeps = Me & { ask: Ask; gh: Gh; wait: (ms: number) => Promise<
 
 export const submitDeps = (): SubmitDeps => ({ ask: askGitHub(), gh: runGh, wait: sleep, home: os.homedir(), computers: computerNames(), has: (p) => fs.existsSync(p) });
 
-const runGh: Gh = (args, input) =>
+export const runGh: Gh = (args, input) =>
   new Promise((resolve) => {
     const child = execFile('gh', args, { timeout: GH_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1' } }, (err, out, said) => {
       const missing = (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
@@ -85,7 +85,7 @@ export async function submitPlugin(dir: string, name: string, heading: string, {
     const had = list.had.get(id)?.listing;
     const me = await whoAmI(d.gh);
     const { fix, person, listing } = await checkListing(place, id, typeof me === 'string' ? undefined : me, list, d.ask);
-    if (fix.length || !listing) throw new Stop(fix.length === 1 ? fix[0] : `To put right first:\n${few(fix)}`);
+    if (fix.length || !listing) throw new Stop(fix.length === 1 ? few(fix).trim() : `To put right first:\n${few(fix)}`);
     place.repo = listing.repo;
     if (had?.commit === place.commit && !had.withdrawn) throw new Stop(`It's on the list already, as it is at ${place.commit.slice(0, 8)}.`);
 
@@ -158,7 +158,7 @@ function whereFrom(dir: string, wanted: string | undefined): Here {
     return from ? [{ name, repo: `${from.owner}/${from.repo}` }] : [];
   });
   const each = remotes.map((r) => `\n  ${shownLine(r.name, 60)}: github.com/${r.repo}`).join('');
-  if (!remotes.length) return { files, not: `Its repo isn't on GitHub: ${top} has no remote there. Make one everybody can see and push to it:\n  ${make(top, path.basename(top))}` };
+  if (!remotes.length) return { files, not: `Its repo isn't on GitHub: ${top} has no remote there. ${at ? 'Everybody would see all of it there, and everything ever committed to it. To share only the plugin, copy it to a folder of its own and run this again there' : `Make one and push to it, where everybody can see all of it, and everything ever committed to it:\n  ${make(top, path.basename(top))}`}` };
   const same = new Set(remotes.map((r) => r.repo.toLowerCase())).size === 1;
   const from = wanted === undefined ? (remotes.find((r) => same && r.name === 'origin') ?? (same ? remotes[0] : undefined)) : remotes.find((r) => r.name === wanted);
   if (!from) return { files, not: wanted === undefined ? `It has more than one repo on GitHub. Say which one everybody gets it from, with --remote and its name here:${each}` : `There's no remote called ${JSON.stringify(shownLine(wanted, 60) ?? '')} on GitHub here. There's:${each}` };
@@ -206,7 +206,7 @@ function committed(git: (what: string, args: string[], opts?: UntrustedGitOption
 
 // What the list has now, if there's a list: one that's just been made has
 // nothing built from it yet, and can still be sent to.
-async function theList(ask: Ask): Promise<{ there: boolean; list: ListFolder }> {
+export async function theList(ask: Ask, how?: { every: boolean }): Promise<{ there: boolean; list: ListFolder }> {
   const file = async ({ at, most }: { at: string; most: number }) => {
     const { status, body } = await ask(`https://raw.githubusercontent.com/${at}`, most);
     if (status !== 200 && status !== 404) throw new Error(`GitHub answered ${status} for the list. Try again in a few minutes`);
@@ -214,7 +214,7 @@ async function theList(ask: Ask): Promise<{ there: boolean; list: ListFolder }> 
   };
   const blocked = await file(LIST_FILES.blocked);
   const index = blocked === undefined ? undefined : await file(LIST_FILES.index);
-  return { there: blocked !== undefined, list: { files: [], had: index === undefined ? new Map() : readEntries(index), blocked: blocked === undefined ? new Map() : readBlocked(blocked) } };
+  return { there: blocked !== undefined, list: { files: [], had: index === undefined ? new Map() : readEntries(index, how), blocked: blocked === undefined ? new Map() : readBlocked(blocked) } };
 }
 
 // ---- Sending it ----
@@ -223,7 +223,8 @@ type Account = { id: number; login: string };
 
 type Method = 'GET' | 'POST' | 'PUT';
 
-async function api(gh: Gh, method: Method, at: string, body?: object): Promise<{ said: Record<string, unknown> } | { status: number; why: string }> {
+/** One question or change to GitHub, as whoever gh is signed in as: what it said, or its number for why not (0 for none) and the words. */
+export async function api(gh: Gh, method: Method, at: string, body?: object): Promise<{ said: Record<string, unknown> } | { status: number; why: string }> {
   const r = await gh(['api', '--hostname', 'github.com', '--method', method, at, ...(body ? ['--input', '-'] : [])], body && JSON.stringify(body));
   if (!r.ok) return { status: Number(/\(HTTP (\d{3})\)/.exec(r.err)?.[1] ?? 0), why: r.err.trim().slice(0, 300) };
   // A list comes as one, under `all`, so an answer is always something with names.

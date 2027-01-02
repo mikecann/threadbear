@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CantList, changedOn, fileOn, itemOn, pluginOn, repoOn, sentence, stillThere, within, type Ask, type Changed, type Place, type Repo } from './plugin-github.ts';
 import { COMMIT_RE, INDEX_MAX_BYTES, listingUrl, MAX_AN_OWNER, MAX_ENTRIES, pathProblem, readBlocked, readIndex, readListing, repoParts, type Blocked, type Listing } from './plugin-listing.ts';
-import { shownLine, type PluginContribution, type PluginReach } from './plugin-ui.ts';
+import { shownLine, type PluginContribution, type PluginReach, type PluginUi } from './plugin-ui.ts';
 import { vouching } from './plugin-vouch.ts';
 import { cutWhole } from './safe-cut.ts';
 
@@ -74,12 +74,6 @@ export function readListFolder(dir: string, built: string): ListFolder {
       throw new Error(`${name} on the ${branch} branch can't be read (${(e as Error).message}). Put back the last one that could`);
     }
   };
-  const entries = (text: string) => {
-    const had = readEntries(text);
-    // Some in it and none that can be read is no empty list.
-    if (!had.size && (JSON.parse(text) as { plugins: unknown[] }).plugins.length) throw new Error('nothing in it can be read as a plugin');
-    return had;
-  };
   const files: ListFolder['files'] = [];
   const walk = (rel: string) => {
     for (const e of fs.readdirSync(at(rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
@@ -90,23 +84,23 @@ export function readListFolder(dir: string, built: string): ListFolder {
     }
   };
   if (fs.existsSync(at('plugins'))) walk('plugins');
-  return { files, had: fs.existsSync(built) ? reading(built, 'index.json', 'built', entries) : new Map(), blocked: reading(dir, 'blocked.json', 'main', readBlocked) };
+  return { files, had: fs.existsSync(built) ? reading(built, 'index.json', 'built', (text) => readEntries(text, { every: true })) : new Map(), blocked: reading(dir, 'blocked.json', 'main', readBlocked) };
 }
 
-/** What an index.json has in it, by id. */
-export function readEntries(text: string): ListFolder['had'] {
+/** What an index.json has in it, by id. With `every`, one in it that can't be read is an error, as it would only go missing. */
+export function readEntries(text: string, { every = false } = {}): ListFolder['had'] {
   const all = JSON.parse(text) as unknown;
   if (!isObject(all) || !Array.isArray(all.plugins)) throw new Error("it isn't a list of plugins");
   const had: ListFolder['had'] = new Map();
   for (const e of all.plugins as unknown[]) {
     const listing = readListing(e);
     if (typeof listing !== 'string') had.set(listing.id, { raw: e as Record<string, unknown>, listing });
+    else if (every) throw new Error(`${(isObject(e) && shownLine(e.id, 80)) || 'one in it'}: ${listing}`);
   }
   return had;
 }
 
-// Whether a listing is where its entry came from, so there's nothing to ask of GitHub.
-const unmoved = (f: Place, { listing: p }: Had) => f.repo.toLowerCase() === p.repo.toLowerCase() && f.path === p.path && f.commit === p.commit;
+const samePlace = (f: Place, p: Place) => f.repo.toLowerCase() === p.repo.toLowerCase() && f.path === p.path && f.commit === p.commit;
 
 // ---- A pull request to it ----
 
@@ -114,8 +108,10 @@ type Author = { id: number; login: string };
 /** What a pull request changes, and who it's from, by GitHub's number. `of` is how many files it says it changes. */
 export type Change = { author: Author; of: number; files: (Changed & { mode?: string; text?: string })[] };
 
-/** What a pull request has wrong that whoever sent it can put right, and what only a person can say yes to. Good with neither. */
-export type Verdict = { fix: string[]; person: string[] };
+/** What a pull request has wrong that whoever sent it can put right, and what the person who lets it in should know first. */
+type Verdict = { fix: string[]; person: string[] };
+/** And what it was that was looked at, as the list would have it: a plugin and its repo, or why one's being taken off. */
+export type Checked = Verdict & { id?: string; listing?: Listing; repo?: Repo; withdrawn?: string };
 
 const ENTRY_MS = 2 * 60_000;
 const NAMED_MAX = 20;
@@ -145,7 +141,7 @@ const ONE = 'A pull request changes one listing file and nothing else.';
 const quoted = (at: string) => JSON.stringify(shownLine(at, 120) ?? '');
 
 /** Whether a pull request can go in. Throws when GitHub can't be asked, which is nobody's fault. */
-export async function checkChange({ author, of, files }: Change, list: ListFolder, ask: Ask): Promise<Verdict> {
+export async function checkChange({ author, of, files }: Change, list: ListFolder, ask: Ask): Promise<Checked> {
   // GitHub names the first 300 at most, and one it left out could be anything.
   if (of !== files.length) return fix(`It changes ${of} files, and GitHub says which for only ${files.length}, so it can't be checked. ${ONE}`);
   const [f] = files;
@@ -153,7 +149,7 @@ export async function checkChange({ author, of, files }: Change, list: ListFolde
   if (files.length > 1 || f.from !== undefined || !f.path.startsWith('plugins/') || !['added', 'copied', 'modified', 'changed', 'removed'].includes(f.status)) {
     const all = files.slice(0, NAMED_MAX).map((x) => `${quoted(x.path)}${x.from === undefined ? '' : ` (it was ${quoted(x.from)})`}${x.status === 'removed' ? ' (taken away)' : ''}`);
     const made = files.some((x) => MADE.includes(x.path) || MADE.includes(x.from ?? ''));
-    return fix(`${ONE} Send one for each plugin. This one changes ${all.join(', ')}${files.length > NAMED_MAX ? ` and ${files.length - NAMED_MAX} more` : ''}.${made ? ` ${MADE.join(' and ')} are made from the listings once they're in.` : ''}`);
+    return fix(`${ONE} Send one for each plugin.${made ? ` ${MADE.join(' and ')} are made from the listings once they're in.` : ''} This one changes ${all.join(', ')}${files.length > NAMED_MAX ? ` and ${files.length - NAMED_MAX} more` : ''}.`);
   }
   const [, owner, name] = LISTING_AT.exec(f.path) ?? [];
   if (!owner || !name) return fix(`${quoted(f.path)} isn't where a listing goes. It's ${AS_IT_IS}.`);
@@ -163,8 +159,7 @@ export async function checkChange({ author, of, files }: Change, list: ListFolde
   if (typeof said === 'string') return fix(`${f.path}: ${said}`);
   const its = said.repo.split('/')[0]!.toLowerCase();
   if (its !== owner) return fix(`${f.path} is in the wrong folder: what's in github.com/${said.repo} goes in plugins/${its}/.`);
-  const { fix: wrong, person: waits } = await checkListing(said, `${owner}/${name}`, author, list, ask);
-  return { fix: wrong, person: waits };
+  return { id: `${owner}/${name}`, ...(await checkListing(said, `${owner}/${name}`, author, list, ask)), ...(said.withdrawn === undefined ? {} : { withdrawn: said.withdrawn }) };
 }
 
 /**
@@ -172,22 +167,23 @@ export async function checkChange({ author, of, files }: Change, list: ListFolde
  * same for `tb plugin submit`, before there's any pull request: `author` is then
  * who gh is signed in as, or nobody yet.
  */
-export async function checkListing(said: Place & { withdrawn?: string }, id: string, author: Author | undefined, list: ListFolder, ask: Ask): Promise<Verdict & { listing?: Listing }> {
+export async function checkListing(said: Place & { withdrawn?: string }, id: string, author: Author | undefined, list: ListFolder, ask: Ask): Promise<Checked> {
   const had = list.had.get(id);
   try {
-    if (said.withdrawn !== undefined) return withdrawing(author, said, had);
+    if (said.withdrawn !== undefined) return withdrawing(author, said, id, list);
     return await within(ask, ENTRY_MS, async (ask) => {
       const repo = await repoOn(ask, said.repo);
       const { owner } = repo;
       // By GitHub's number, as a name can be somebody else's by now.
       if (owner.person && author && owner.id !== author.id) return fix(`The repo github.com/${repo.name} belongs to ${owner.login}, and this is from ${author.login}. Only the owner of a repo can list what's in it.`);
-      if (!had && countOf(list, owner.id, id.split('/')[0]!) >= MAX_AN_OWNER) return fix(`${owner.login} has ${MAX_AN_OWNER} plugins on the list, which is the most one owner can have.`);
-      const { entry, listing, problems } = await pluginOn(ask, repo, said, id, 0);
+      const other = notAsListed(repo, had);
+      if (other) return fix(other);
+      if (othersOf(list, owner.id, id) >= MAX_AN_OWNER) return fix(`${owner.login} has ${MAX_AN_OWNER} plugins on the list, which is the most one owner can have.`);
+      const { entry, listing, problems, notes } = await pluginOn(ask, repo, said, id, 0);
       const room = new Room();
       for (const [its, e] of list.had) room.put(its, e, true);
       if (!room.put(id, { raw: entry, listing })) problems.push(NO_ROOM);
-      // All else is looked at first, so a person is only asked about one that can go in.
-      return { fix: problems, person: [...whose(repo, list, had), ...blockedAs(listing, list), ...vouching(listing)], listing };
+      return { fix: problems, person: [...whose(repo, list), ...blockedAs(listing, list), ...vouching(listing), ...notes], listing, repo };
     });
   } catch (e) {
     if (e instanceof CantList) return fix(sentence(e.message));
@@ -198,15 +194,20 @@ export async function checkListing(said: Place & { withdrawn?: string }, id: str
 // Who could be speaking for somebody else. GitHub doesn't say in public who may
 // speak for an organisation, and being one of its members, which can be public,
 // isn't that. And anybody can list a plugin of somebody else's from their own copy of it.
-function whose({ id, name, owner, fork }: Repo, list: ListFolder, had: Had | undefined): string[] {
+function whose({ name, owner, fork }: Repo, list: ListFolder): string[] {
   const out: string[] = [];
   if (!owner.person) out.push(`The repo github.com/${name} belongs to an organisation, and GitHub doesn't say in public who may share what's in it. A person asks ${owner.login} first.`);
   if (fork !== undefined) out.push(`The repo github.com/${name} is a fork of ${fork ? `github.com/${fork}` : 'a repo nobody can see'}, so a person looks at whose plugin it is.`);
   const blocked = list.blocked.get(owner.id);
   if (blocked !== undefined) out.push(`What ${owner.login} lists is blocked: ${sentence(blocked)}`);
-  if (had && had.listing.ownerId !== owner.id) out.push(`The repo github.com/${name} has another owner than when this was listed, so a person looks at it.`);
-  else if (had && had.listing.repoId !== id) out.push(`The repo github.com/${name} isn't the same repo that was listed, only its name, so a person looks at it.`);
   return out;
+}
+
+// A name can be somebody else's by now, and a runner gives nobody who has the plugin anything from another repo than the one it's from.
+function notAsListed({ id, name, owner }: Repo, had: Had | undefined): string | undefined {
+  if (!had || (had.listing.repoId === id && had.listing.ownerId === owner.id)) return undefined;
+  const what = had.listing.ownerId === owner.id ? "isn't the repo that was listed, only its name" : 'has another owner than when this was listed';
+  return `The repo github.com/${name} ${what}, so the people who have the plugin would get nothing from it. Give the plugin another name in its plugin.json, and list it as a new one.`;
 }
 
 function blockedAs(p: Listing, list: ListFolder): string[] {
@@ -215,17 +216,28 @@ function blockedAs(p: Listing, list: ListFolder): string[] {
 }
 
 // Its repo may be gone by now, which can be why: what was listed says whose it was.
-function withdrawing(author: Author | undefined, said: ListingFile, had: Had | undefined): Verdict {
-  if (!had) return fix("It isn't on the list, so there's nothing to withdraw.");
-  if (!unmoved(said, had)) return fix('To take it off the list, only add "withdrawn" and leave the rest as it was.');
-  return had.listing.ownerId === author?.id ? fix() : person(`${had.listing.by} listed ${had.listing.id}, and this pull request to take it off is from ${author?.login ?? 'somebody else'}, so a person looks at it.`);
+function withdrawing(author: Author | undefined, said: ListingFile, id: string, list: ListFolder): Verdict {
+  const had = list.had.get(id)?.listing;
+  const was = mergedOf(list).get(id) ?? had;
+  if (!was) return fix("It isn't on the list, so there's nothing to withdraw.");
+  if (typeof was === 'string' || !samePlace(said, was)) return fix('To take it off the list, only add "withdrawn" and leave the rest as it was.');
+  if (had && had.ownerId === author?.id) return fix();
+  return person(`${had ? `${had.by} listed ${id}` : `${id} hasn't been built yet, so whose it is isn't known`}, and this pull request to take it off is from ${author?.login ?? 'somebody else'}.`);
 }
 
-// How many an owner has, those merged and not in the index yet too.
-function countOf(list: ListFolder, ownerId: number, owner: string): number {
-  const ids = new Set([...list.had.values()].filter((h) => h.listing.ownerId === ownerId).map((h) => h.listing.id));
-  for (const f of list.files) if (f.path.startsWith(`plugins/${owner}/`)) ids.add(f.path.slice('plugins/'.length, -'.json'.length));
-  return ids.size;
+// What's merged, by id, which can be newer than what's built: what each file says, or what's wrong with it.
+const mergedOf = (list: ListFolder) => new Map(list.files.flatMap((f) => (LISTING_AT.test(f.path) ? [[f.path.slice('plugins/'.length, -'.json'.length), readListingFile(f.text)] as const] : [])));
+
+// How many others an owner has, those merged and not built yet too, but none that's been taken off.
+function othersOf(list: ListFolder, ownerId: number, id: string): number {
+  const merged = mergedOf(list);
+  const theirs = new Set([...merged.keys()].filter((its) => its.split('/')[0] === id.split('/')[0]));
+  for (const [its, { listing }] of list.had) if (listing.ownerId === ownerId) theirs.add(its);
+  theirs.delete(id);
+  return [...theirs].filter((its) => {
+    const now = merged.get(its) ?? list.had.get(its)?.listing;
+    return typeof now === 'string' || now?.withdrawn === undefined;
+  }).length;
 }
 
 // ---- Room ----
@@ -284,7 +296,7 @@ export async function buildList(list: ListFolder, ask: Ask, now: number, { look 
   const entries = new Map<string, Had>();
   const room = new Room();
   const todo: { id: string; said: ListingFile; had?: Had }[] = [];
-  const stays = (had: Had | undefined) => (had ? ' The version before it is still listed.' : '');
+  const stays = (had: Had | undefined) => (!had ? '' : had.listing.withdrawn ? ' It stays withdrawn.' : ' The version before it is still listed.');
   for (const f of list.files) {
     const id = LISTING_AT.exec(f.path)?.slice(1).join('/');
     if (!id) {
@@ -293,7 +305,9 @@ export async function buildList(list: ListFolder, ask: Ask, now: number, { look 
     }
     const had = list.had.get(id);
     const said = readListingFile(f.text);
-    const settled = had && typeof said !== 'string' ? asItWas(said, had, now) : undefined;
+    const settled = had && typeof said !== 'string' ? asItWas(said, had) : undefined;
+    // Taken off before it was ever built, so nobody has it to be told.
+    if (!had && typeof said !== 'string' && said.withdrawn !== undefined) continue;
     if (typeof said === 'string') left.push(`${id}: ${said}${stays(had)}`);
     else if (!settled) todo.push({ id, said, ...(had ? { had } : {}) });
     const entry = settled ?? had;
@@ -312,7 +326,7 @@ export async function buildList(list: ListFolder, ask: Ask, now: number, { look 
     try {
       const entry = await within(ask, ms, (ask) => fetched(id, said, had, ask, now));
       const { ownerId } = entry.listing;
-      const others = [...entries].filter(([its, e]) => its !== id && e.listing.ownerId === ownerId).length;
+      const others = [...entries].filter(([its, e]) => its !== id && e.listing.ownerId === ownerId && !e.listing.withdrawn).length;
       if (others >= MAX_AN_OWNER) throw new CantList(`its owner has ${MAX_AN_OWNER} plugins on the list, which is the most one can have`);
       if (!room.put(id, entry)) throw new CantList(NO_ROOM);
       entries.set(id, entry);
@@ -322,6 +336,7 @@ export async function buildList(list: ListFolder, ask: Ask, now: number, { look 
   }
   if (look) left.push(...(await goneFrom([...entries.values()].filter((e) => list.had.get(e.listing.id) === e), list, ask, now, until)));
 
+  if (list.had.size && !entries.size) throw new Error(`there would be nothing on the list, and there were ${list.had.size}. Put back the files in plugins/`);
   const index = lines([...entries].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, e]) => e.raw));
   // As a runner will, every one: it passes over what it can't read without a word. Room and the rest have seen to it that it can.
   const read = readIndex(index);
@@ -338,20 +353,21 @@ export async function buildList(list: ListFolder, ask: Ask, now: number, { look 
   return { index, site: lines(site), left };
 }
 
-// One on the list that needs nothing of GitHub: it's as it was, or it's off, whatever became of its repo, or back on.
-function asItWas(said: ListingFile, had: Had, now: number): Had | undefined {
-  const { withdrawn: was, ...raw } = had.raw;
-  if (said.withdrawn !== undefined) return reread({ ...raw, withdrawn: said.withdrawn });
-  if (!unmoved(said, had)) return undefined;
-  // Back on, it's as new as any: its three days could have gone by with nobody able to see it.
-  return was === undefined ? had : reread({ ...raw, listedAt: stamp(now) });
+// One on the list that needs nothing of GitHub: it's as it was, or it's off, whatever became of its repo.
+function asItWas(said: ListingFile, had: Had): Had | undefined {
+  if (said.withdrawn !== undefined) return reread({ ...had.raw, withdrawn: said.withdrawn });
+  return samePlace(said, had.listing) && !had.listing.withdrawn ? had : undefined;
 }
 
 async function fetched(id: string, said: ListingFile, had: Had | undefined, ask: Ask, now: number): Promise<Had> {
-  const { entry, listing } = await pluginOn(ask, await repoOn(ask, said.repo), said, id, now);
-  // People's three days start when a version is listed, so the same files at another commit don't start them again.
-  const same = had?.listing.key === listing.key && (!had.listing.withdrawn || said.withdrawn !== undefined);
-  return reread({ ...entry, ...(same ? { listedAt: had.raw.listedAt } : {}), ...(said.withdrawn === undefined ? {} : { withdrawn: said.withdrawn }) });
+  const repo = await repoOn(ask, said.repo);
+  const other = notAsListed(repo, had);
+  if (other) throw new CantList(other);
+  const { entry, listing, problems } = await pluginOn(ask, repo, said, id, now);
+  if (problems.length) throw new CantList(problems.join(' '));
+  // People's three days start when a version is listed, so the same files at another commit don't start
+  // them again. One that was off starts them: they could have gone by with nobody able to see it.
+  return had?.listing.key === listing.key && !had.listing.withdrawn ? reread({ ...entry, listedAt: had.raw.listedAt }) : { raw: entry, listing };
 }
 
 // Which of these can't be had any more. That's for a person to say of each, as
@@ -361,12 +377,14 @@ async function goneFrom(all: Had[], { blocked }: ListFolder, ask: Ask, now: numb
   const on = all.map((e) => e.listing).filter((p) => !p.withdrawn && !blocked.has(p.key) && !blocked.has(p.ownerId)).sort((a, b) => (a.id < b.id ? -1 : 1));
   const first = on.length > LOOKED_AT_MAX ? (Math.floor(now / DAY_MS) * LOOKED_AT_MAX) % on.length : 0;
   const gone: string[] = [];
-  for (const p of [...on.slice(first), ...on.slice(0, first)].slice(0, LOOKED_AT_MAX)) {
-    if (performance.now() > until) break;
+  const turn = [...on.slice(first), ...on.slice(0, first)].slice(0, LOOKED_AT_MAX);
+  for (const [n, p] of turn.entries()) {
     try {
+      if (performance.now() > until) throw new Error("there's no time left");
       if (!(await stillThere(ask, p.repo, p.commit))) gone.push(`${p.id}: ${p.commit.slice(0, 8)} in github.com/${p.repo} can't be had any more, so nobody new can add it. It's still listed. To take it off, add "withdrawn", with why, to its file.`);
-    } catch {
-      // GitHub's having trouble, which says nothing of any of them. They're looked at again tomorrow.
+    } catch (e) {
+      // Which says nothing of any of them, and whoever reads this would take silence for them all being there.
+      gone.push(`Only ${n} of ${turn.length} were looked at, to see if they can still be had: ${sentence((e as Error).message)}`);
       break;
     }
   }
@@ -401,8 +419,7 @@ const COLORS: Record<string, string> = { blue: '#3f7ae0', green: '#2f9a62', oran
 const cut = (words: string, most: number) => (words.length > most ? `${cutWhole(words, most - 1).trimEnd()}…` : words);
 
 function siteEntry(p: Listing): SiteEntry {
-  const on = p.ui.contributions.filter((c) => !c.off);
-  const adds = [...new Set(on.flatMap((c) => addsLine(c) ?? []))];
+  const adds = addsLines(p.ui);
   const all = reachLines(p.ui.reach);
   const reach = all.length > REACH_MAX ? [...all.slice(0, REACH_MAX - 1), `And ${all.length - REACH_MAX + 1} more, which Threadbear shows you before it's turned on`] : all;
   const title = p.title ?? p.name;
@@ -418,7 +435,7 @@ function siteEntry(p: Listing): SiteEntry {
     ...(icon ? { icon } : {}),
     ...(color ? { color: COLORS[color] } : {}),
     // What it says of itself before what it runs, as there may not be room for it all.
-    find: wordsOf([title, p.name, p.description, ...on.map((c) => c.title), ...adds, p.page?.about, ...(p.page?.use ?? []).map((u) => u.text), ...(p.page?.how ?? []), p.by, ...reach]),
+    find: wordsOf([title, p.name, p.description, ...partsOf(p.ui).map((c) => c.title), ...adds, p.page?.about, ...(p.page?.use ?? []).map((u) => u.text), ...(p.page?.how ?? []), p.by, ...reach]),
     listedAt: stamp(p.listedAt),
     url: listingUrl(p),
   };
@@ -432,6 +449,10 @@ function wordsOf(said: (string | undefined)[]): string {
   return out;
 }
 
+export const partsOf = (ui: PluginUi) => ui.contributions.filter((c) => !c.off);
+/** What it adds, in Threadbear's words. */
+export const addsLines = (ui: PluginUi) => [...new Set(partsOf(ui).flatMap((c) => addsLine(c) ?? []))];
+
 function addsLine(c: PluginContribution): string | undefined {
   switch (c.kind) {
     case 'button': return 'A button above the message box';
@@ -442,10 +463,12 @@ function addsLine(c: PluginContribution): string | undefined {
   }
 }
 
-// What the app lists before you turn one on (reachOf): every one of those, but
-// the two that only say where it shows, which `adds` has. Two that aren't the
-// same there never look it here, and one that's cut says so.
-function reachLines(all: readonly PluginReach[]): string[] {
+/**
+ * What the app lists before you turn one on (reachOf): every one of those, but
+ * the two that only say where it shows, which `adds` has. Two that aren't the
+ * same there never look it here, and one that's cut says so.
+ */
+export function reachLines(all: readonly PluginReach[]): string[] {
   const shown = new Map(all.filter((r) => r.kind !== 'section' && r.kind !== 'appPanel').map((r) => [`${r.text}\n${r.code ?? ''}`, r]));
   const times = new Map<string, number>();
   const short = (r: PluginReach) => shortLine(r) ?? wholeLine(r);

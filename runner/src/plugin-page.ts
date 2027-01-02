@@ -29,13 +29,10 @@ const PAGE_COLORS = ['blue', 'green', 'orange', 'pink', 'purple', 'red', 'teal',
 type PageColor = (typeof PAGE_COLORS)[number];
 
 const ICON_RE = /^[a-z0-9][a-z0-9.]{0,79}$/;
-// The icon is beside the name on the sheet you approve, where a tick, a shield
-// or a padlock would look like Threadbear vouching for it, and its own marks
-// (`task.done`, `bear.plus`) like it came from Threadbear.
+// The page's own icon is its tile, beside the name on the sheet you approve and in
+// the list, where a tick, a shield or a padlock would look like Threadbear vouching
+// for it, and its own marks (`task.done`, `bear.plus`) like it came from Threadbear.
 const VOUCHES = /^(?:rosette|medal|lock|exclamationmark|xmark|hand\.raised|questionmark|task|bear|pawprint|threadbear)(?:\.|$)|(?:^|\.)(?:checkmark|shield|seal)(?:\.|$)/i;
-export const NOT_THEIRS = "can't be a tick, a cross, a warning, a shield, a padlock or one of Threadbear's own marks, which would look like Threadbear vouching for it";
-/** Whether an icon would, beside a stranger's plugin. */
-export const vouches = (icon: string) => VOUCHES.test(icon);
 
 type PageSample = { panel: string; title: string; icon?: string; badge?: number; summary?: string; items: PanelItem[] };
 type PagePicture = { path: string; width: number; height: number; text: string };
@@ -59,8 +56,7 @@ function isObject(v: unknown): v is Record<string, unknown> {
 
 // Why an icon can't be used, if it can't.
 function iconProblem(icon: unknown): string | undefined {
-  if (typeof icon !== 'string' || !ICON_RE.test(icon)) return 'icon is a symbol\'s name, like "clock"';
-  return vouches(icon) ? `icon ${NOT_THEIRS}` : undefined;
+  return typeof icon === 'string' && ICON_RE.test(icon) ? undefined : 'icon is a symbol\'s name, like "clock"';
 }
 
 /**
@@ -89,6 +85,7 @@ export function readPluginPage(section: unknown, ui: PluginUi | undefined, readF
   if (raw.icon !== undefined) {
     const bad = iconProblem(raw.icon);
     if (bad) left(bad);
+    else if (VOUCHES.test(raw.icon as string)) left("icon can't be a tick, a cross, a warning, a shield, a padlock or one of Threadbear's own marks, which would look like Threadbear vouching for it");
     else page.icon = raw.icon as string;
   }
   if (raw.color !== undefined) {

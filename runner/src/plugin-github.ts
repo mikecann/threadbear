@@ -5,10 +5,10 @@
 // of it is known, and held to what a plugin can be, before any of it is fetched.
 import crypto from 'node:crypto';
 import { readAtMost, TooBig } from './plugin-downloads.ts';
-import { filesProblem, MAX_FILES, notLimited, readListing, repoParts, VERSION_RE, type ListedFile, type Listing } from './plugin-listing.ts';
+import { filesProblem, MAX_FILES, notLimited, readListing, repoParts, type ListedFile, type Listing } from './plugin-listing.ts';
 import { manifestIgnored } from './plugin-manifest.ts';
-import { NOT_THEIRS, readPluginPage, vouches } from './plugin-page.ts';
-import { commandsOf, namesRepoFile, parsePluginUi, PLUGIN_NAMESPACE, shownLine, uiProblems, type PluginUi } from './plugin-ui.ts';
+import { readPluginPage } from './plugin-page.ts';
+import { commandsOf, namesRepoFile, parsePluginUi, PLUGIN_NAMESPACE, shownLine, uiProblems } from './plugin-ui.ts';
 
 const API = 'https://api.github.com';
 const RAW = 'https://raw.githubusercontent.com';
@@ -92,10 +92,11 @@ export type Repo = { id: number; /** As GitHub spells it. */ name: string; main:
 /** Whose a public repo is. */
 export async function repoOn(ask: Ask, repo: string): Promise<Repo> {
   const r = await look(ask, api(repo));
-  if (r === 'moved') throw new CantList(`There's nothing at github.com/${repo} now: it has moved. Give the name it has now`);
+  // What's asked through gh has gone on to where it is now, and only the name there says so.
+  if (r === 'moved' || (typeof r?.full_name === 'string' && r.full_name.toLowerCase() !== repo.toLowerCase())) throw new CantList(`There's nothing at github.com/${repo} now: it has moved. Give the name it has now`);
   const owner = r?.owner;
   // Without a token to anything private GitHub says there's none, but should one ever be given.
-  if (!r || r.private !== false) throw new CantList(`There's no public repo at github.com/${repo}. Make it public if it's private, or check how its name is spelled`);
+  if (!r || r.private !== false) throw new CantList(`There's no public repo at github.com/${repo}. Check how its name is spelled. If it's private, making it public shows everything in it, and everything ever committed to it: a repo of the plugin's own shows only the plugin`);
   if (!isObject(owner) || !repoParts(r.full_name) || !Number.isSafeInteger(r.id) || !Number.isSafeInteger(owner.id) || typeof owner.login !== 'string' || typeof r.default_branch !== 'string') throw new Error(`GitHub didn't say whose github.com/${repo} is`);
   return { id: r.id as number, name: r.full_name as string, main: r.default_branch, owner: { id: owner.id as number, login: owner.login, person: owner.type === 'User' }, ...(r.fork === true ? { fork: isObject(r.parent) && repoParts(r.parent.full_name) ? (r.parent.full_name as string) : '' } : {}) };
 }
@@ -103,7 +104,8 @@ export async function repoOn(ask: Ask, repo: string): Promise<Repo> {
 /** An entry in one of git's folders, as git has it. */
 type Item = { path: string; mode: string; sha: string; size: number };
 
-async function treeOn(ask: Ask, repo: string, sha: string, deep = false): Promise<Item[]> {
+/** What's in one of a repo's folders, by git's id for it, or in all those in it too. */
+export async function treeOn(ask: Ask, repo: string, sha: string, deep = false): Promise<Item[]> {
   const r = await look(ask, `${api(repo, 'git', 'trees', sha)}${deep ? '?recursive=1' : ''}`);
   if (!isObject(r) || !Array.isArray(r.tree)) throw new Error(`GitHub didn't say what's in github.com/${repo}`);
   if (r.truncated !== false) throw new CantList('It has too many files for GitHub to list. Keep the plugin in a repo of its own');
@@ -157,11 +159,12 @@ export async function fileOn(ask: Ask, repo: string, commit: string, at: string,
 export type Place = { repo: string; /** Its folder there: empty for the top. */ path: string; commit: string };
 
 /**
- * The entry for the plugin at `place`, worked out from GitHub alone, and what
- * its author should put right that a runner would only leave out. Throws
- * CantList for one no runner could use. Its `listedAt` is `now`.
+ * The entry for the plugin at `place`, worked out from GitHub alone. `problems`
+ * is what its author should put right that a runner would only leave out, and
+ * `notes` what's ignored with no harm to anybody. Throws CantList for one no
+ * runner could use. Its `listedAt` is `now`.
  */
-export async function pluginOn(ask: Ask, repo: Repo, place: Pick<Place, 'path' | 'commit'>, id: string, now: number): Promise<{ entry: Record<string, unknown>; listing: Listing; problems: string[] }> {
+export async function pluginOn(ask: Ask, repo: Repo, place: Pick<Place, 'path' | 'commit'>, id: string, now: number): Promise<{ entry: Record<string, unknown>; listing: Listing; problems: string[]; notes: string[] }> {
   const { path, commit } = place;
   const top = await commitOn(ask, repo.name, commit);
   // A commit in any fork of a repo can be had through the repo itself, so being
@@ -220,24 +223,17 @@ export async function pluginOn(ask: Ask, repo: Repo, place: Pick<Place, 'path' |
     return !b ? { error: "isn't one of its files" } : b.length > PLUGIN_FILE_MAX ? { error: 'is over 1 MB' } : { bytes: b };
   };
   const ui = parsePluginUi(section, readFile);
-  const problems = [...manifestIgnored(manifest), ...(ui.problem ? [ui.problem] : []), ...uiProblems(ui)];
+  const problems = [...(ui.problem ? [ui.problem] : []), ...uiProblems(ui)];
+  const notes = manifestIgnored(manifest);
   for (const words of commandsOf(ui)) {
     const own = namesRepoFile(words, path);
     if (own) problems.push(`A command runs ${own}, one of the plugin's own files, which isn't supported yet.`);
   }
   if (!listing.description) problems.push('Say what it\'s for in one line: "description" in its plugin.json.');
-  if (manifest.version !== undefined && !VERSION_RE.test(String(manifest.version))) problems.push('"version" in its plugin.json is a plain one, like "1.2.0".');
-  const { page, problems: onPage } = readPluginPage(section, ui, readFile, (rel) => (bytes.has(rel) ? `${RAW}/${repo.name}/${commit}/${path}/${rel}` : undefined));
-  problems.push(...onPage, ...iconProblems(ui, page));
-  return { entry, listing, problems };
-}
-
-// Beside its name in the list, and among its made-up rows there.
-function iconProblems(ui: PluginUi, page: Listing['page']): string[] {
-  return [
-    ...ui.contributions.filter((c) => c.icon && vouches(c.icon)).map((c) => `${c.title}: its icon ${NOT_THEIRS}.`),
-    ...(page?.sample ?? []).filter((s) => s.items.some((i) => i.icon && vouches(i.icon))).map((s) => `On its page, an icon in the sample for "${s.panel}" ${NOT_THEIRS}.`),
-  ];
+  if (manifest.version !== undefined && !listing.version) notes.push('The "version" in its plugin.json isn\'t shown, as it isn\'t a plain one like "1.2.0".');
+  const { problems: onPage } = readPluginPage(section, ui, readFile, (rel) => (bytes.has(rel) ? `${RAW}/${repo.name}/${commit}/${path}/${rel}` : undefined));
+  problems.push(...onPage);
+  return { entry, listing, problems, notes };
 }
 
 // What a plugin.json says, or nothing for one that isn't one: readListing says so.

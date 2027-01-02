@@ -1046,13 +1046,12 @@ test('its page is its own words cleaned, with made-up rows that go nowhere', () 
     icon: 'clock',
     color: 'green',
     about: 'What it is for.',
-    use: [{ icon: 'sidebar.right', text: 'Open it' }, { text: 'Look' }, { text: 'Checked' }],
+    use: [{ icon: 'sidebar.right', text: 'Open it' }, { text: 'Look' }, { icon: 'checkmark.shield', text: 'Checked' }],
     sample: [{ panel: 'p', title: 'Panel', badge: 2, summary: 'two left', items: [{ title: 'a', detail: 'b', icon: 'folder', tone: 'done' }] }],
   });
   // An icon left out is said, or its line looks unfinished and nobody knows why.
-  assert.equal(p.pageProblems!.length, 2);
+  assert.equal(p.pageProblems!.length, 1);
   assert.match(p.pageProblems![0]!, /“Look” has no icon: an icon is a symbol's name/);
-  assert.match(p.pageProblems![1]!, /“Checked” has no icon: an icon can't be a tick/);
 });
 
 test("a page that can't be used never stops the plugin, and nothing in it can look like an approval", () => {

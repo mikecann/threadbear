@@ -1,8 +1,8 @@
 // Words and signs that would pass somebody's plugin off as Threadbear's own, or
 // as one that's been looked at (docs/protocol/plugins.md, "Other people's, from
-// the directory"). Nobody has looked at any of them, so none may say so. An icon
-// that does is refused, as there are others. Words have other meanings ("an
-// unofficial client"), so a person reads those.
+// the directory"). What's on the list was let in and never looked into, so none may
+// say it was. Words have other meanings ("trusted certificates"), so these are only
+// pointed out to whoever lets one in.
 import { LIST_REPO, type Listing } from './plugin-listing.ts';
 import { shownLine } from './plugin-ui.ts';
 
@@ -33,11 +33,12 @@ function nearly(a: string, b: string): boolean {
   return a.slice(i + 1) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) || a.slice(i) === b.slice(i + 1);
 }
 
-/** What a person should read before a listing goes in, in words for both them and whoever sent it. */
+/** What the person who lets a listing in should read first, in words for both them and whoever sent it. */
 export function vouching(p: Pick<Listing, 'by' | 'name' | 'title' | 'description' | 'page' | 'ui'>): string[] {
   const out: string[] = [];
   const said: [string, string | undefined, boolean][] = [
-    ['Its title', p.title ?? p.name, true],
+    ['Its title', p.title, true],
+    ['Its name', p.name, true],
     ['Its description', p.description, false],
     ['What its page says', p.page?.about, false],
     ...p.ui.contributions.map((c): [string, string, boolean] => ['A title in it', c.title, false]),

@@ -173,6 +173,9 @@ test("nobody's entry is too long to read quickly, and nobody has the list to the
   const other = entry(plugin(), { ownerId: 13 });
   assert.deepEqual(readIndex(index(...many, other)).map((p) => p.ownerId).filter((o, i, all) => all.indexOf(o) === i), [12, 13]);
   assert.equal(readIndex(index(...many, other)).length, 21);
+  // One that was taken off is there only for who has it, and holds no place.
+  const off = Array.from({ length: 5 }, (_, i) => entry(plugin({ name: `a${i}` }), { id: `northwind-labs/a${i}`, withdrawn: 'x' }));
+  assert.equal(readIndex(index(...off, ...many)).length, 25);
 });
 
 test('what is blocked and withdrawn is read, and a list that is nothing of the kind says so', () => {

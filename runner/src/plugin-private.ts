@@ -110,10 +110,22 @@ function textOf(bytes: Buffer): string | undefined {
 type Found = { where: string; what: string };
 const A_KEY = 'what looks like a key or a password';
 
+// The address its plugin.json gives for its author, which is there to be seen.
+function authorsOwn(files: readonly { path: string; bytes: Buffer }[]): string | undefined {
+  try {
+    const { author } = JSON.parse(files.find((f) => f.path === 'plugin.json')?.bytes.toString('utf8') ?? '{}') as { author?: { email?: unknown } };
+    return typeof author?.email === 'string' ? author.email.toLowerCase() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Each thing in `files` worth a look before they're shared, as "where: what", with the same one in more places said once. */
 export function privateThings(files: readonly { path: string; bytes: Buffer }[], me: Me): string[] {
   const said = new Map<string, Found & { more: number }>();
+  const own = `an email address (${authorsOwn(files) ?? ''})`;
   for (const f of everywhere(files, me)) {
+    if (f.what.toLowerCase() === own) continue;
     // Which one comes in brackets. It isn't said of a key or an account, so each of those is its own.
     const its = f.what.endsWith(')') ? f.what : `${f.where}: ${f.what}`;
     const had = said.get(its);

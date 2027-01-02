@@ -910,10 +910,11 @@ function namesPath(words: string[], inside: (p: string) => boolean): string | un
 /**
  * The same for a plugin that's only known by its repo on GitHub, where it's in
  * `folder`: run at the top of the repo, as whereAdded has it. One at the top
- * could only be named by a whole path, which nobody has yet.
+ * could only be named by a whole path, which nobody has yet. The folder's name
+ * with no slash in it is as likely a script's (`npm run build`).
  */
 export function namesRepoFile(words: string[], folder: string): string | undefined {
   const as = (p: string) => path.posix.normalize(p.replaceAll('\\', '/')).toLowerCase();
   const own = as(folder);
-  return folder ? namesPath(words, (p) => as(p) === own || as(p).startsWith(`${own}/`)) : undefined;
+  return folder ? namesPath(words, (p) => as(p).startsWith(`${own}/`) || (as(p) === own && /[\\/]/.test(p))) : undefined;
 }
