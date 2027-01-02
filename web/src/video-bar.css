@@ -1,0 +1,18 @@
+/* The bar under a clip (video-bar.tsx). Its colours come from the text around it. */
+.vb { container-type: inline-size; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 6px; box-sizing: border-box; color: inherit; font-size: 12px; }
+.vb button { flex: none; min-width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-weight: 600; display: grid; place-items: center; cursor: pointer; }
+.vb button:hover:not(:disabled), .vb button.vb-on { background: color-mix(in srgb, currentColor 14%, transparent); }
+.vb :disabled { opacity: 0.45; cursor: default; }
+.vb svg { width: 18px; height: 18px; fill: currentColor; }
+.vb .vb-line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vb-time { flex: none; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.vb-track { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 28px; margin: 0; background: none; cursor: pointer; }
+.vb-track::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(currentColor, currentColor) 0 / var(--done) 100% no-repeat, color-mix(in srgb, currentColor 22%, transparent); }
+.vb-track::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; margin-top: -3px; border: 0; border-radius: 50%; background: currentColor; }
+.vb-track::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(currentColor, currentColor) 0 / var(--done) 100% no-repeat, color-mix(in srgb, currentColor 22%, transparent); }
+.vb-track::-moz-range-thumb { width: 10px; height: 10px; border: 0; border-radius: 50%; background: currentColor; }
+.vb-volume { flex: 0 0 70px; }
+.vb select { -webkit-appearance: none; appearance: none; flex: none; height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: center; cursor: pointer; }
+.vb select option { color: initial; }
+@container (max-width: 480px) { .vb-volume { display: none; } }
+@container (max-width: 300px) { .vb-length { display: none; } }

@@ -29,8 +29,9 @@ use std::rc::Rc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 pub(crate) enum Kind {
-    /// A film in the pane: the player's floating controls, its sound on,
-    /// paused on its first frame, sized to its own shape.
+    /// A film in the pane: its controls in a bar under it, never over the
+    /// picture, its sound on, paused on its first frame, sized to its own
+    /// shape.
     PaneVideo = 0,
     /// A clip on the review window's stage: controls and sound, looping from
     /// the start, at the mute and volume the clip before it was left at.

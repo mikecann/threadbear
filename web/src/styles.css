@@ -1240,7 +1240,7 @@ button.rb-pointed { cursor: pointer; }
 /* Wide: the option in a column of its own, a picture no taller than there's
    room to see, and every question a row along the bottom. */
 .rb.wide .rb-page { max-width: 860px; margin: 0 auto; font-size: 15px; line-height: 1.5; }
-.rb.wide .rb-pic, .rb.wide .rb-sound { width: min(100%, max(480px, 60dvh) * var(--aspect)); }
+.rb.wide .rb-pic, .rb.wide .rb-sound, .rb.wide .vb { width: min(100%, max(480px, 60dvh) * var(--aspect)); }
 /* The title in the middle, with two buttons on its right and one on its left. */
 .rb.wide .rb-top:has(> .pop) .rb-title-menu { padding-left: 48px; }
 .rb.wide .rb-foot { padding-top: 8px; }

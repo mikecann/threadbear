@@ -15,6 +15,7 @@ import remarkGfm from 'remark-gfm';
 import { markStrokes, part, pathData, seedOf, type AgentMark, type DesignReview, type ReviewOption, type ReviewShot } from './review-model';
 import { fitWidth, pageLayout } from './review-pane-fit';
 import { FITTED, isPageZoomed, isZoomed, overflows, panBy, place, step as zoomStep, toggleAt, zoomAt, type Space, type Zoom } from './picture-zoom';
+import { VideoBar } from './video-bar';
 import './review-pane.css';
 
 /** Why the app stopped a page (html_canvas.rs, card_watch.rs): it's sent as its still from then on. */
@@ -149,6 +150,8 @@ function Shot(props: {
   // The section's width, and how tall its words are (all but the box).
   const [frame, setFrame] = useState({ w: 0, words: 0 });
   const media = useRef<HTMLMediaElement | null>(null);
+  // The clip's player, for the bar under it.
+  const [clip, setClip] = useState<HTMLVideoElement | null>(null);
   // A picture or page zooms and pans (picture-zoom.ts): a pinch or ⌘-scroll about
   // the point under the fingers, a drag or a plain scroll once zoomed, a
   // double-click between fitting and actual size, ⌘0, ⌘= and ⌘- once it's
@@ -215,6 +218,7 @@ function Shot(props: {
         media.current.pause();
       }
       media.current = el;
+      setClip(el instanceof HTMLVideoElement ? el : null);
     },
     [positions, shot.src],
   );
@@ -397,7 +401,7 @@ function Shot(props: {
             ref={take}
             className="rp-video"
             src={mediaUrl}
-            controls
+            onClick={toggle}
             autoPlay={resumeAt === 0}
             onLoadedMetadata={(e) => resumePlayback(e.currentTarget)}
             loop
@@ -485,6 +489,7 @@ function Shot(props: {
           </svg>
         ) : null}
       </div>
+      {isVideo && mediaUrl ? <VideoBar video={clip} label={label} onToggle={toggle} /> : null}
       {pointing.length || lead || shot.note ? (
         <div className={`rp-notes${pointing.length ? ' rp-mixed' : ''}`}>
           {pointing.map(({ m, i }) => (
@@ -609,8 +614,7 @@ function Pane({ state }: { state: PaneSync }) {
     [say],
   );
 
-  // Space plays or pauses, as it does in any player. A clip's own controls
-  // take it themselves when they have the keys.
+  // Space plays or pauses, as it does in any player.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== ' ' || e.metaKey || e.ctrlKey || e.altKey) return;

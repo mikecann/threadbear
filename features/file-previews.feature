@@ -107,7 +107,9 @@ Feature: Files opened in the side pane
     Then the pane shows a "text" page with the words "Could not resolve image"
 
   # A video plays in the system's own player over the pane, its first frame
-  # showing until it's played, sized to the film. The GPUI app does this on a
+  # showing until it's played, sized to the film, with its controls in a bar
+  # under it so they never cover the picture (Mike, 2 Jan 2027; where the bar
+  # goes is checked in desktop/gpui/tests/native/film_bar.m). The GPUI app does this on a
   # Mac; on Windows and Linux it still opens in its own app.
   @file.video @windows-pending @linux-pending
   Scenario: A video opens in the pane in a player, at its own size
@@ -115,6 +117,9 @@ Feature: Files opened in the side pane
     And I open "screens/hero-walkthrough.mp4" in the thread's folder in the pane
     Then the pane is showing the file "screens/hero-walkthrough.mp4"
     And the pane shows a video 1600 by 1058
+    And the video in the pane has controls
+    When I press play on the video in the pane
+    Then the video in the pane is playing
 
   # A sound file plays in the same player, its controls a bar across the
   # middle of the pane (Mike, 24 Nov: "You should be able to play these

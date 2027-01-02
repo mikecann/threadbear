@@ -14,9 +14,9 @@
 // or from its right-click menu, and a film dragged out is a copy of the open
 // file, never its path (Codex's reviews, 12 Nov).
 //
-// They behave as the Swift app's do: FilePreviewView in the pane (the
-// player's floating controls, sound on, paused on its first frame, sized to
-// the film's shape so no black bars show, the picture dragging out as the
+// They behave as the Swift app's do: FilePreviewView in the pane (sound
+// on, paused on its first frame, sized to the film's shape so no black bars
+// show, its controls in a bar of ours under it, as AVKit's sat on the picture, the picture dragging out as the
 // file), and ReviewVideo in the review window (looping from the start, with
 // controls and sound on the stage, muted with none among them all).
 #import <AVFoundation/AVFoundation.h>
@@ -398,6 +398,457 @@ static BOOL tb_is_drag(NSEvent *event) {
   }
 }
 
+// ------------------------------------------------- the bar under a film
+
+static void *TBBarContext = &TBBarContext;
+static const CGFloat TBBarHeight = 44;
+// As narrow as the bar goes under a tall, thin film, if the pane has room.
+static const CGFloat TBBarLeast = 320;
+
+static NSString *tb_clock(double seconds) {
+  long all = isfinite(seconds) && seconds > 0 ? (long)seconds : 0;
+  return all >= 3600 ? [NSString stringWithFormat:@"%ld:%02ld:%02ld", all / 3600, all / 60 % 60, all % 60] : [NSString stringWithFormat:@"%ld:%02ld", all / 60, all % 60];
+}
+
+// Where a film and its bar go in a slot (y down): the bar against the film's
+// bottom edge, the two together in the middle, so nothing's over the picture.
+static void tb_film_and_bar(NSRect slot, CGSize film, NSRect *filmAt, NSRect *barAt) {
+  CGFloat bar = MIN(TBBarHeight, NSHeight(slot));
+  NSRect room = slot;
+  room.size.height -= bar;
+  NSRect at = room;
+  if (film.width > 0 && film.height > 0 && NSWidth(room) > 0 && NSHeight(room) > 0) {
+    at = NSIntegralRect(AVMakeRectWithAspectRatioInsideRect(film, room));
+  }
+  CGFloat width = MIN(NSWidth(slot), MAX(NSWidth(at), TBBarLeast));
+  *filmAt = at;
+  *barAt = NSMakeRect(round(NSMidX(at) - width / 2), NSMaxY(at), width, bar);
+}
+
+// A thin line with a small round knob.
+@interface TBTrackCell : NSSliderCell
+@end
+
+@implementation TBTrackCell
+- (void)drawBarInside:(NSRect)rect flipped:(BOOL)flipped {
+  NSRect track = NSMakeRect(NSMinX(rect), NSMidY(rect) - 2, NSWidth(rect), 4);
+  [[NSColor.labelColor colorWithAlphaComponent:0.22] setFill];
+  [[NSBezierPath bezierPathWithRoundedRect:track xRadius:2 yRadius:2] fill];
+  track.size.width = MAX(0, NSMidX([self knobRectFlipped:flipped]) - NSMinX(track));
+  [[NSColor.labelColor colorWithAlphaComponent:self.enabled ? 0.9 : 0.3] setFill];
+  [[NSBezierPath bezierPathWithRoundedRect:track xRadius:2 yRadius:2] fill];
+}
+- (void)drawKnob:(NSRect)knob {
+  if (self.enabled) {
+    [NSColor.labelColor setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(NSMidX(knob) - 5, NSMidY(knob) - 5, 10, 10)] fill];
+  }
+}
+@end
+
+@interface TBTrack : NSSlider
+// Told as a press on it starts and ends.
+@property(nonatomic, copy) void (^held)(BOOL down);
+@end
+
+@implementation TBTrack
++ (Class)cellClass {
+  return TBTrackCell.class;
+}
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+  return YES;
+}
+// Returns once the mouse is let go.
+- (void)mouseDown:(NSEvent *)event {
+  if (self.enabled && self.held) {
+    self.held(YES);
+  }
+  [super mouseDown:event];
+  if (self.enabled && self.held) {
+    self.held(NO);
+  }
+}
+@end
+
+@interface TBBarButton : NSButton
+@end
+
+@implementation TBBarButton
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+  return YES;
+}
+@end
+
+// Play, the time, a track to move through it, sound, captions if it has any,
+// and speed. Drawn by AppKit and told the time by the player, so a playing
+// film never has GPUI draw the window again. Beside the player in the
+// window's view, and placed, hidden and closed with it.
+@interface TBFilmBar : NSView
+@property(nonatomic, weak) AVPlayerView *film;
+@property(nonatomic, strong) AVPlayer *player;
+@property(nonatomic, strong) id ticks;
+@property(nonatomic, strong) TBBarButton *play, *mute, *captions, *speed;
+@property(nonatomic, strong) NSTextField *now, *length;
+@property(nonatomic, strong) TBTrack *track, *volume;
+@property(nonatomic, strong) AVMediaSelectionGroup *lines;
+@property(nonatomic) float rate;
+// Held down on the track, and whether it was playing when that began.
+@property(nonatomic) BOOL scrubbing, resumes;
+// One seek runs at a time; the latest asked for meanwhile goes next.
+@property(nonatomic) BOOL seeking;
+@property(nonatomic) CMTime next;
+@end
+
+@implementation TBFilmBar
+
+- (instancetype)initWithFilm:(AVPlayerView *)film player:(AVPlayer *)player asset:(AVAsset *)asset {
+  if (!(self = [super initWithFrame:NSZeroRect])) {
+    return nil;
+  }
+  _film = film;
+  _player = player;
+  _rate = 1;
+  _next = kCMTimeInvalid;
+  self.autoresizingMask = NSViewNotSizable;
+  _play = [self buttonNamed:@"Play" action:@selector(toggle)];
+  _mute = [self buttonNamed:@"Mute" action:@selector(toggleMute)];
+  _captions = [self buttonNamed:@"Captions" action:@selector(pickCaptions)];
+  _captions.image = [self symbol:@"captions.bubble" named:@"Captions"];
+  _captions.hidden = YES;
+  _speed = [self buttonNamed:@"Speed" action:@selector(pickSpeed)];
+  _speed.imagePosition = NSNoImage;
+  _speed.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];
+  _now = [self label:NSTextAlignmentRight];
+  _length = [self label:NSTextAlignmentLeft];
+  _track = [self trackNamed:@"Move through the video" action:@selector(moved)];
+  _volume = [self trackNamed:@"Volume" action:@selector(volumeMoved)];
+  __weak TBFilmBar *weakSelf = self;
+  _track.held = ^(BOOL down) {
+    [weakSelf hold:down];
+  };
+  for (NSString *key in @[ @"rate", @"muted", @"volume" ]) {
+    [player addObserver:self forKeyPath:key options:0 context:TBBarContext];
+  }
+  _ticks = [player addPeriodicTimeObserverForInterval:CMTimeMake(1, 30)
+                                                queue:dispatch_get_main_queue()
+                                           usingBlock:^(CMTime time) {
+                                             [weakSelf showTime];
+                                           }];
+  [asset loadValuesAsynchronouslyForKeys:@[ @"availableMediaCharacteristicsWithMediaSelectionOptions", @"duration" ]
+                       completionHandler:^{
+                         AVMediaSelectionGroup *lines = [asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];
+                         dispatch_async(dispatch_get_main_queue(), ^{
+                           TBFilmBar *me = weakSelf;
+                           me.lines = lines;
+                           me.captions.hidden = lines.options.count == 0;
+                           me.needsLayout = YES;
+                           [me show];
+                         });
+                       }];
+  [self show];
+  return self;
+}
+
+- (TBBarButton *)buttonNamed:(NSString *)name action:(SEL)action {
+  TBBarButton *button = [[TBBarButton alloc] initWithFrame:NSZeroRect];
+  button.bordered = NO;
+  button.imagePosition = NSImageOnly;
+  button.contentTintColor = NSColor.labelColor;
+  button.title = @"";
+  button.toolTip = name;
+  button.accessibilityLabel = name;
+  button.target = self;
+  button.action = action;
+  [self addSubview:button];
+  return button;
+}
+
+- (TBTrack *)trackNamed:(NSString *)name action:(SEL)action {
+  TBTrack *track = [[TBTrack alloc] initWithFrame:NSZeroRect];
+  track.minValue = 0;
+  track.maxValue = 1;
+  track.continuous = YES;
+  track.toolTip = name;
+  track.accessibilityLabel = name;
+  track.target = self;
+  track.action = action;
+  [self addSubview:track];
+  return track;
+}
+
+- (NSTextField *)label:(NSTextAlignment)alignment {
+  NSTextField *label = [NSTextField labelWithString:@"0:00"];
+  label.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightRegular];
+  label.textColor = NSColor.secondaryLabelColor;
+  label.alignment = alignment;
+  [self addSubview:label];
+  return label;
+}
+
+- (NSImage *)symbol:(NSString *)symbol named:(NSString *)name {
+  NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:name];
+  return [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightMedium]];
+}
+
+- (BOOL)isFlipped {
+  return YES;
+}
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+  return YES;
+}
+
+// A press between the controls stops here, not in the window under it.
+- (void)mouseDown:(NSEvent *)event {
+}
+
+// The least needed goes first as it narrows: the volume's track (Mute
+// stays), the length, the time, then the speed.
+- (void)layout {
+  [super layout];
+  CGFloat width = NSWidth(self.bounds), mid = NSHeight(self.bounds) / 2, left = 8, right = width - 8;
+  self.volume.hidden = width < 480;
+  self.length.hidden = width < 300;
+  self.now.hidden = width < 240;
+  self.speed.hidden = width < 180;
+  self.play.frame = NSMakeRect(left, mid - 14, 28, 28);
+  left += 34;
+  CGFloat clock = self.duration >= 3600 ? 56 : 40;
+  if (!self.now.hidden) {
+    self.now.frame = NSMakeRect(left, mid - 8, clock, 16);
+    left += clock + 6;
+  }
+  if (!self.speed.hidden) {
+    self.speed.frame = NSMakeRect(right - 42, mid - 14, 42, 28);
+    right -= 46;
+  }
+  if (!self.captions.hidden) {
+    self.captions.frame = NSMakeRect(right - 28, mid - 14, 28, 28);
+    right -= 32;
+  }
+  if (!self.volume.hidden) {
+    self.volume.frame = NSMakeRect(right - 70, mid - 10, 70, 20);
+    right -= 74;
+  }
+  self.mute.frame = NSMakeRect(right - 28, mid - 14, 28, 28);
+  right -= 32;
+  if (!self.length.hidden) {
+    self.length.frame = NSMakeRect(right - clock, mid - 8, clock, 16);
+    right -= clock + 6;
+  }
+  self.track.frame = NSMakeRect(left, mid - 10, MAX(0, right - left), 20);
+}
+
+- (double)duration {
+  double seconds = CMTimeGetSeconds(self.player.currentItem.duration);
+  return isfinite(seconds) && seconds > 0 ? seconds : 0;
+}
+
+- (void)showTime {
+  // While it's being moved, the track is where the hand is.
+  if (self.scrubbing || self.seeking) {
+    return;
+  }
+  double duration = self.duration, now = CMTimeGetSeconds(self.player.currentTime);
+  self.track.enabled = duration > 0;
+  self.track.doubleValue = duration > 0 && isfinite(now) ? now / duration : 0;
+  self.now.stringValue = tb_clock(now);
+}
+
+- (void)show {
+  BOOL playing = self.player.rate != 0 || (self.scrubbing && self.resumes);
+  [self name:self.play as:playing ? @"Pause" : @"Play" symbol:playing ? @"pause.fill" : @"play.fill"];
+  BOOL silent = self.player.muted || self.player.volume == 0;
+  [self name:self.mute as:silent ? @"Unmute" : @"Mute" symbol:silent ? @"speaker.slash.fill" : @"speaker.wave.2.fill"];
+  self.volume.doubleValue = self.player.muted ? 0 : self.player.volume;
+  self.speed.title = [NSString stringWithFormat:@"%g×", self.rate];
+  self.speed.accessibilityValue = self.speed.title;
+  self.length.stringValue = tb_clock(self.duration);
+  self.needsLayout = YES;
+  [self showTime];
+}
+
+- (void)name:(NSButton *)button as:(NSString *)name symbol:(NSString *)symbol {
+  if (![button.accessibilityLabel isEqualToString:name] || !button.image) {
+    button.image = [self symbol:symbol named:name];
+    button.toolTip = name;
+    button.accessibilityLabel = name;
+  }
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+  if (context != TBBarContext) {
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+    return;
+  }
+  __weak TBFilmBar *weakSelf = self;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [weakSelf show];
+  });
+}
+
+// Space goes to the film after a press in the bar, not the message box.
+- (void)focusFilm {
+  [self.film.window makeFirstResponder:self.film];
+}
+
+- (void)start {
+  double duration = self.duration;
+  if (duration > 0 && CMTimeGetSeconds(self.player.currentTime) >= duration - 0.05) {
+    [self seek:kCMTimeZero];
+  }
+  self.player.rate = self.rate;
+}
+
+- (void)toggle {
+  [self focusFilm];
+  if (self.player.rate != 0) {
+    [self.player pause];
+  } else {
+    [self start];
+  }
+}
+
+- (void)toggleMute {
+  [self focusFilm];
+  BOOL silent = self.player.muted || self.player.volume == 0;
+  self.player.muted = !silent;
+  if (silent && self.player.volume == 0) {
+    self.player.volume = 1;
+  }
+}
+
+- (void)volumeMoved {
+  self.player.volume = self.volume.floatValue;
+  self.player.muted = self.volume.floatValue == 0;
+}
+
+- (void)hold:(BOOL)down {
+  if (down) {
+    self.resumes = self.player.rate != 0;
+    self.scrubbing = YES;
+    [self.player pause];
+    return;
+  }
+  self.scrubbing = NO;
+  [self focusFilm];
+  // Left at the very end, it stays there rather than starting over.
+  if (self.resumes && self.track.doubleValue < 1) {
+    self.player.rate = self.rate;
+  }
+  self.resumes = NO;
+  [self show];
+}
+
+- (void)moved {
+  double to = self.track.doubleValue * self.duration;
+  self.now.stringValue = tb_clock(to);
+  [self seek:CMTimeMakeWithSeconds(to, 600)];
+}
+
+- (void)seek:(CMTime)to {
+  if (self.seeking) {
+    self.next = to;
+    return;
+  }
+  self.seeking = YES;
+  __weak TBFilmBar *weakSelf = self;
+  [self.player seekToTime:to
+          toleranceBefore:kCMTimeZero
+           toleranceAfter:kCMTimeZero
+        completionHandler:^(BOOL finished) {
+          dispatch_async(dispatch_get_main_queue(), ^{
+            TBFilmBar *me = weakSelf;
+            if (!me) {
+              return;
+            }
+            me.seeking = NO;
+            CMTime next = me.next;
+            me.next = kCMTimeInvalid;
+            if (CMTIME_IS_VALID(next)) {
+              [me seek:next];
+            } else {
+              [me showTime];
+            }
+          });
+        }];
+}
+
+// An arrow key: a frame while it's paused, five seconds while it plays.
+- (void)step:(int)way {
+  if (self.player.rate == 0) {
+    [self.player.currentItem stepByCount:way];
+    [self showTime];
+    return;
+  }
+  double to = CMTimeGetSeconds(self.player.currentTime) + 5 * way;
+  [self seek:CMTimeMakeWithSeconds(MIN(MAX(to, 0), self.duration), 600)];
+}
+
+- (void)openMenu:(NSMenu *)menu from:(NSButton *)button {
+  [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(button.bounds) + 4) inView:button];
+  [self focusFilm];
+}
+
+- (NSMenuItem *)add:(NSString *)title to:(NSMenu *)menu action:(SEL)action object:(id)object on:(BOOL)on {
+  NSMenuItem *item = [menu addItemWithTitle:title action:action keyEquivalent:@""];
+  item.target = self;
+  item.representedObject = object;
+  item.state = on ? NSControlStateValueOn : NSControlStateValueOff;
+  return item;
+}
+
+- (void)pickSpeed {
+  NSMenu *menu = [NSMenu new];
+  for (NSNumber *rate in @[ @0.5, @1, @1.25, @1.5, @2 ]) {
+    [self add:[NSString stringWithFormat:@"%g×", rate.floatValue] to:menu action:@selector(speedPicked:) object:rate on:rate.floatValue == self.rate];
+  }
+  [self openMenu:menu from:self.speed];
+}
+
+// Setting a player's rate starts it, so a paused one only remembers it.
+- (void)speedPicked:(NSMenuItem *)item {
+  self.rate = [item.representedObject floatValue];
+  if (self.player.rate != 0) {
+    self.player.rate = self.rate;
+  }
+  [self show];
+}
+
+- (void)pickCaptions {
+  AVPlayerItem *film = self.player.currentItem;
+  AVMediaSelectionOption *chosen = [film.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:self.lines];
+  NSMenu *menu = [NSMenu new];
+  [self add:@"Off" to:menu action:@selector(captionsPicked:) object:nil on:chosen == nil];
+  for (AVMediaSelectionOption *option in self.lines.options) {
+    [self add:option.displayName to:menu action:@selector(captionsPicked:) object:option on:[option isEqual:chosen]];
+  }
+  [self openMenu:menu from:self.captions];
+}
+
+- (void)captionsPicked:(NSMenuItem *)item {
+  [self.player.currentItem selectMediaOption:item.representedObject inMediaSelectionGroup:self.lines];
+}
+
+// Before the player lets go of its film. Safe to call twice.
+- (void)close {
+  if (self.player) {
+    [self.player removeTimeObserver:self.ticks];
+    for (NSString *key in @[ @"rate", @"muted", @"volume" ]) {
+      [self.player removeObserver:self forKeyPath:key context:TBBarContext];
+    }
+    self.ticks = nil;
+    self.player = nil;
+  }
+  [self removeFromSuperview];
+}
+
+- (void)dealloc {
+  [self close];
+}
+
+@end
+
 // ---------------------------------------------------------------- the player
 
 static void *TBStatusContext = &TBStatusContext;
@@ -415,6 +866,8 @@ static void *TBStatusContext = &TBStatusContext;
 @property(nonatomic, strong) NSObject *watched;
 @property(nonatomic, copy) NSString *failure;
 @property(nonatomic) BOOL passingClick;
+// The controls under a film in the pane (TBFilmBar).
+@property(nonatomic, strong) TBFilmBar *bar;
 @end
 
 @implementation TBPlayerView
@@ -440,6 +893,10 @@ static void *TBStatusContext = &TBStatusContext;
   if (self.kind == TBCellVideo) {
     return nil;
   }
+  // The whole picture is a film's own in the pane: nothing's over it.
+  if (self.bar) {
+    return NSPointInRect(point, self.frame) ? self : nil;
+  }
   NSView *inner = [super hitTest:point];
   if (!tb_in_pane(self.kind) || !inner || NSApp.currentEvent.type != NSEventTypeLeftMouseDown) {
     return inner;
@@ -462,11 +919,35 @@ static void *TBStatusContext = &TBStatusContext;
     [self dragFile:event];
     return;
   }
+  if (self.bar) {
+    [self.bar toggle];
+    return;
+  }
   NSPoint point = [self.superview convertPoint:event.locationInWindow fromView:nil];
   NSView *target = [super hitTest:point] ?: self;
   self.passingClick = YES;
   [target mouseDown:event];
   self.passingClick = NO;
+}
+
+- (void)keyDown:(NSEvent *)event {
+  NSString *key = event.charactersIgnoringModifiers;
+  BOOL plain = !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption));
+  unichar code = key.length == 1 ? [key characterAtIndex:0] : 0;
+  if (self.bar && plain && code == ' ') {
+    if (!event.isARepeat) {
+      [self.bar toggle];
+    }
+  } else if (self.bar && plain && (code == NSLeftArrowFunctionKey || code == NSRightArrowFunctionKey)) {
+    [self.bar step:code == NSLeftArrowFunctionKey ? -1 : 1];
+  } else {
+    [super keyDown:event];
+  }
+}
+
+- (void)setHidden:(BOOL)hidden {
+  [super setHidden:hidden];
+  self.bar.hidden = hidden;
 }
 
 // The film dragged out as a file, to drop on X or the Finder (Mike wanted to
@@ -534,7 +1015,14 @@ static void *TBStatusContext = &TBStatusContext;
     tb_media_layout(self, NSIntegralRect(bar), CGSizeZero);
     return;
   }
-  tb_media_layout(self, self.slot, self.kind == TBPaneVideo ? self.filmSize : CGSizeZero);
+  if (self.bar) {
+    NSRect film, bar;
+    tb_film_and_bar(self.slot, self.filmSize, &film, &bar);
+    tb_media_layout(self, film, CGSizeZero);
+    tb_media_layout(self.bar, bar, CGSizeZero);
+    return;
+  }
+  tb_media_layout(self, self.slot, CGSizeZero);
 }
 
 // A film AVFoundation can't play says why in its place (media_view.rs reads
@@ -911,7 +1399,7 @@ void *tb_media_open(void *nativeParent, int fd, long long length, const char *pa
     player.source = source;
     player.asset = tb_asset(source, file.lastPathComponent);
     player.videoGravity = AVLayerVideoGravityResizeAspect;
-    player.controlsStyle = kind == TBCellVideo ? AVPlayerViewControlsStyleNone : kind == TBPaneAudio ? AVPlayerViewControlsStyleInline : AVPlayerViewControlsStyleFloating;
+    player.controlsStyle = kind == TBCellVideo || kind == TBPaneVideo ? AVPlayerViewControlsStyleNone : kind == TBPaneAudio ? AVPlayerViewControlsStyleInline : AVPlayerViewControlsStyleFloating;
     // Live Text over a paused frame would take the press too.
     if (@available(macOS 13.0, *)) {
       player.allowsVideoFrameAnalysis = NO;
@@ -929,6 +1417,9 @@ void *tb_media_open(void *nativeParent, int fd, long long length, const char *pa
       AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:player.asset];
       player.player = [AVPlayer playerWithPlayerItem:item];
       [player watchForFailure:item];
+      if (kind == TBPaneVideo) {
+        player.bar = [[TBFilmBar alloc] initWithFilm:player player:player.player asset:player.asset];
+      }
     } else {
       AVQueuePlayer *queue = [AVQueuePlayer new];
       queue.muted = muted;
@@ -947,6 +1438,9 @@ void *tb_media_open(void *nativeParent, int fd, long long length, const char *pa
   // GPUI places it every frame it's drawn; AppKit resizing it as well fights that.
   view.autoresizingMask = NSViewNotSizable;
   [parent addSubview:view];
+  if ([view isKindOfClass:[TBPlayerView class]] && ((TBPlayerView *)view).bar) {
+    [parent addSubview:((TBPlayerView *)view).bar];
+  }
   return (__bridge_retained void *)view;
 }
 
@@ -989,6 +1483,8 @@ void tb_media_close(void *nativeView) {
   if ([view isKindOfClass:[TBPlayerView class]]) {
     TBPlayerView *player = (TBPlayerView *)view;
     [player stopWatching];
+    [player.bar close];
+    player.bar = nil;
     [player.player pause];
     [player.looper disableLooping];
     player.looper = nil;
@@ -1013,7 +1509,12 @@ bool tb_media_play(void *nativeView) {
   if (![view isKindOfClass:[TBPlayerView class]]) {
     return false;
   }
-  [((TBPlayerView *)view).player play];
+  TBPlayerView *player = (TBPlayerView *)view;
+  if (player.bar) {
+    [player.bar start];
+  } else {
+    [player.player play];
+  }
   return true;
 }
 
@@ -1037,7 +1538,7 @@ void tb_media_state(void *nativeView, TBMediaState *out) {
     out->playing = player.player.rate != 0;
     out->muted = player.player.isMuted;
     out->volume = player.player.volume;
-    out->controls = player.controlsStyle != AVPlayerViewControlsStyleNone;
+    out->controls = player.bar != nil || player.controlsStyle != AVPlayerViewControlsStyleNone;
     out->looping = player.looper != nil;
     out->failed = player.failure != nil;
   } else if ([view isKindOfClass:[TBDocumentView class]]) {

@@ -7,6 +7,7 @@ import { MessageText } from './messages';
 import type { ReviewPicture } from './review-backend';
 import { finishDrawing, markStrokes, part, pathData, seedOf, standard, swipeStroke, through, type AgentMark, type Point, type Rect, type ReviewShot, type Tool, type UserMark } from './review-model';
 import { SteadyPicture } from './steady-picture';
+import { VideoBar } from './video-bar';
 
 // The agent's three inks, as the desktop draws them.
 const INK: Record<string, string> = { yellow: '#F3B01C', green: '#6FD08C', rose: '#F07A9A' };
@@ -83,6 +84,19 @@ export function Shot({
   const caption = shot.title ?? (count > 1 ? `${index + 1} of ${count}` : undefined);
   const label = `${name}${caption ? `, ${caption}` : ''}${isVideo ? ', video' : isAudio ? ', sound' : isPage ? ', page' : ''}`;
   const showing = active && isVideo && !!mediaUrl;
+  // The clip's player, while it's the one on show, for its bar and Space.
+  const [clip, setClip] = useState<HTMLVideoElement | null>(null);
+  const toggleClip = () => {
+    if (!clip) onActive(index);
+    else if (clip.paused) void clip.play().catch(() => undefined);
+    else clip.pause();
+  };
+  const playable = isVideo && !!mediaUrl;
+  useEffect(() => {
+    if (!playable) return undefined;
+    registerToggle(index, toggleClip);
+    return () => registerToggle(index, undefined);
+  });
   const hot = hovered ?? (marksOn ? undefined : tapped);
 
   return (
@@ -103,7 +117,14 @@ export function Shot({
         {picture && shot.preview !== false && !isVideo && !isAudio ? (
           <button className="rb-open" onClick={() => onOpen({ url: picture.url, label, width, height })} aria-label={`${label}, full screen`} title="Look closer" />
         ) : null}
-        {isVideo && mediaUrl ? <Clip url={mediaUrl} label={label} index={index} active={active} onActive={onActive} registerToggle={registerToggle} /> : null}
+        {isVideo && mediaUrl && active ? <Clip url={mediaUrl} label={label} toggle={toggleClip} onVideo={setClip} /> : null}
+        {isVideo && mediaUrl && !active ? (
+          <button className="rb-play" onClick={toggleClip} aria-label={`Play ${label}`} title="Play (Space)">
+            <span>
+              <Icon.Play />
+            </span>
+          </button>
+        ) : null}
         {size.w > 0 && !showing ? (
           <>
             <AgentInk marks={marks} on={marksOn} hot={hot} size={size} seed={(i) => seedOf(option, index, i)} />
@@ -121,6 +142,7 @@ export function Shot({
           />
         ) : null}
       </div>
+      {playable ? <VideoBar video={clip} label={label} onToggle={toggleClip} /> : null}
       {isAudio && mediaUrl ? <Sound url={mediaUrl} label={label} index={index} active={active} onActive={onActive} registerToggle={registerToggle} /> : null}
       {(isVideo || isAudio) && !mediaUrl ? (
         <p className="rb-faint">{shot.media ? `The ${isVideo ? 'video' : 'sound'} is on its way from the Mac.` : `Open it on the Mac to ${isVideo ? 'play the video' : 'hear it'}.`}</p>
@@ -325,33 +347,13 @@ function useToggle({ index, registerToggle }: PlayerProps, toggle: () => void) {
   });
 }
 
-function Clip(props: PlayerProps) {
-  const { url, label, index, active, onActive } = props;
-  const el = useRef<HTMLVideoElement>(null);
+/** A clip on show: its player, started as it's put up. Its controls are in the bar under it (VideoBar). */
+function Clip({ url, label, toggle, onVideo }: { url: string; label: string; toggle: () => void; onVideo: (video: HTMLVideoElement | null) => void }) {
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const start = () => {
-    setState('loading');
-    onActive(index);
-  };
-  useToggle(props, () => {
-    const video = el.current;
-    if (!video) start();
-    else if (video.paused) void video.play().catch(() => setState('failed'));
-    else video.pause();
-  });
-  if (!active) {
-    return (
-      <button className="rb-play" onClick={start} aria-label={`Play ${label}`} title="Play (Space)">
-        <span>
-          <Icon.Play />
-        </span>
-      </button>
-    );
-  }
   if (state === 'failed') return <div className="rb-still-note over">Couldn’t play this. Open it on the Mac.</div>;
   return (
     <>
-      <video ref={el} className="rb-video" src={url} controls autoPlay loop playsInline aria-label={label} onLoadedData={() => setState('ready')} onError={() => setState('failed')} />
+      <video ref={onVideo} className="rb-video" src={url} onClick={toggle} autoPlay loop playsInline aria-label={label} onLoadedData={() => setState('ready')} onError={() => setState('failed')} />
       {state === 'loading' ? <span className="spinner rb-big-spin over" /> : null}
     </>
   );

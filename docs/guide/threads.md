@@ -518,7 +518,8 @@ own. When the thread runs on a Mac, an HTML option's still is the page once its
 scripts have run and its fades have finished. Videos and sounds play in place, up
 to 10 MB each. On iPhone, a delivered HTML option has **Interact**: it opens full
 screen in the sealed offline view, with **Stop** at the top. Android keeps HTML
-static. Bigger media shows its still, so open it on the Mac.
+static. Bigger media shows its still, so open it on the Mac. In the app and on the
+website, a video's controls are in a bar under it, not over the picture.
 
 The mark button at the top puts a circle, a highlight or a pin on a picture and
 its number in your reply, as on the Mac. The thread's Mac has to be on to load
@@ -708,7 +709,10 @@ that folder already has a tab, it comes to the front instead.
 
 On a Mac, Office and iWork documents in the pane show a read-only Quick Look
 thumbnail. Videos and sound files (WAV, MP3, M4A, AIFF, CAF, FLAC, AAC) have
-playback controls, and PDFs can be read and scrolled.
+playback controls, and PDFs can be read and scrolled. A video's controls are in a bar
+under it, so they never cover the picture: play, the time, a track to drag, sound,
+captions if it has any, and speed. Click the video or press Space to play or pause it,
+and drag it out to use it as a file.
 The thumbnail cannot follow links or run document actions. Open the document
 in its own app to work on it. Files from another Mac stay on that machine.
 Documents over 256 MB can be opened in their own app instead.

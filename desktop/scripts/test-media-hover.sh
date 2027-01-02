@@ -25,3 +25,8 @@ xcrun clang -fobjc-arc -Wno-deprecated-declarations '-DTB_QUICKLOOK_WAIT_NS=(10*
 ffmpeg -loglevel error -f lavfi -i "nullsrc=s=640x360:r=30:d=3,geq=lum='random(1)*255':cb=128:cr=128" -c:v libx264 -qp 0 -pix_fmt yuv420p "$work/noise.mp4"
 xcrun clang -fobjc-arc -Wno-deprecated-declarations "$root/desktop/gpui/tests/native/file_source.m" "${frameworks[@]}" -o "$work/file-source"
 "$work/file-source" "$work/noise.mp4"
+
+# The pane's film with its controls in a bar under it (TBFilmBar).
+ffmpeg -loglevel error -f lavfi -i testsrc=s=640x360:r=30:d=3 -c:v libx264 -pix_fmt yuv420p "$work/plain.mp4"
+xcrun clang -fobjc-arc -Wno-deprecated-declarations "$root/desktop/gpui/tests/native/film_bar.m" "${frameworks[@]}" -o "$work/film-bar"
+"$work/film-bar" "$work/plain.mp4"
