@@ -160,10 +160,10 @@ export function scrubForSentry(text: string): string {
 export const ERROR_CLASSES: ReadonlySet<string> = new Set([
   'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError', 'AggregateError',
   'AbortError', 'TimeoutError', 'SystemError', 'DOMException',
-  'AcpExitedError', 'AcpRpcError', 'AmbiguousPeer', 'AtLimit', 'BadPluginUi', 'Cancelled', 'CheckRefused', 'CodexExitedError', 'CodexRpcError',
+  'AcpExitedError', 'AcpRpcError', 'AmbiguousPeer', 'AtLimit', 'BadPluginUi', 'Cancelled', 'CantList', 'CheckRefused', 'CodexExitedError', 'CodexRpcError',
   'ConvexAdminError', 'CronError', 'FlushFailed', 'ForeignPeer', 'GaveUp', 'HeldLocal', 'Incomplete', 'IndexStopped', 'KeysBusy', 'LeftOnFly', 'MissingLoginError', 'ModelListsPending', 'NoSwitches', 'NotKnown', 'NotSignedIn', 'OutOfTime', 'PluginReadError', 'PutForbidden', 'PutStopped', 'Refused', 'RewindRefusedError',
   'RpcClientError', 'RpcError', 'RunnerJsonError', 'RunnerNotProvedError', 'SessionHeldElsewhereError', 'SessionNetworkError', 'SessionNotFoundError', 'SessionUsageLimitError',
-  'SetupError', 'SpawnRefused', 'SpecialFile', 'SpriteLostError', 'SpritesError', 'StaleProcess', 'ThreadFault', 'TooBig', 'Unknown', 'UnresolvedPeer', 'Waiting',
+  'SetupError', 'SpawnRefused', 'SpecialFile', 'SpriteLostError', 'SpritesError', 'StaleProcess', 'Stop', 'ThreadFault', 'TooBig', 'Unknown', 'UnresolvedPeer', 'Waiting',
   'ApprovalTooLargeError', 'ArgError', 'BlockedRequestError', 'GoogleApiError', 'GoogleTokenError', 'NeedsSetupError', 'NeedsSignInError', 'NotAllowed', 'SecretCheckError', 'SegmentError', 'SegmentTooBig', 'SharedFailure', 'Slow', 'TextFault', 'TooSlow', 'UploadError',
   'TooManyConfigs', 'CopyGitError',
 ]);
