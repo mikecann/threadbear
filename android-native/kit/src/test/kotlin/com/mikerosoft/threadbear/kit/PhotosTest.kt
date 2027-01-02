@@ -159,6 +159,10 @@ class DictationTextTest {
         assertEquals("fix the login page bug", spot.place(first.text, "login page").text)
         // Just before a word: the space goes after.
         assertEquals(DictationSpot.Placed("fix the login bug", 13), DictationSpot.at("fix the bug", 8).place("fix the bug", "login"))
+        // A message that didn't go came back to the box before anything was said.
+        val empty = DictationSpot.at("", 0)
+        assertEquals(DictationSpot.Placed("also restart check the logs", 12), empty.place("check the logs", "also restart"))
+        assertEquals(DictationSpot.Placed("also restart it check the logs", 15), empty.place("also restart check the logs", "also restart it"))
         // At the end of words with no space: one goes before.
         val end = DictationSpot.at("hello", 5)
         assertEquals(DictationSpot.Placed("hello world", 11), end.place("hello", "world"))

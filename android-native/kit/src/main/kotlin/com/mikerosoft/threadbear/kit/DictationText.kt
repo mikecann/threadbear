@@ -55,6 +55,10 @@ class DictationSpot private constructor(private var anchor: Int, private var bef
             before = if (text.isNotEmpty() && !text.last().isWhitespace()) " " else ""
             after = ""
             shown = ""
+        } else {
+            // A message that didn't go can have come back after them since.
+            val end = anchor + shown.length
+            after = if (end < text.length && !text[end].isWhitespace()) " " else ""
         }
         val piece = if (transcript.isEmpty()) "" else before + transcript + after
         val out = text.substring(0, anchor) + piece + text.substring(anchor + shown.length)

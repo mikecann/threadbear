@@ -1,14 +1,19 @@
 package com.mikerosoft.threadbear.android
 
 import android.content.Context
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import com.mikerosoft.threadbear.kit.AccentChoice
+import com.mikerosoft.threadbear.kit.AskAnswer
 import com.mikerosoft.threadbear.kit.BackendApi
+import com.mikerosoft.threadbear.kit.BoxWords
 import com.mikerosoft.threadbear.kit.CommandKey
+import com.mikerosoft.threadbear.kit.CommandState
+import com.mikerosoft.threadbear.kit.CommandStatus
 import com.mikerosoft.threadbear.kit.ConnectionWatchdog
 import com.mikerosoft.threadbear.kit.LastPickerPrefs
 import com.mikerosoft.threadbear.kit.ModelPicker
@@ -52,6 +57,8 @@ import com.mikerosoft.threadbear.kit.ThreadSettings
 import com.mikerosoft.threadbear.kit.ThreadSettingsChange
 import com.mikerosoft.threadbear.kit.ThreadsView
 import com.mikerosoft.threadbear.kit.TransportError
+import com.mikerosoft.threadbear.kit.Outbox
+import com.mikerosoft.threadbear.kit.WaitingSend
 import com.mikerosoft.threadbear.kit.WaitingSends
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -60,6 +67,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -71,6 +80,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -702,6 +712,7 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
         val b = PhoneBackend(t, pairing.token, httpQuery = PhoneBackend.httpQueryFor(pairing.deploymentUrl), current = client)
         _backend.value = b
         if (newPairing) shell.restoreStarts(pairing.deploymentUrl, pairing.token)
+        restoreReplies(pairing)
         _connection.value += 1
         watchdog.connectionStarted(Instant.now(), automatic = automatic)
         askIdentity(b)
@@ -738,6 +749,7 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
         probeJob?.cancel()
         probeJob = null
         watchdog.wentToBackground(Instant.now())
+        keepReplies()
     }
 
     fun cameToForeground() {
@@ -1163,6 +1175,7 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
      * In order with registering, quiet on failure: at worst a push comes.
      */
     fun viewing(threadId: String, open: Boolean) {
+        if (open) threadInFront = threadId else if (threadInFront == threadId) threadInFront = null
         val b = _backend.value ?: return
         val epoch = pairingEpoch
         scope.launch {
@@ -1187,9 +1200,15 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
         Push.pairingChanged(appContext, forget = forget)
         pairingEpoch++
         _connection.value += 1
-        // A refused send's words wait for its thread's page; not another server's.
-        refusedWords.value = emptyMap()
+        // What's on its way, and what's in a thread's box, aren't another server's.
+        outbox.clear()
+        pageWork.cancelChildren()
+        replyBoxes.values.forEach { it.dropAll() }
+        replyBoxes.clear()
+        replyStore.clear()
         refusalsSaid.clear()
+        cancelling.value = emptySet()
+        cancelAsked.clear()
         _pushToken.value = null
         profile.forget()
         shell.clear()
@@ -1404,24 +1423,199 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
 
     fun note(text: String) { _notes.tryEmit(text) }
 
+    /** One that mustn't be missed: kept until there's a screen to say it on, which there isn't while the phone's turned or once the app's been left. */
+    fun noteOnceSeen(text: String, said: () -> Unit = {}) {
+        scope.launch {
+            _notes.subscriptionCount.first { it > 0 }
+            note(text)
+            said()
+        }
+    }
+
     /**
      * Sends whose refusal has been said (ThreadViewModel), so it's said once
      * though a thread's page can be open twice in the back stack.
      */
     private val refusalsSaid = HashSet<String>()
 
+    /** Messages on their way. Here, not on the thread's page, which Back ends. */
+    val outbox = Outbox(scope, ::commandUntil)
+
     /**
-     * Words of refused sends, by thread, for the page of that thread in
-     * front to put back in its reply box (ThreadScreen): not a page under
-     * another, which may be the one that heard first.
+     * Each thread's reply box: the one there is, whichever pages show it, so
+     * what's typed is there when the thread's next opened and a message that
+     * didn't go has somewhere to come back to. Kept as the app goes to the
+     * background, and as messages go, for when Android ends it ([keepReplies]).
      */
-    val refusedWords = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val replyBoxes = HashMap<String, PhotoBox>()
+    private val replyStore = ReplyStore(appContext)
+    fun replyBox(threadId: String): PhotoBox = replyBoxes.getOrPut(threadId) { PhotoBox(TextFieldState()) }
+
+    private fun restoreReplies(pairing: Pairing) {
+        if (replyStore.isOpen) return
+        try {
+            val rows = replyStore.load(pairing.deploymentUrl, pairing.token)
+            for (row in rows) replyBox(row.threadId).putBack(BoxWords(row.reply.text))
+            // One note for them all: the next would wait behind it, and be lost if the app's ended first.
+            val unsure = rows.filter { it.reply.mayHaveGone }
+            if (unsure.isNotEmpty()) noteOnceSeen(
+                "The app closed while your message to ${unsure.joinToString(" and ") { titled(it.title) }} was still sending." +
+                    if (unsure.all { it.reply.text.isEmpty() }) "" else " Its words are in the thread's reply box.",
+                said = ::keepReplies,
+            )
+        } catch (e: Exception) { report(e) }
+    }
+
+    fun keepReplies() {
+        if (!replyStore.isOpen) return
+        val kept = outbox.kept(replyBoxes.mapValues { it.value.contents })
+        try { replyStore.save(kept.map { (id, reply) -> ReplyStore.Row(id, knownThread(id)?.title ?: replyStore.title(id), reply) }) } catch (e: Exception) { report(e) }
+    }
+
+    /** Back in that thread's reply box, under anything typed since. */
+    private fun giveBack(threadId: String, words: BoxWords<PickedPhoto>) {
+        if (words.isEmpty) return
+        replyBox(threadId).putBack(words)
+        keepReplies()
+    }
+
+    private fun titled(title: String?) = if (title.isNullOrEmpty()) "a thread" else "“$title”"
+
+    /** The thread on screen with the app in front ([viewing]). */
+    private var threadInFront: String? = null
+
+    /**
+     * Sends a message to a thread, whatever page is on screen meanwhile. It
+     * shows straight away under the transcript, then as the backend's waiting
+     * row, then as the message itself. [typed] is asked, if the message
+     * doesn't go or the runner refuses it, for what's then to go back in the
+     * reply box, and [kept] is what to put there if the app's ended before
+     * the server has answered; [cardBack] is a card answered with it that's wanted again
+     * after a refusal. False when there's nothing to send, or nowhere.
+     */
+    fun sendMessage(
+        threadId: String,
+        text: String,
+        answers: List<AskAnswer>,
+        photos: List<PickedPhoto>,
+        kept: String,
+        typed: () -> BoxWords<PickedPhoto>?,
+        onSent: () -> Unit,
+        cardBack: () -> Unit,
+        onFailed: () -> Unit,
+    ): Boolean {
+        val epoch = pairingEpoch
+        val words = text.trim()
+        if (liveBackend(epoch) == null || (words.isEmpty() && photos.isEmpty())) return false
+        // With photos/videos, as the transcript will have it: "[1 picture]" / "[1 video]" for unplaced ones.
+        val videoCount = photos.count { it.isVideo }
+        val shown = if (photos.isEmpty()) words
+            else WaitingSends.mirrored(WaitingSend("", CommandState.PENDING, words, photos.size - videoCount, 0.0, videoCount.takeIf { it > 0 }))
+        outbox.send(
+            threadId, shown, kept,
+            go = {
+                try {
+                    // Up already, as Send waits for them; one that failed gets a fresh try.
+                    val uploaded = upload(photos, epoch)
+                    val live = liveBackend(epoch) ?: throw TransportError.Server("Not connected.")
+                    live.send(threadId, words, answers, uploaded.images, uploaded.videos)
+                } catch (e: CancellationException) {
+                    // Another server now: nothing will send these.
+                    photos.forEach { it.abandon() }
+                    throw e
+                }
+            },
+            went = {
+                sent(photos)
+                keepReplies()
+                onSent()
+            },
+            failed = { e ->
+                onFailed()
+                val back = typed()?.takeUnless { it.isEmpty }
+                if (back != null) giveBack(threadId, back)
+                // On its thread it's seen to come back; anywhere else, where it is needs saying.
+                if (threadInFront == threadId || e is TransportError.Unauthorized) report(e)
+                else noteOnceSeen("Your message to ${titled(knownThread(threadId)?.title)} didn't go." + if (back != null) " It's back in the thread's reply box." else "")
+            },
+            refused = { id, why ->
+                cardBack()
+                if (why == PendingCommand.CANCELLED) tookBack(threadId, id, words)
+                // Its photos went with it, so only the words come back.
+                else refused(threadId, id, why, typed()?.let { if (it.photos.isEmpty()) it.text else words })
+            },
+        )
+        keepReplies()
+        return true
+    }
+
+    /** One in the waiting list: said, and its words back, if it isn't followed already and the runner refuses it. */
+    fun followSend(threadId: String, send: WaitingSend) = outbox.follow(threadId, send.commandId) { why ->
+        // Its words can be there already: one that went, though its send heard nothing back and gave it up.
+        if (why != PendingCommand.CANCELLED) refused(threadId, send.commandId, why, send.text.takeUnless { "\n$it\n" in "\n${replyBox(threadId).contents.text}\n" })
+        // Not one another phone took back.
+        else if (send.commandId in cancelAsked) tookBack(threadId, send.commandId, send.text)
+    }
+
+    /** Waiting messages being taken back, by command id. */
+    val cancelling = MutableStateFlow<Set<String>>(emptySet())
+    private val cancelAsked = HashSet<String>()
+
+    /** Takes a waiting message back; its words go back in its thread's box. */
+    fun takeBack(threadId: String, send: WaitingSend) {
+        val b = _backend.value ?: return
+        val epoch = pairingEpoch
+        if (send.commandId in cancelling.value) return
+        cancelling.update { it + send.commandId }
+        cancelAsked += send.commandId
+        scope.launch {
+            try {
+                val cancelled = b.cancel(send.commandId)
+                if (epoch != pairingEpoch) return@launch
+                if (cancelled) tookBack(threadId, send.commandId, send.text)
+                else note("Too late to cancel: it's already gone to the Mac.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The server said no; otherwise it may have said yes, which how the message ends will tell.
+                if (e is TransportError.Server) cancelAsked -= send.commandId
+                if (epoch == pairingEpoch) report(e)
+            } finally {
+                cancelling.update { it - send.commandId }
+            }
+        }
+    }
+
+    /** Cancelled, by the server's answer or, if that was lost, by how the message ended. */
+    private fun tookBack(threadId: String, commandId: String, words: String) {
+        outbox.forget(threadId, commandId)
+        if (refusalsSaid.add(commandId)) giveBack(threadId, BoxWords(words))
+    }
+
+    /** The command's first status that [until] takes, or null once it's gone, unpaired or unreadable. */
+    private suspend fun commandUntil(commandId: String, until: (CommandStatus) -> Boolean): CommandStatus? = try {
+        backend.flatMapLatest { b ->
+            if (b == null) flowOf(null)
+            else b.command(commandId).retryWhen { cause, _ -> cause !is TransportError.Unauthorized && run { delay(2000); true } }
+        }.first { it == null || until(it) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Work asked for on a page that mustn't end with it (a task being saved,
+     * a comment being posted). Its page says how it went, or [note] if it's closed.
+     */
+    fun outlivingPage(work: suspend CoroutineScope.() -> Unit): Job = scope.launch(pageWork, block = work)
+    private val pageWork = SupervisorJob()
 
     /** A send the runner refused (after taking it, or before): said once, and its words, if any, given back. Main thread only. */
-    fun refused(threadId: String, commandId: String, why: String?, words: String?) {
+    private fun refused(threadId: String, commandId: String, why: String?, words: String?) {
         if (!refusalsSaid.add(commandId)) return
-        note("Didn't go through: ${why ?: "the runner refused it"}")
-        if (!words.isNullOrEmpty()) refusedWords.update { it + (threadId to words) }
+        noteOnceSeen((if (threadInFront == threadId) "Didn't go through: " else "Your message to ${titled(knownThread(threadId)?.title)} didn't go through: ") + (why ?: "the runner refused it"))
+        if (words != null) giveBack(threadId, BoxWords(words))
     }
 
     fun report(e: Throwable) {

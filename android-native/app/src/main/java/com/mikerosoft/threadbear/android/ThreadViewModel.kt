@@ -7,6 +7,7 @@ import com.mikerosoft.threadbear.kit.Answers
 import com.mikerosoft.threadbear.kit.ApprovalOption
 import com.mikerosoft.threadbear.kit.AskAnswer
 import com.mikerosoft.threadbear.kit.BackendApi
+import com.mikerosoft.threadbear.kit.BoxWords
 import com.mikerosoft.threadbear.kit.CarryOnRow
 import com.mikerosoft.threadbear.kit.PendingApproval
 import com.mikerosoft.threadbear.kit.PendingCommand
@@ -18,19 +19,18 @@ import com.mikerosoft.threadbear.kit.SecretAnswer
 import com.mikerosoft.threadbear.kit.SecretSeal
 import com.mikerosoft.threadbear.kit.CommandKey
 import com.mikerosoft.threadbear.kit.CommandState
-import com.mikerosoft.threadbear.kit.CommandStatus
+import com.mikerosoft.threadbear.kit.LocalSend
 import com.mikerosoft.threadbear.kit.MarkSeenGate
 import com.mikerosoft.threadbear.kit.MessageImage
 import com.mikerosoft.threadbear.kit.MessagePage
 import com.mikerosoft.threadbear.kit.OpenAt
-import com.mikerosoft.threadbear.kit.PhoneMessage
 import com.mikerosoft.threadbear.kit.ThreadChange
 import com.mikerosoft.threadbear.kit.ThreadDetail
 import com.mikerosoft.threadbear.kit.ThreadReader
 import com.mikerosoft.threadbear.kit.ThreadScroll
 import com.mikerosoft.threadbear.kit.TransportError
 import com.mikerosoft.threadbear.kit.WaitingSend
-import com.mikerosoft.threadbear.kit.WaitingSends
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -58,9 +58,6 @@ sealed class Loaded {
     data object Gone : Loaded()
     data class Here(val detail: ThreadDetail) : Loaded()
 }
-
-/** A message sent from here that the backend hasn't listed as waiting yet: shown at once. */
-data class LocalSend(val key: Long, val text: String, val commandId: String? = null, val failed: String? = null)
 
 /**
  * One open thread (the iPhone's ThreadView state): the thread's row, its
@@ -186,8 +183,9 @@ class ThreadViewModel(private val model: AppModel, val threadId: String, at: Ope
         }
     }
 
-    val locals = MutableStateFlow<List<LocalSend>>(emptyList())
-    private var nextKey = 0L
+    /** Sent from here and not listed by the backend yet: the app's (AppModel.outbox), so a page opened again shows them too. */
+    val locals: StateFlow<List<LocalSend>> = model.outbox.sending.map { it[threadId].orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), model.outbox.sending.value[threadId].orEmpty())
 
     private fun markSeen(d: ThreadDetail) {
         if (markSeenGate.shouldSend(d.thread)) {
@@ -197,63 +195,30 @@ class ThreadViewModel(private val model: AppModel, val threadId: String, at: Ope
     }
 
     /**
-     * Sends what's typed. It shows straight away under the transcript, then
-     * as the backend's waiting row, then as the message itself. [onFailed]
-     * is a send the backend never got; [cardBack] is one it got that the
-     * runner then refused or that was cancelled, and [wordsBack] puts a
-     * refused one's words back in the reply box (AppModel.refused).
+     * Sends a message (AppModel.sendMessage, which goes on if this page
+     * closes), and the view goes to the end, where it shows. [box] is what
+     * was in the reply box; [onCard] is what was typed on a card, which keeps
+     * it, so it's only put in the reply box once this page has gone.
      */
     fun send(
         text: String,
         answers: List<AskAnswer> = emptyList(),
         photos: List<PickedPhoto> = emptyList(),
+        box: BoxWords<PickedPhoto>? = null,
+        onCard: String = "",
         onSent: () -> Unit = {},
         cardBack: () -> Unit = {},
-        wordsBack: Boolean = false,
-        onFailed: (String) -> Unit,
+        onFailed: () -> Unit = {},
     ) {
-        val pairingEpoch = model.currentPairingEpoch
-        if (model.liveBackend(pairingEpoch) == null) return
-        val words = text.trim()
-        if (words.isEmpty() && photos.isEmpty()) return
-        val key = nextKey++
-        // With photos/videos, as the transcript will have it: "[1 picture]" / "[1 video]" for unplaced ones.
-        val photoCount = photos.count { !it.isVideo }
-        val videoCount = photos.count { it.isVideo }
-        val shown = if (photos.isEmpty()) words
-            else WaitingSends.mirrored(WaitingSend("", CommandState.PENDING, words, photoCount, 0.0, videoCount.takeIf { it > 0 }))
-        locals.update { it + LocalSend(key, shown) }
-        scroll.toEnd()
-        viewModelScope.launch {
-            try {
-                // Up already, as Send waits for them; one that failed gets a fresh try.
-                val uploaded = model.upload(photos, pairingEpoch)
-                val live = model.liveBackend(pairingEpoch) ?: throw TransportError.Server("Not connected.")
-                val id = live.send(threadId, words, answers, uploaded.images, uploaded.videos)
-                if (model.currentPairingEpoch != pairingEpoch) {
-                    locals.update { list -> list.filterNot { it.key == key } }
-                    return@launch
-                }
-                sent(photos)
-                onSent()
-                locals.update { list -> list.map { if (it.key == key) it.copy(commandId = id) else it } }
-                ownSends += id
-                watch(key, id, pairingEpoch) { note ->
-                    cardBack()
-                    if (note != "Cancelled") model.refused(threadId, id, note, words.takeIf { wordsBack })
-                }
-            } catch (e: CancellationException) {
-                // Left the thread mid-send: not a failure to report.
-                throw e
-            } catch (e: Exception) {
-                locals.update { list -> list.filterNot { it.key == key } }
-                if (model.currentPairingEpoch == pairingEpoch) {
-                    model.report(e)
-                    onFailed(words)
-                }
-            }
-        }
+        // Not this, which would keep the whole page for as long as the Mac's asleep.
+        val closed = closed
+        val typed = { box ?: BoxWords<PickedPhoto>(onCard).takeIf { closed.get() } }
+        if (model.sendMessage(threadId, text, answers, photos, box?.text ?: onCard, typed, onSent, cardBack, onFailed)) scroll.toEnd()
+        else if (box != null) model.replyBox(threadId).putBack(box)
     }
+
+    private val closed = AtomicBoolean(false)
+    override fun onCleared() = closed.set(true)
 
     // Cards. A tapped answer spins until its card goes (the thread's row
     // moves on, or five seconds after it's done), and comes back with why if
@@ -301,23 +266,25 @@ class ThreadViewModel(private val model: AppModel, val threadId: String, at: Ope
     }
 
     /** The picked answers on the card of asks, with anything typed, as the Mac's one message. */
-    fun sendAsks(thread: PhoneThread, picks: Map<Int, Int>, extra: String = "", onFailed: (String) -> Unit = {}) {
+    fun sendAsks(thread: PhoneThread, picks: Map<Int, Int>, extra: String = "") {
         val asks = thread.asks ?: return
         val answers = AskAnswer.answers(asks, picks).map { it.second }
         if (answers.isEmpty() && extra.isBlank()) return
         val seq = thread.asksSeq
         answeredAsks.value = seq
         // Refused: the card comes back (unless another's been answered since).
-        val back = { answeredAsks.compareAndSet(seq, null); Unit }
-        send(AskAnswer.message(asks, picks, extra), answers, cardBack = back, onFailed = { back(); onFailed(extra) })
+        val answered = answeredAsks
+        val back = { answered.compareAndSet(seq, null); Unit }
+        send(AskAnswer.message(asks, picks, extra), answers, onCard = extra, cardBack = back, onFailed = back)
     }
 
     /** The ticked follow-ups, then a question about the ones asked about, as the Mac's one message. */
     fun sendFollowUps(followUps: List<String>, explain: List<String>, lastSeq: Int?) {
         if (followUps.isEmpty() && explain.isEmpty()) return
         answeredDone.value = lastSeq
-        val back = { answeredDone.compareAndSet(lastSeq, null); Unit }
-        send(AskAnswer.followUpMessage(followUps, explain = explain), cardBack = back, onFailed = { back() })
+        val answered = answeredDone
+        val back = { answered.compareAndSet(lastSeq, null); Unit }
+        send(AskAnswer.followUpMessage(followUps, explain = explain), cardBack = back, onFailed = back)
     }
 
     /**
@@ -377,86 +344,18 @@ class ThreadViewModel(private val model: AppModel, val threadId: String, at: Ope
     }
 
     /**
-     * Until the runner has it, then until it's done: [refused] gets the note
-     * of a send that failed, whether before the runner took it or after (a
-     * photo it couldn't fetch, the thread gone), as the iPhone's settle().
+     * While the page is up: each send in the waiting list that the app isn't
+     * following already (made before it last started, or on another phone) is
+     * from now on, page or no page. One the runner refuses says why and gives
+     * its words back, as one of this app's does (AppModel.sendMessage). A
+     * cancel ends as "Cancelled", which says nothing.
      */
-    private suspend fun watch(key: Long, commandId: String, pairingEpoch: Int, refused: (note: String?) -> Unit) {
-        val first = commandUntil(commandId, pairingEpoch) { it.state != CommandState.PENDING }
-        // The waiting list or the transcript has it by now.
-        if (first != null && first.state != CommandState.FAILED) delay(1500)
-        locals.update { list -> list.filterNot { it.key == key } }
-        val last = if (first?.state == CommandState.TAKEN) {
-            commandUntil(commandId, pairingEpoch) { it.state == CommandState.DONE || it.state == CommandState.FAILED }
-        } else first
-        if (last?.state == CommandState.FAILED) refused(last.note)
-    }
+    suspend fun followWaiting(): Nothing = waiting.collect { list -> list.forEach { model.followSend(threadId, it) } }
 
-    /** Sends from this page, which its own [watch] follows to the end. */
-    private val ownSends = HashSet<String>()
-    /** The waiting list last seen, and the pairing it was for (followWaiting). */
-    private var waitingSeen: Pair<Int, List<WaitingSend>>? = null
-
-    /**
-     * While the page is up: a send that leaves the waiting list is read once
-     * more for how it ended (the iPhone's followWaiting and settle). One the
-     * runner took and then refused says why and gives its words back. This
-     * is for sends no watch of this page follows: made before it opened (the
-     * thread left and opened again mid-send). A cancel from here ends as
-     * "Cancelled", which says nothing; one that lost the race to the runner
-     * is a refusal like any other.
-     */
-    suspend fun followWaiting(): Nothing {
-        waiting.collect { list ->
-            val pairingEpoch = model.currentPairingEpoch
-            val left = waitingSeen?.takeIf { it.first == pairingEpoch }?.second.orEmpty().filter { old ->
-                list.none { it.commandId == old.commandId } && old.commandId !in ownSends
-            }
-            waitingSeen = pairingEpoch to list
-            // On the page's own scope: the page going out of sight mid-read mustn't lose it.
-            for (send in left) viewModelScope.launch {
-                val status = commandUntil(send.commandId, pairingEpoch) { it.state == CommandState.DONE || it.state == CommandState.FAILED }
-                if (status?.state == CommandState.FAILED && status.note != "Cancelled") model.refused(threadId, send.commandId, status.note, send.text)
-            }
-        }
-    }
-
-    /** The command's first status that [until] takes, or null once it's gone, unpaired or unreadable. */
-    private suspend fun commandUntil(commandId: String, pairingEpoch: Int, until: (CommandStatus) -> Boolean): CommandStatus? = try {
-        model.backend.flatMapLatest { b ->
-            if (b == null || model.currentPairingEpoch != pairingEpoch) flowOf(null)
-            else b.command(commandId).retryWhen { cause, _ -> cause !is TransportError.Unauthorized && run { delay(2000); true } }
-        }.first { it == null || until(it) }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
-    }
-
-    val cancelling = MutableStateFlow<Set<String>>(emptySet())
+    val cancelling: StateFlow<Set<String>> = model.cancelling
 
     /** Takes a waiting message back; its words go back in the box. */
-    fun cancel(send: WaitingSend, giveBack: (String) -> Unit) {
-        val b = model.backend.value ?: return
-        if (send.commandId in cancelling.value) return
-        cancelling.update { it + send.commandId }
-        viewModelScope.launch {
-            try {
-                if (b.cancel(send.commandId)) {
-                    locals.update { list -> list.filterNot { it.commandId == send.commandId } }
-                    giveBack(send.text)
-                } else {
-                    model.note("Too late to cancel: it's already gone to the Mac.")
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                model.report(e)
-            } finally {
-                cancelling.update { it - send.commandId }
-            }
-        }
-    }
+    fun cancel(send: WaitingSend) = model.takeBack(threadId, send)
 
     companion object {
         const val FIRST_PAGE = 80

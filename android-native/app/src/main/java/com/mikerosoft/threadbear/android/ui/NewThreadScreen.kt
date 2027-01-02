@@ -65,6 +65,7 @@ import com.mikerosoft.threadbear.android.retryUpload
 import com.mikerosoft.threadbear.android.sent
 import com.mikerosoft.threadbear.android.upload
 import com.mikerosoft.threadbear.kit.BackendApi
+import com.mikerosoft.threadbear.kit.BoxWords
 import com.mikerosoft.threadbear.kit.NewThreadChoices
 import com.mikerosoft.threadbear.kit.NewThreadSettings
 import java.time.Instant
@@ -141,7 +142,8 @@ fun NewThreadScreen(close: () -> Unit) {
 
     LaunchedEffect(Unit) {
         if (retry != null) {
-            box.restore(retry.text, retry.photos)
+            box.clear()
+            box.putBack(BoxWords(retry.text, retry.photos))
             retry.photos.forEach(model::retryUpload)
         }
         withFrameNanos { }

@@ -11,6 +11,10 @@ import java.time.Instant
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Names a pairing in what's saved for it, without its token. */
+internal fun pairingOwner(url: String, token: String): String =
+    MessageDigest.getInstance("SHA-256").digest("$url\n$token".toByteArray()).joinToString("") { "%02x".format(it) }
+
 /** Private to this pairing. No backup, token, attachments or transcript. */
 internal class StartStore(context: Context) {
     private val file = AtomicFile(context.noBackupFilesDir.resolve("pending-starts.json"))
@@ -22,7 +26,7 @@ internal class StartStore(context: Context) {
     }
 
     fun load(url: String, token: String): Pair<List<PhoneRunner>, List<StartingThread>> {
-        owner = MessageDigest.getInstance("SHA-256").digest("$url\n$token".toByteArray()).joinToString("") { "%02x".format(it) }
+        owner = pairingOwner(url, token)
         val data = try { file.readFully() } catch (_: java.io.FileNotFoundException) { return emptyList<PhoneRunner>() to emptyList() }
         val root = JSONObject(String(data, Charsets.UTF_8))
         if (root.getString("owner") != owner) {

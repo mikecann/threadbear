@@ -99,17 +99,27 @@ import java.io.File
 import kotlinx.coroutines.delay
 
 /**
- * A composer's words and photos, kept with the screen's page (its nav
+ * New thread's words and photos, kept with the screen's page (its nav
  * entry): through a rotation, a theme or font change, and another page on
  * top, none of which used to keep the photos. Anything not sent is taken
  * back once the page goes. The words also outlive the app being ended in
  * the background, as before.
  */
 @Composable
-fun rememberPhotoBox(key: String = "photoBox"): PhotoBox {
+fun rememberPhotoBox(): PhotoBox {
     val model = LocalModel.current
-    val holder = viewModel(key = key) { PhotoBoxHolder(createSavedStateHandle()) }
+    val holder = viewModel(key = "photoBox") { PhotoBoxHolder(createSavedStateHandle()) }
     return remember(holder) { holder.box.apply { pasteRewrite = { model.threadReference(it) } } }
+}
+
+/**
+ * A thread's reply box, which is the app's (AppModel.replyBox): there again
+ * when the thread's next opened, and after the app's been ended.
+ */
+@Composable
+fun rememberReplyBox(threadId: String): PhotoBox {
+    val model = LocalModel.current
+    return remember(model, threadId) { model.replyBox(threadId).apply { pasteRewrite = { model.threadReference(it) } } }
 }
 
 class PhotoBoxHolder(handle: SavedStateHandle) : ViewModel() {
@@ -248,7 +258,8 @@ fun Composer(
                                 onClick = {
                                     // Still listening, it would type into the emptied box.
                                     dictation.stop()
-                                    onSend(message, box.photos.toList())
+                                    // As the box is now: a message that didn't go may have come back since it was drawn.
+                                    if (box.photosUp) onSend(box.message, box.photos.toList())
                                 },
                                 modifier = Modifier.size(40.dp).clip(CircleShape).background(signals.accent),
                             ) {

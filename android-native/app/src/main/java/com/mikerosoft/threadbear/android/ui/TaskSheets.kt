@@ -47,7 +47,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerosoft.threadbear.android.LocalModel
+import com.mikerosoft.threadbear.android.rememberPageWrite
 import com.mikerosoft.threadbear.kit.FlexibleDate
 import com.mikerosoft.threadbear.kit.PhoneTask
 import com.mikerosoft.threadbear.kit.PhoneTaskActivity
@@ -87,7 +87,6 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /** The server's comment limit (TASK_TEXT_MAX). */
 private const val COMMENT_MAX = 2000
@@ -328,35 +327,27 @@ private fun TaskActivity(runnerId: String, taskId: String) {
             delay(2000)
         }
     }
-    var comment by rememberSaveable { mutableStateOf("") }
-    var posting by remember { mutableStateOf(false) }
-    var refused by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    fun post() {
-        val b = backend ?: run { refused = "Not connected."; return }
-        posting = true
-        refused = null
-        scope.launch {
-            try {
-                b.commentTask(runnerId, taskId, comment)
-                comment = ""
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                refused = e.message ?: "Couldn't post that comment"
-            } finally {
-                posting = false
-            }
+    val posting = rememberPageWrite("comment:$taskId")
+    var comment by rememberSaveable { mutableStateOf(posting.left()) }
+    LaunchedEffect(posting.done) {
+        if (posting.done) {
+            comment = ""
+            posting.done = false
         }
+    }
+    fun post() {
+        val b = backend ?: run { posting.refused = "Not connected."; return }
+        val words = comment
+        posting.start("post the comment", words) { b.commentTask(runnerId, taskId, words) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
-            comment, { comment = it }, Modifier.fillMaxWidth(), readOnly = posting, maxLines = 8, shape = RoundedCornerShape(12.dp),
+            comment, { comment = it }, Modifier.fillMaxWidth(), readOnly = posting.going, maxLines = 8, shape = RoundedCornerShape(12.dp),
             placeholder = { Text("Add a comment") }, isError = comment.length > COMMENT_MAX,
             supportingText = if (comment.length > COMMENT_MAX) ({ Text("Keep the comment to 2,000 characters or fewer.") }) else null,
         )
-        refused?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalSignals.current.failed) }
-        if (comment.isNotBlank()) Pill("Post comment", ::post, spinning = posting, enabled = comment.length <= COMMENT_MAX)
+        posting.refused?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalSignals.current.failed) }
+        if (comment.isNotBlank()) Pill("Post comment", ::post, spinning = posting.going, enabled = comment.length <= COMMENT_MAX)
     }
     Column {
         SheetHeading("Activity")

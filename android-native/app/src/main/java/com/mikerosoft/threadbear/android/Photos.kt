@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import com.mikerosoft.threadbear.kit.BackendApi
+import com.mikerosoft.threadbear.kit.BoxWords
 import com.mikerosoft.threadbear.kit.InlinePictures
 import com.mikerosoft.threadbear.kit.PhoneVideoUpload
 import com.mikerosoft.threadbear.kit.PhotoPrep
@@ -817,11 +818,13 @@ class PhotoBox(val text: TextFieldState) {
         }
     }
 
-    /** New attachments as chips where the cursor is (the end, before it's been in the box), as many as still fit. */
-    fun insert(new: List<PickedPhoto>) {
-        val have = photos.size
-        val take = new.take(maxOf(0, PhotoPrep.MAX_PHOTOS - have))
-        if (take.isEmpty()) return
+    /**
+     * New attachments as chips where the cursor is (the end, before it's been
+     * in the box). Each had [room] when it was picked: a message that's come
+     * back since can take the box over the limit, which the server says on
+     * Send, rather than one going missing.
+     */
+    private fun insert(take: List<PickedPhoto>) {
         val words = words
         val selection = text.selection
         val result = InlinePictures.inserting(take.size, words, selection.min, selection.max - selection.min)
@@ -849,13 +852,17 @@ class PhotoBox(val text: TextFieldState) {
         text.clearText()
     }
 
-    /** Back as they were, after a send that didn't go. */
-    fun restore(typed: String, back: List<PickedPhoto>) {
-        photos.clear()
-        photos.addAll(back)
+    /** All that's in it, to keep or put back. */
+    val contents: BoxWords<PickedPhoto> get() = BoxWords(text.text.toString(), photos.toList())
+
+    /** Back from a send that didn't go, or from before the app was ended: under anything typed since, which keeps the cursor. */
+    fun putBack(words: BoxWords<PickedPhoto>) {
+        val typed = contents
+        val cursor = text.selection
+        photos.addAll(words.photos)
         text.edit {
-            replace(0, length, typed)
-            selection = TextRange(length)
+            replace(0, length, (typed + words).text)
+            selection = if (typed.isEmpty) TextRange(length) else TextRange(cursor.start.coerceAtMost(length), cursor.end.coerceAtMost(length))
         }
     }
 

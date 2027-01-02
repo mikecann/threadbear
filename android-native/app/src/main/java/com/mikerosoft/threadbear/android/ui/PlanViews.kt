@@ -130,12 +130,11 @@ fun PlanSheet(
     approving: Boolean,
     canSendBack: Boolean,
     goAhead: (String) -> Unit,
-    sendBack: (String, (Boolean) -> Unit) -> Unit,
+    sendBack: (String) -> Unit,
     close: () -> Unit,
 ) {
     val context = LocalContext.current
     var change by remember { mutableStateOf("") }
-    var sending by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     var approved by remember { mutableStateOf(false) }
     val typed = change.trim()
@@ -171,7 +170,7 @@ fun PlanSheet(
                         if (change.isEmpty()) Text(if (approvalId == null) "Ask for changes" else "What should change?",
                             style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
                         BasicTextField(
-                            change, { change = it }, enabled = !sending && !approving, maxLines = 5,
+                            change, { change = it }, enabled = !approving, maxLines = 5,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                             cursorBrush = SolidColor(LocalSignals.current.accent), modifier = Modifier.fillMaxWidth(),
                         )
@@ -181,13 +180,10 @@ fun PlanSheet(
                         Pill("Go ahead", { approved = true; goAhead(approvalId) }, Modifier.fillMaxWidth(), filled = true, spinning = approving)
                     } else {
                         Pill("Send back", {
-                            if (typed.isEmpty() || sending) return@Pill
-                            sending = true
-                            sendBack(typed) { ok ->
-                                sending = false
-                                if (ok) { change = ""; close() }
-                            }
-                        }, Modifier.fillMaxWidth(), filled = typed.isNotEmpty(), spinning = sending, enabled = typed.isNotEmpty())
+                            // A message like any other: it shows in the thread as it goes, and is back in the reply box if it doesn't.
+                            sendBack(typed)
+                            close()
+                        }, Modifier.fillMaxWidth(), filled = typed.isNotEmpty(), enabled = typed.isNotEmpty())
                     }
                 }
             }

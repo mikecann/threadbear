@@ -69,6 +69,7 @@ what the iPhone has.
 | NotifyMode, AppModel's runner order and offline line | `Settings.kt` | 5 |
 | AppModel's StartingThread (new threads on their way) | `Starting.kt` | 5 |
 | Profile.swift, AvatarMenu.swift's one change at a time (your picture and name) | `Profile.kt` (`ProfileKeeper`), drawn by the app's `AvatarMenu.kt` | 29 Dec |
+| MessageDrafts.swift (what's typed, or didn't go, kept by thread) | `Outbox.kt`, with the sends themselves; the boxes are the app's (`AppModel.replyBox`, `ReplyStore.kt`) | 9 |
 | PendingCommand.swift, PendingCommands.swift (a command sent and waited on, and its one watcher; shared/cases/pending-commands.json) | `PendingCommand.kt`, `PendingCommands.kt` | 6 |
 | DesignReviews.swift, ReviewDoodle.swift (the review, its draft and marks, and the doodles) | `DesignReviews.kt`, `ReviewDoodle.kt` | 8 |
 | The Mac's note_view.rs (a note's pill and box, from the runner's `noteCard` or its sentence; the wait line's and a schedule's pills) and rows/note.rs's `note_buttons` (Wake now; Should've shown me from API 156; the rest go to screens Android hasn't got) | `Notes.kt` (`NoteButton`), drawn by the app's `NotePills.kt` | 9 |
@@ -298,6 +299,21 @@ fails for good: it's never handed to a client without one, as that says it
 failed, keeps it and sends it later (`PhoneBackend.write`). What the app sends
 by itself (registering for notifications, which thread is open, letting go of a
 photo that wasn't sent) still may go later, as it should.
+
+A page's own work ends as it closes, so nothing the reader asked for runs on
+it. Messages are the app's (`Outbox`, kit; `AppModel.sendMessage`): one sent
+and left with Back goes all the same, and one that can't go, or that the runner
+refuses, comes back to its own thread's reply box, under anything typed since,
+with a note saying so if another page is in front. One that never went brings
+its photos back; one the runner refused, only its words. Each thread has one
+reply box, the app's too (`AppModel.replyBox`), so what's typed and not sent is
+there when the thread's next opened. Its words, and those of a message the
+server hasn't answered for, are saved on the phone (`ReplyStore`) for when
+Android ends the app; the next start puts them back and says which message may
+not have gone. Unpairing drops all of it. A task being saved and a comment
+being posted go on the same way (`PageWrite`). Before 2 Jan 2027 Back dropped a
+message still waiting for a connection and said nothing (F-Droid's reviewer
+found it).
 The model picker stays open after an effort or a login, so while that's being
 sent it takes no other tap, and fades after 0.3 seconds (`ThreadSettings`).
 Once the server has it the next tap goes on its own, and both show.

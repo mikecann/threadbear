@@ -92,7 +92,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mikerosoft.threadbear.android.AppModel
 import com.mikerosoft.threadbear.android.LocalModel
-import com.mikerosoft.threadbear.android.LocalSend
 import com.mikerosoft.threadbear.android.LocalSnackbar
 import com.mikerosoft.threadbear.android.knows
 import com.mikerosoft.threadbear.android.Push
@@ -105,7 +104,9 @@ import com.mikerosoft.threadbear.kit.BackendApi
 import com.mikerosoft.threadbear.kit.CarryOnOffer
 import com.mikerosoft.threadbear.kit.CarryOnRow
 import com.mikerosoft.threadbear.kit.DoneCardPicks
+import com.mikerosoft.threadbear.kit.BoxWords
 import com.mikerosoft.threadbear.kit.FindState
+import com.mikerosoft.threadbear.kit.LocalSend
 import com.mikerosoft.threadbear.kit.OpenAt
 import com.mikerosoft.threadbear.kit.PhoneRunner
 import com.mikerosoft.threadbear.kit.CardMentions
@@ -131,7 +132,6 @@ import com.mikerosoft.threadbear.kit.Turns
 import com.mikerosoft.threadbear.kit.WaitingSend
 import com.mikerosoft.threadbear.kit.WaitingSends
 import java.time.Instant
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
@@ -143,24 +143,14 @@ fun ThreadScreen(threadId: String, at: OpenAt?, back: () -> Unit, open: (String)
     val loaded by vm.loaded.collectAsStateWithLifecycle()
     val runners by model.runners.collectAsStateWithLifecycle()
     val accounts by model.accounts.collectAsStateWithLifecycle()
-    // The reply's words and photos (Composer.kt).
-    val box = rememberPhotoBox("photoBox:$threadId")
-    // Refused sends: this page checks those it didn't send itself (followWaiting)
-    // while it's in sight, as the other lists are (collectAsStateWithLifecycle),
-    // and takes back a refused one's words only while it's the page in front
-    // (resumed): one sliding out, or under another, stays started a while.
+    // The reply's words and photos (Composer.kt). One that can't go, or that the
+    // runner refuses, comes back to it by itself (AppModel.sendMessage).
+    val box = rememberReplyBox(threadId)
+    // Refused sends: this page finds those this app didn't send (followWaiting)
+    // while it's in sight, as the other lists are (collectAsStateWithLifecycle).
     val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(vm, life) {
         life.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { vm.followWaiting() }
-    }
-    LaunchedEffect(life) {
-        life.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-            model.refusedWords.collect { all ->
-                val words = all[threadId] ?: return@collect
-                model.refusedWords.update { it - threadId }
-                if (box.isEmpty) box.text.setTextAndPlaceCursorAtEnd(words)
-            }
-        }
     }
     val rawThread = (loaded as? Loaded.Here)?.detail?.thread
     val pending by model.commands.entries.collectAsStateWithLifecycle()
@@ -196,9 +186,19 @@ fun ThreadScreen(threadId: String, at: OpenAt?, back: () -> Unit, open: (String)
         }
     }
     // What's no touch or key: typed on the screen's keyboard or said, and leaving.
-    LaunchedEffect(vm, box) { snapshotFlow { box.text.text.toString() }.drop(1).collect { vm.scroll.touched() } }
+    LaunchedEffect(vm, box) {
+        snapshotFlow { box.text.text.toString() }.drop(1).collect {
+            vm.scroll.touched()
+            // The mic's last words, heard as the app went to the background.
+            if (!life.currentState.isAtLeast(Lifecycle.State.STARTED)) model.keepReplies()
+        }
+    }
     val activity = LocalActivity.current
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (activity?.isChangingConfigurations != true) vm.scroll.touched() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (activity?.isChangingConfigurations != true) vm.scroll.touched()
+        // Android can end the app from here on.
+        model.keepReplies()
+    }
     val pickerContext = thread?.let { model.modelPickerContext(it, runners, accounts) }
     val canChangeModel = model.canChangeThreadSettings
     CompositionLocalProvider(LocalPushThread provides push, LocalButtonThread provides threadId) {
@@ -238,17 +238,14 @@ fun ThreadScreen(threadId: String, at: OpenAt?, back: () -> Unit, open: (String)
                         // A second tap before Send hides: the box is empty by then.
                         if (box.isEmpty) return@send
                         // Cleared at once, as the message shows below as it goes;
-                        // a send that fails puts it all back if nothing's been typed since.
-                        val typed = box.text.text.toString()
+                        // one that fails, or that the runner refuses, comes back.
+                        val was = box.contents
                         box.clear()
-                        // Refused after it went: the words come back, as the iPhone's.
-                        vm.send(message, photos = photos, wordsBack = true) {
-                            if (box.isEmpty) box.restore(typed, photos) else photos.forEach { it.abandon() }
-                        }
+                        vm.send(message, photos = photos, box = was)
                     },
                     onStop = { model.stop(threadId) },
                     council = thread.council?.takeIf { thread.archivedAt == null },
-                    onCouncil = { press, failed -> vm.send(press.command, onFailed = { failed() }) },
+                    onCouncil = { press, failed -> vm.send(press.command, onFailed = failed) },
                 )
             }
         },
@@ -267,7 +264,7 @@ fun ThreadScreen(threadId: String, at: OpenAt?, back: () -> Unit, open: (String)
                 vm, at, l.detail.thread, l.detail.messages, inner, back, gate, openReview,
                 // An Out of note's Move to… opens the composer's own picker, when its chip would.
                 pickModel = if (pickerContext != null && canChangeModel) ({ keyboard?.hide(); pickerOpen = true }) else null,
-            ) { if (box.isEmpty) box.text.setTextAndPlaceCursorAtEnd(it) }
+            )
         }
     }
     }
@@ -472,7 +469,6 @@ private fun Transcript(
     gate: LinkGate,
     openReview: (String) -> Unit,
     pickModel: (() -> Unit)?,
-    giveBack: (String) -> Unit,
 ) {
     val model = LocalModel.current
     val extras = ThreadExtras.of(model, LocalContext.current)
@@ -654,7 +650,7 @@ private fun Transcript(
                         is Row_.Waiting -> WaitingMessageView(
                             WaitingSends.mirrored(row.send), row.send, offline, says = row.says,
                             cancelling = row.send.commandId in cancelling,
-                            cancel = { vm.cancel(row.send, giveBack) },
+                            cancel = { vm.cancel(row.send) },
                         )
                         is Row_.Pinned -> PinnedPicture(row.image)
                         is Row_.Item -> ItemView(
@@ -699,7 +695,7 @@ private fun Transcript(
                 approving = approvalId != null && approvalId in answering,
                 canSendBack = Plans.canSendBack(plan, pending, messages),
                 goAhead = { vm.respond(it, ApprovalOption.ALLOW) },
-                sendBack = { text, done -> vm.send(text, onSent = { done(true) }, onFailed = { done(false) }) },
+                sendBack = { vm.send(it, box = BoxWords(it)) },
             ) { planShown = null }
         }
     }

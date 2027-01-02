@@ -185,6 +185,15 @@ fun InboxScreen(
     val refreshScope = rememberCoroutineScope()
     val pullState = rememberPullToRefreshState()
 
+    // Opened with no connection: said, once it's had the time a good one takes.
+    val unreachable by produceState(false, connected) {
+        value = false
+        if (!connected) {
+            delay(UNREACHABLE_MS)
+            value = true
+        }
+    }
+
     LaunchedEffect(inbox) { inbox?.let { shell.inboxArrived(it) } }
     LaunchedEffect(counts) { shell.countsArrived(counts?.hibernating) }
 
@@ -247,6 +256,7 @@ fun InboxScreen(
         if (inbox == null && !searching && starting.isEmpty()) {
             Column(Modifier.padding(inner).fillMaxWidth()) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().height(1.dp), color = MaterialTheme.colorScheme.outline)
+                if (unreachable) UnreachableNote()
             }
             return@Scaffold
         }
@@ -281,6 +291,7 @@ fun InboxScreen(
         ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
             if (connected && offline != null) item(key = "offline") { OfflineNote(offline) }
+            if (inbox == null && unreachable) item(key = "unreachable") { UnreachableNote() }
             if (starting.any { it.isQueued(targets, now, connected) }) item(key = "queued") {
                 Text("Queued", Modifier.padding(start = 20.dp, top = 14.dp), style = MaterialTheme.typography.labelLarge)
             }
@@ -546,16 +557,21 @@ private fun Heading(title: String, count: Int, folded: Boolean, foldable: Boolea
     }
 }
 
+private const val UNREACHABLE_MS = 4_000L
+
+@Composable
+private fun UnreachableNote() = OfflineNote("Can't reach Threadbear's server", "Your threads show here once it can.", Line.CloudOff)
+
 /** "Mac offline since 10:42": anything sent meanwhile waits until it's back. */
 @Composable
-private fun OfflineNote(text: String) {
+private fun OfflineNote(text: String, then: String = "Anything you send waits until it's back.", icon: androidx.compose.ui.graphics.vector.ImageVector = Line.Moon) {
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Line.Moon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
             Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text("Anything you send waits until it's back.", style = MaterialTheme.typography.bodySmall, color = LocalSignals.current.faint,
+        Text(then, style = MaterialTheme.typography.bodySmall, color = LocalSignals.current.faint,
             modifier = Modifier.padding(start = 24.dp, top = 2.dp))
     }
 }
