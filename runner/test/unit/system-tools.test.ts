@@ -35,6 +35,7 @@ const KNOWN: Record<string, { everywhere: true } | { linux: string; files: strin
   '/usr/bin/sips': { linux: 'behind MAC; ImageMagick on Linux, or a plain card for a review page', files: ['images.ts', 'review-media.ts'] },
   '/usr/bin/qlmanage': { linux: 'behind MAC; rsvg-convert on Linux, or ffmpeg for a review clip', files: ['images.ts', 'review-media.ts'] },
   '/usr/sbin/system_profiler': { linux: 'behind a darwin check', files: ['machine.ts'] },
+  '/usr/sbin/scutil': { linux: "behind a darwin check: what a Mac's called, for tb plugin submit", files: ['plugin-submit.ts'] },
   '/usr/bin/vm_stat': { linux: 'behind a darwin check; /proc/meminfo on Linux', files: ['runner-stats.ts'] },
   '/usr/bin/sw_vers': { linux: 'behind a darwin check; /etc/os-release on Linux', files: ['runner-stats.ts'] },
   '/usr/sbin/ioreg': { linux: 'behind a darwin check', files: ['presence.ts'] },
