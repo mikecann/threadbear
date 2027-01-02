@@ -776,6 +776,7 @@ test('only you ask for these, and only what the app sends is taken', async () =>
   assert.deepEqual(got, [ID, [ID, 'w', 'd', []], [ID, 'w', 'd', ['git']]]);
   assert.throws(() => methods['plugins.look']!({}), /listing is required/);
   // Tried out only ever against this computer.
-  for (const at of [undefined, '', 'https://evil.example', 'http://127.0.0.1:80@evil.example', 'http://127.0.0.1.evil.example:80']) assert.equal(directoryBase(at), undefined);
+  for (const at of ['off', 'https://evil.example', 'http://127.0.0.1:80@evil.example', 'http://127.0.0.1.evil.example:80']) assert.equal(directoryBase(at), undefined);
   assert.equal(directoryBase('http://127.0.0.1:4100'), 'http://127.0.0.1:4100');
+  for (const at of [undefined, '']) assert.equal(directoryBase(at), 'https://raw.githubusercontent.com');
 });

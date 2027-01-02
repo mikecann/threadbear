@@ -24,12 +24,13 @@ const WAIT_MS = 3 * 24 * 60 * 60_000;
 const LISTED_MAX = 200;
 
 /**
- * Where the list and the plugins' files are fetched from. Nowhere yet: the
- * list's repo isn't there, and it'll be GitHub's own host for files. `tried`
- * is for trying it out, and only ever this computer.
+ * Where the list and the plugins' files are fetched from: GitHub's own host for
+ * files. `tried` is for trying it out, and only ever this computer: anything else
+ * there is nowhere, so nothing is fetched.
  */
 export function directoryBase(tried: string | undefined): string | undefined {
-  return tried && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(tried) ? tried : undefined;
+  if (!tried) return 'https://raw.githubusercontent.com';
+  return /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(tried) ? tried : undefined;
 }
 
 export type ListedPlugin = {

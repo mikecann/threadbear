@@ -2058,9 +2058,8 @@ your small model with each plugin's name and what it says it does, none from a p
 folder (`runner/src/plugin-finder.ts`). **Make it** makes `~/.threadbear/plugins`, and
 starts a thread that writes the plugin there and adds it to `~/.threadbear/plugins.json`.
 
-The page can also show plugins other people share, from a public list on GitHub. There's no
-such list yet, so nothing is fetched (`directoryBase` in `runner/src/plugin-directory.ts`).
-Once there is, opening the page gets the list from `raw.githubusercontent.com`, at most
+The page can also show plugins other people share, from [a public list on GitHub](https://github.com/mikecann/threadbear-plugins).
+Opening the page gets the list from `raw.githubusercontent.com` (`directoryBase` in `runner/src/plugin-directory.ts`), at most
 every ten minutes, and keeps it in `<home>/plugin-directory.json` and `<home>/plugin-blocked.json`. Opening one's page gets
 its files from there too, into `<home>/plugin-downloads/`. A link from the website to one that isn't in the list yet asks for the list
 again, at most once a minute, and one a link opened has its files fetched only when you press Turn on. While you have one, the list is
