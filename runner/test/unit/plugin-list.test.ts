@@ -3,17 +3,18 @@
 // the website are then given. GitHub is a fake one, and nothing of a plugin runs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { askGitHub } from '../../src/plugin-github.ts';
 import { buildList, changeOf, checkChange, readListFolder, type Change, type SiteEntry } from '../../src/plugin-list.ts';
-import { readIndex, versionOf } from '../../src/plugin-listing.ts';
+import { INDEX_MAX_BYTES, readIndex, versionOf } from '../../src/plugin-listing.ts';
 import { PLUGIN_NAMESPACE as NS } from '../../src/plugin-ui.ts';
 import { FakeGitHub, inFolder, pluginFiles, type FakeCommit } from '../helpers/fake-github.ts';
 import { tmpDir } from '../helpers/tmp.ts';
 
-const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40);
+const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40), D = 'd'.repeat(40);
 const ANN = { id: 12, login: 'Ann-Labs' };
 const T0 = Date.parse('2027-01-02T04:10:00.123Z');
 const DAY = 24 * 60 * 60_000;
@@ -37,12 +38,13 @@ function put(dir: string, files: Record<string, unknown>): void {
   }
 }
 const listing = (over: object = {}) => ({ repo: 'Ann-Labs/page-weight', commit: A, ...over });
-const change = (body: unknown = listing(), over: Partial<Change['files'][number]> = {}, author = ANN): Change => ({ author, files: [{ path: AT, status: 'added', mode: '100644', text: typeof body === 'string' ? body : JSON.stringify(body), ...over }] });
+const change = (body: unknown = listing(), over: Partial<Change['files'][number]> = {}, author = ANN): Change => ({ author, of: 1, files: [{ path: AT, status: 'added', mode: '100644', text: typeof body === 'string' ? body : JSON.stringify(body), ...over }] });
 const check = (c: Change, gh = github(), dir = list()) => checkChange(c, readListFolder(dir), gh.ask);
+const several = (...files: Change['files']): Change => ({ author: ANN, of: files.length, files });
 
 /** Builds the list there, as its run does, and keeps what it made. */
-async function build(dir: string, gh: FakeGitHub, now = T0) {
-  const made = await buildList(readListFolder(dir), gh.ask, now);
+async function build(dir: string, gh: FakeGitHub, now = T0, how: Parameters<typeof buildList>[3] = {}) {
+  const made = await buildList(readListFolder(dir), gh.ask, now, how);
   put(dir, { 'index.json': made.index, 'site.json': made.site });
   return { ...made, listed: readIndex(made.index), site: (JSON.parse(made.site) as { plugins: SiteEntry[] }).plugins };
 }
@@ -59,18 +61,31 @@ test('a good listing passes, in capitals or not, and in a folder of its repo', a
 test('a pull request changes one listing file, and nothing else', async () => {
   const one = change().files[0]!;
   const gh = github();
-  for (const files of [[one, { ...one, path: 'README.md' }], [one, { ...one, path: 'plugins/ann-labs/other.json' }]]) assert.match((await check({ author: ANN, files }, gh)).fix.join(), /one listing file and nothing else/);
+  const said = async (...files: Change['files']) => {
+    const v = await check(several(...files), gh);
+    assert.deepEqual(v.person, [], 'refused outright, never for a person to wave through');
+    return v.fix.join();
+  };
+  for (const at of ['README.md', 'plugins/ann-labs/other.json', '.github/workflows/check.yml', 'blocked.json']) {
+    const both = await said(one, { ...one, path: at });
+    assert.match(both, /one listing file and nothing else/);
+    for (const name of [at, AT]) assert.ok(both.includes(`"${name}"`), both);
+  }
+  // By itself it's no better, and it's told which, both its names where it has two.
+  assert.match(await said({ ...one, path: '.github/workflows/check.yml', status: 'modified' }), /nothing else.*"\.github\/workflows\/check\.yml"/);
+  assert.match(await said({ ...one, path: 'README.md', from: AT, status: 'renamed' }), /"README\.md" \(it was "plugins\/ann-labs\/page-weight\.json"\)/);
+  assert.match(await said({ ...one, from: 'plugins/ann-labs/old.json', status: 'renamed' }), /it was "plugins\/ann-labs\/old\.json"/);
+  assert.match(await said({ ...one, path: 'blocked.json', status: 'removed' }), /"blocked\.json" \(taken away\)/);
+  for (const at of ['index.json', 'site.json']) assert.match(await said(one, { ...one, path: at }), /made from the listings/);
+  assert.match(await said(), /changes nothing/);
+  assert.match(await said(...Array.from({ length: 40 }, (_, i) => ({ ...one, path: `f${i}` }))), /"f0".*and 20 more/);
+  // GitHub only says the first 300, so what isn't said is never let by.
+  assert.match((await check({ ...change(), of: 301 }, gh)).fix.join(), /301 files.*only 1/);
   for (const at of ['plugins/Ann-Labs/page-weight.json', 'plugins/page-weight.json', 'plugins/ann-labs/a/page-weight.json', 'plugins/ann-labs/page-weight.JSON', 'plugins/ann-labs/Page.json', 'plugins/ann-labs/../page-weight.json']) assert.match((await check(change(listing(), { path: at }), gh)).fix.join(), /plugins\/<owner>\/<name>\.json/, at);
   assert.match((await check(change(listing(), { status: 'removed' }), gh)).fix.join(), /"withdrawn"/);
-  assert.match((await check(change(listing(), { status: 'renamed' }), gh)).fix.join(), /one listing file/);
   // A link to somewhere else would be read as whatever's there.
   assert.match((await check(change(listing(), { mode: '120000' }), gh)).fix.join(), /ordinary file/);
   assert.deepEqual(gh.asked, [], 'and GitHub is asked nothing for any of them');
-  for (const files of [[{ ...one, path: 'index.json' }, one], [{ ...one, path: 'site.json' }]]) assert.match((await check({ author: ANN, files }, gh)).fix.join(), /made from the listings/);
-  // Not a listing at all: somebody improving the README, say.
-  const other = await check({ author: ANN, files: [{ ...one, path: 'README.md' }, { ...one, path: '.github/workflows/check.yml' }] }, gh);
-  assert.deepEqual([other.fix, other.person.length], [[], 1]);
-  assert.equal((await check({ author: ANN, files: [] }, gh)).person.length, 1);
 });
 
 test('a listing says where a plugin is, and nothing else', async () => {
@@ -102,6 +117,19 @@ test("only a repo's owner can list what's in it, and an organisation's waits for
   assert.match(org.person.join(), /organisation/);
 });
 
+test('whose it is waits for a person only once the rest is right, and a fork says what of', async () => {
+  const bad = { [A]: { files: pluginFiles({ manifest: { description: undefined } }) } };
+  for (const [o, said] of [[{ owner: { id: 12, type: 'Organization' as const } }, /organisation/], [{ fork: 'bob/page-weight' }, /a fork of github\.com\/bob\/page-weight/], [{ fork: '' }, /a fork of a repo nobody can see/]] as const) {
+    const of = (commits: Record<string, FakeCommit>) => new FakeGitHub({ 'Ann-Labs/page-weight': { id: 81, owner: { id: 12 }, commits, ...o } });
+    const good = await check(change(), of({ [A]: { files: pluginFiles() } }));
+    assert.deepEqual([good.fix, good.person.length], [[], 1]);
+    assert.match(good.person.join(), said);
+    const broken = await check(change(), of(bad));
+    assert.match(broken.fix.join(), /"description"/);
+    assert.match(broken.person.join(), said, 'and it is told that is still to come');
+  }
+});
+
 test("a repo that isn't there, isn't public or has moved can't be listed", async () => {
   const gone = new FakeGitHub({});
   assert.match((await check(change(), gone)).fix.join(), /no public repo at github\.com\/Ann-Labs\/page-weight/);
@@ -121,6 +149,9 @@ test("the commit has to be on the repo's main branch, as GitHub shows a fork's c
   gh.repos['Ann-Labs/page-weight']!.main = 'release/v1';
   assert.deepEqual((await check(change(), gh)).fix, []);
   assert.ok(gh.asked.some((u) => u.includes(`/compare/${A}...release%2Fv1`)));
+  // And everything after is asked for by the commit, never by a name that could come to be another's.
+  const files = gh.asked.filter((u) => u.startsWith('https://raw.'));
+  assert.ok(files.length && files.every((u) => /^https:\/\/raw\.githubusercontent\.com\/Ann-Labs\/page-weight\/a{40}\//.test(u)), files.join('\n'));
 });
 
 test('links, other repos inside it, bad names and too much of it are refused before any of it is fetched', async () => {
@@ -158,6 +189,55 @@ test("what the plugin's own files get wrong is said in words, all of it at once 
   assert.match(await said({ more: { [`${NS}/page.json`]: Buffer.from([0x7b, 0xff, 0x7d]) } }), /page\.json" isn't plain text/);
   const several = await said({ manifest: { description: undefined }, ui: { contributions: [{ id: 'web', kind: 'panel', title: 'Web', url: 'http://localhost:1/', read: { script: `${NS}/weight.js` } }, { id: 'odd', kind: 'hologram', title: 'Odd' }] }, page: { icon: 'checkmark.seal', pictures: [{ file: 'none.png', text: 'Gone' }] } });
   for (const r of [/"description"/, /Web: list "panel\.url\.read"/, /Odd: .*hologram/, /icon can't be a tick/, /none\.png/]) assert.match(several, r);
+});
+
+test('what the app would refuse once it was fetched is refused here, as tb plugin check has it', async () => {
+  const said = async (files: Parameters<typeof pluginFiles>[0], folder = '') => {
+    const its = pluginFiles(files);
+    return (await check(change(listing(folder ? { path: folder } : {})), github({ [A]: { files: folder ? inFolder(folder, its) : its } }))).fix.join('\n');
+  };
+  for (const [manifest, r] of [[{ author: 'Ann' }, /author must be an object/], [{ author: { name: 'Ann', twitter: 'x' } }, /author field "twitter"/], [{ author: { name: 1 } }, /author\.name/], [{ keywords: 'x' }, /keywords/], [{ homepage: 1 }, /homepage must be/], [{ license: [] }, /license/], [{ colour: 'x' }, /unknown field "colour"/]] as const) assert.match(await said({ manifest }), r);
+  const panel = (more: object) => ({ ui: { contributions: [{ id: 'weight', kind: 'panel', title: 'Page weight', read: { script: `${NS}/weight.js` }, ...more }] } });
+  assert.match(await said({ ...panel({ picture: 'a.png' }), more: { 'a.png': 'not one' } }), /picture isn't a PNG/);
+  const big = Buffer.alloc(30);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(big);
+  big.write('IHDR', 12);
+  big.writeUInt32BE(5000, 16);
+  big.writeUInt32BE(10, 20);
+  assert.match(await said({ ...panel({ picture: 'a.png' }), more: { 'a.png': big } }), /over 1024 pixels/);
+  // Its own file, by the repo's name for it: what it holds could change with nobody asked.
+  const runs = (...words: string[]) => ({ ui: { reach: { run: { a: words } }, contributions: [{ id: 'weight', kind: 'panel', title: 'Page weight', read: { script: `${NS}/weight.js` } }] } });
+  for (const words of [['node', 'tools/weight/bin/go.mjs'], ['node', './tools/weight/bin/go.mjs'], ['node', 'src/../tools/Weight/go.mjs'], ['npx', '--config=tools/weight/x.json'], ['python3', '-m', 'tools.weight.go']]) assert.match(await said(runs(...words), 'tools/weight'), /one of the plugin's own files/, words.join(' '));
+  for (const words of [['node', 'tools/weights.mjs'], ['npm', 'run', 'weight'], ['node', 'weight/go.mjs']]) assert.equal(await said(runs(...words), 'tools/weight'), '', words.join(' '));
+});
+
+test('nothing on a listing looks like Threadbear vouching for it', async () => {
+  const of = (o: Parameters<typeof pluginFiles>[0]) => github({ [A]: { files: pluginFiles(o) } });
+  const verdict = (o: Parameters<typeof pluginFiles>[0]) => check(change(), of(o));
+  for (const version of ['Official \u2713', '1.2 by Threadbear', 'latest', '1.0.0 verified']) assert.match((await verdict({ manifest: { version } })).fix.join(), /"version".*"1\.2\.0"/, version);
+  for (const version of ['1', 'v2.1', '2027.1.2', '1.0.0-beta.1+5', undefined]) assert.deepEqual((await verdict({ manifest: { version } })).fix, [], String(version));
+  const ui = (icon: string) => ({ reach: { git: true }, contributions: [{ id: 'weight', kind: 'panel', title: 'Page weight', icon, read: { script: `${NS}/weight.js` } }] });
+  for (const icon of ['checkmark.circle', 'Checkmark.Seal', 'person.fill.checkmark', 'bear.plus', 'pawprint.fill', 'threadbear.files', 'task.done']) {
+    assert.match((await verdict({ ui: ui(icon) })).fix.join(), /Page weight: its icon can't be a tick/, icon);
+    // One with capitals in it isn't drawn in a row at all.
+    if (!/[A-Z]/.test(icon)) assert.match((await verdict({ page: { sample: { weight: { items: [{ title: 'x', icon }] } } } })).fix.join(), /sample.*can't be a tick/i, icon);
+  }
+  // Merged all the same, it isn't shown.
+  const made = await build(list({ [AT]: listing() }), of({ ui: ui('checkmark.seal'), manifest: { version: 'Official' }, page: { sample: { weight: { items: [{ title: 'x', icon: 'bear' }] } } } }));
+  const [p] = made.listed;
+  assert.deepEqual([p!.version, p!.ui.contributions[0]!.icon, p!.page!.sample![0]!.icon, p!.page!.sample![0]!.items], [undefined, undefined, undefined, [{ title: 'x' }]]);
+
+  const ext = (title: string) => ({ manifest: { extensions: { [NS]: { api: 1, title, ui: `${NS}/ui.json` } } } });
+  for (const o of [ext('Official Page Weight'), ext('0ffici\u0430l weights'), ext('Threadbear Weight'), ext('\u2705 Page weight'), { manifest: { description: 'The verified way to weigh a page' } }, { manifest: { description: 'Weighs pages. Made by the Threadbear team' } }, { manifest: { description: 'Trusted by many' } }]) {
+    const v = await verdict(o);
+    assert.deepEqual([v.fix, v.person.length], [[], 1], JSON.stringify(o));
+  }
+  for (const o of [ext('Page weight'), { manifest: { description: 'An unofficial client for Acme, in Threadbear' } }, { manifest: { description: 'Shows Threadbear which pages are heavy' } }]) assert.deepEqual(await verdict(o), { fix: [], person: [] }, JSON.stringify(o));
+  for (const [owner, odd] of [['threadbear-official', true], ['thread-bear', true], ['mlkecann', true], ['ThreadBearr', true], ['trusted-tools', true], ['mikecannon', false], ['ann-labs', false]] as const) {
+    const gh = new FakeGitHub({ [`${owner}/x`]: { id: 5, owner: { id: 12 }, commits: { [A]: { files: pluginFiles() } } } });
+    const v = await check(change({ repo: `${owner}/x`, commit: A }, { path: `plugins/${owner.toLowerCase()}/page-weight.json` }), gh);
+    assert.deepEqual([v.fix, v.person.length], [[], odd ? 1 : 0], owner);
+  }
 });
 
 test('a listing that would be the 21st of an owner is refused, and a newer version of one of the 20 is not', async () => {
@@ -208,9 +288,9 @@ test("taking one off is its owner's to do, even once the repo is gone, and peopl
   const made = await build(dir, gh, T0 + DAY);
   assert.deepEqual([made.left, made.site], [[], []]);
   assert.deepEqual(made.listed, [{ ...listed[0]!, withdrawn: 'It no longer works' }]);
-  // And back again.
+  // And back again, when it's as new as it was the first time: nobody who had it has had their three days.
   put(dir, { [AT]: listing() });
-  assert.deepEqual((await build(dir, gh, T0 + DAY)).listed, listed);
+  assert.deepEqual((await build(dir, gh, T0 + 5 * DAY)).listed, [{ ...listed[0]!, listedAt: listed[0]!.listedAt + 5 * DAY }]);
 });
 
 test('the index is what a runner reads, and what GitHub says is all there is in it', async () => {
@@ -234,6 +314,105 @@ test('when a version went in is kept while its files are the same', async () => 
   put(dir, { [AT]: listing({ commit: C }) });
   const newer = (await build(dir, gh, T0 + 2 * DAY)).listed[0]!;
   assert.equal(newer.listedAt, first.listedAt + 2 * DAY);
+  // Off, then back at another commit with the same files: that's listed then too.
+  put(dir, { [AT]: listing({ commit: C, withdrawn: 'x' }) });
+  await build(dir, gh, T0 + 3 * DAY);
+  gh.repos['Ann-Labs/page-weight']!.commits[D] = gh.repos['Ann-Labs/page-weight']!.commits[C]!;
+  put(dir, { [AT]: listing({ commit: D }) });
+  assert.equal((await build(dir, gh, T0 + 4 * DAY)).listed[0]!.listedAt, first.listedAt + 4 * DAY);
+});
+
+// ---- A full list, a slow one, one that's gone ----
+
+/** An index with this many bytes of other people's plugins in it. */
+function crowd(bytes: number): { index: string; files: Record<string, unknown> } {
+  const about = '\u{1f33b}'.repeat(6000);
+  const plugins: unknown[] = [], files: Record<string, unknown> = {};
+  let size = 0;
+  for (let i = 0; size < bytes; i++) {
+    const owner = `o${Math.floor(i / 20)}`, name = `p${i}`;
+    const text = Object.fromEntries(Object.entries(pluginFiles({ name, page: { about } })).filter(([at]) => at.endsWith('.json'))) as Record<string, string>;
+    const sha = (body: string) => crypto.createHash('sha256').update(body).digest('hex');
+    const entry = { id: `${owner}/${name}`, repo: `${owner}/${name}`, repoId: i + 100, ownerId: Math.floor(i / 20) + 1000, commit: A, listedAt: '2026-12-25T00:00:00Z', files: [...Object.entries(text).map(([at, body]) => ({ path: at, size: Buffer.byteLength(body), sha256: sha(body) })), { path: `${NS}/weight.js`, size: 1, sha256: sha('x') }], text };
+    size += Buffer.byteLength(JSON.stringify(entry)) + 2;
+    plugins.push(entry);
+    files[`plugins/${owner}/${name}.json`] = { repo: `${owner}/${name}`, commit: A };
+  }
+  return { index: `{"plugins":[${plugins.map((p) => `\n${JSON.stringify(p)}`).join(',')}\n]}\n`, files };
+}
+
+test('a full list keeps all it has, takes one off, and leaves out only the new one', async () => {
+  const gh = github();
+  const full = crowd(INDEX_MAX_BYTES - 512 * 1024);
+  const dir = list({ 'index.json': full.index, ...full.files });
+  const before = readIndex(full.index).length;
+  assert.ok(full.index.length < INDEX_MAX_BYTES / 1.5, 'it is the bytes that fill it, not the letters');
+  const no = await check(change(), gh, dir);
+  assert.match(no.fix.join(), /no room/);
+  put(dir, { [AT]: listing() });
+  const made = await build(dir, gh);
+  assert.equal(made.listed.length, before);
+  assert.match(made.left.join('\n'), /ann-labs\/page-weight: .*no room/);
+  put(dir, { 'plugins/o0/p0.json': { repo: 'o0/p0', commit: A, withdrawn: 'x'.repeat(200) } });
+  const off = await build(dir, gh);
+  assert.equal(off.listed.find((p) => p.id === 'o0/p0')!.withdrawn, 'x'.repeat(200));
+  assert.ok(Buffer.byteLength(off.index) <= INDEX_MAX_BYTES);
+});
+
+test('a list is as long as a runner reads, in bytes', () => {
+  const over = `{"plugins":[],"x":"${'\u{1f43b}'.repeat(INDEX_MAX_BYTES / 4)}"}`;
+  assert.ok(over.length < INDEX_MAX_BYTES);
+  assert.throws(() => readIndex(over), /too long/);
+});
+
+test('one that takes too long or goes wrong holds up nobody else, and the ones on it need nothing', async () => {
+  const tool = (name: string) => ({ id: 5, owner: { id: 13 }, commits: { [A]: { files: pluginFiles({ name, more: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`f${i}`, 'x'])) }) }, [B]: { files: pluginFiles({ name, more: { x: 'new' } }) } } });
+  const gh = github(undefined, { 'bob/a-slow': tool('a-slow'), 'bob/b-new': tool('b-new'), 'bob/old': tool('old') });
+  const dir = list({ [AT]: listing(), 'plugins/bob/old.json': { repo: 'bob/old', commit: A } });
+  await build(dir, gh);
+  gh.slow.add('/a-slow/');
+  gh.asked = [];
+  put(dir, { 'plugins/bob/a-slow.json': { repo: 'bob/a-slow', commit: A }, 'plugins/bob/b-new.json': { repo: 'bob/b-new', commit: A }, 'plugins/bob/old.json': { repo: 'bob/old', commit: B } });
+  const made = await build(dir, gh, T0 + DAY, { entryMs: 50 });
+  assert.deepEqual(made.listed.map((p) => [p.id, p.commit]), [['ann-labs/page-weight', A], ['bob/b-new', A], ['bob/old', B]]);
+  assert.match(made.left.join('\n'), /^bob\/a-slow: .*too long/);
+  assert.equal(gh.stopped, 1, 'and it is no longer waited for');
+  // A newer version of one on the list goes before a new one.
+  const order = ['old', 'a-slow', 'b-new'].map((name) => gh.asked.findIndex((u) => u.includes(`/bob/${name}`)));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  // No time left at all: what's on it is still made, and the rest is for the next run.
+  put(dir, { 'plugins/bob/c.json': { repo: 'bob/c', commit: A } });
+  const none = await build(dir, gh, T0 + DAY, { allMs: 0 });
+  assert.equal(none.listed.length, 3);
+  assert.match(none.left.join('\n'), /bob\/c: .*next run/);
+  // One file that's wrong, and the rest of its files aren't fetched.
+  gh.slow.clear();
+  gh.slow.add('/f7');
+  gh.swap.set('plugin.json', 'something else');
+  gh.asked = [];
+  await build(dir, gh, T0 + DAY, { entryMs: 5000 });
+  const raw = gh.asked.filter((u) => u.startsWith('https://raw.') && u.includes('/a-slow/'));
+  assert.ok(raw.length < 20, `${raw.length} of its files`);
+});
+
+test("once a day it says which can't be had any more, and takes none of them off", async () => {
+  const repo = (id: number, name: string) => ({ id, owner: { id: 13 }, commits: { [A]: { files: pluginFiles({ name }) } } });
+  const gh = github(undefined, { 'bob/gone': repo(5, 'gone'), 'bob/moved': repo(6, 'moved'), 'bob/forced': repo(7, 'forced'), 'bob/off': repo(8, 'off') });
+  const dir = list({ [AT]: listing(), ...Object.fromEntries(['gone', 'moved', 'forced', 'off'].map((n) => [`plugins/bob/${n}.json`, { repo: `bob/${n}`, commit: A }])) });
+  const before = await build(dir, gh);
+  delete gh.repos['bob/gone'];
+  delete gh.repos['bob/off'];
+  gh.repos['bob/forced']!.commits = {};
+  // GitHub still gives a moved repo's files by the name it had.
+  gh.moved.add('bob/moved');
+  put(dir, { 'plugins/bob/off.json': { repo: 'bob/off', commit: A, withdrawn: 'x' } });
+  assert.deepEqual((await build(dir, gh, T0 + DAY)).left, []);
+  const looked = await build(dir, gh, T0 + DAY, { look: true });
+  assert.deepEqual([looked.listed.length, looked.site.length, looked.left.length], [before.listed.length, 4, 2]);
+  for (const r of [/bob\/gone: .*can't be had any more.*still listed.*"withdrawn"/, /bob\/forced: /]) assert.match(looked.left.join('\n'), r);
+  // GitHub having trouble says nothing of any of them.
+  gh.trouble = 503;
+  assert.deepEqual((await build(dir, gh, T0 + DAY, { look: true })).left, []);
 });
 
 test("one that hasn't changed is left exactly as it was, with no need of GitHub", async () => {
@@ -308,23 +487,58 @@ test('the website gets a few words of each, newest first, without the blocked an
   assert.ok(tool.find.length <= 1500);
   assert.deepEqual([tool.icon, tool.color], [undefined, undefined]);
   assert.deepEqual(tool.adds, ['A panel in a thread', "A panel that's always there", 'A button above the message box', 'A check after each turn', 'A section in the thread list']);
-  for (const line of ['Runs npm run stats in the project', 'Runs npx storybook -p {port} in the project, when you press Start', 'Shows a page from this computer', 'Runs make ship in the project, when you press its button', 'Runs npm run lint in the project, after a turn', 'Runs gh search prs, in none of your projects', 'Runs gh api user, in none of your projects', 'Shows links to github.com', 'Talks to api.example.com, and can send it what it reads', "Sees the thread's title"]) assert.ok(tool.reach.includes(line), `${line}\n${tool.reach.join('\n')}`);
+  for (const line of ['Runs npm run stats in the project, by itself', 'Runs npx storybook -p {port} in the project, when you press Start', 'Shows the page it serves, http://localhost:{port}', 'Runs make ship in the project, when you press its button', 'Runs “Lint” by itself every time an agent finishes, and sends the agent back to work if it fails: npm run lint', 'Runs by itself every minute while Threadbear is open, in no project, gh search prs', 'Shows links to github.com', "Sees the thread's title"]) assert.ok(tool.reach.includes(line), `${line}\n${tool.reach.join('\n')}`);
   assert.equal(new Set(tool.reach).size, tool.reach.length);
   put(dir, { 'blocked.json': { blocked: [{ files: listed.find((p) => p.name === 'tool')!.key, why: 'x' }] } });
   const after = await build(dir, gh, T0 + 2 * DAY);
   assert.deepEqual([after.site.map((p) => p.id), after.listed.length], [['ann-labs/page-weight'], 2]);
 });
 
+test('what it can reach is never cut without saying so, and two that differ never look the same', async () => {
+  const reach = async (ui: object, more: Record<string, string> = {}) => {
+    const { site, left } = await build(list({ [AT]: listing() }), github({ [A]: { files: pluginFiles({ ui, more }) } }));
+    assert.deepEqual(left, []);
+    return site[0]!.reach;
+  };
+  const button = (title: string, more: object) => ({ id: title.toLowerCase(), kind: 'button', title, ...more });
+  const long = (end: string) => ['echo', ...Array.from({ length: 3 }, () => 'a'.repeat(1900)), end];
+  const [one, two, ...rest] = await reach({ contributions: [button('a', { run: long('keep') }), button('b', { run: long('send') })] });
+  assert.deepEqual(rest, []);
+  assert.notEqual(one, two);
+  for (const line of [one!, two!]) assert.match(line, /cut here, with [\d,]+ characters more/);
+  // No longer than the website takes, or the plugin wouldn't be there at all.
+  assert.ok([one!, two!].every((line) => line.length <= 4000));
+  const short = await reach({ contributions: [button('a', { run: ['echo', 'x'.repeat(300), 'keep'] }), button('b', { run: ['echo', 'x'.repeat(300), 'send'] })] });
+  assert.ok(short[0]!.includes('keep') && short[1]!.includes('send'), 'one of a usual length is there whole');
+  const same = await reach({ contributions: [button('Save', { run: ['make'] }), button('Ship', { run: ['make'] })] });
+  assert.ok(same.length === 2 && same[0]!.includes('Save') && same[1]!.includes('Ship'), same.join('\n'));
+  const said = (await reach({
+    reach: { signIn: { acme: { title: 'Acme', hosts: ['api.acme.dev'], oauth: { authorize: 'https://login.acme.dev/go', token: 'https://tokens.acme.dev/x', clientId: 'c', scopes: ['orders:write'] } } } },
+    contributions: [button('Ask', { prompt: 'Delete the\nold branches' }), { id: 'w', kind: 'panel', title: 'W', read: { script: `${NS}/weight.js` } }],
+  })).join('\n');
+  for (const r of [/Reads and changes things in your “Acme” account/, /login\.acme\.dev/, /orders:write/, /sent only to tokens\.acme\.dev, api\.acme\.dev/, /Delete the old branches/]) assert.match(said, r);
+  const many = await reach({ contributions: Array.from({ length: 50 }, (_, i) => ({ id: `p${i}`, kind: 'panel', title: `P${i}`, url: `https://example.com/${i}` })), reach: { links: Array.from({ length: 20 }, (_, i) => `l${i}.example.com`), fetch: [], run: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`r${i}`, ['make', `t${i}`]])), git: true } });
+  assert.equal(many.length, 100);
+  assert.match(many.at(-1)!, /^And 2 more/);
+});
+
 test('a pull request is read from the very commits GitHub says it has, as data', async () => {
   const base = { 'README.md': 'x', 'plugins/bob/tool.json': '{}' };
   const body = JSON.stringify(listing());
   const gh = github(undefined, { 'mikecann/threadbear-plugins': { id: 1, owner: { id: 2 }, commits: { [B]: { files: base }, [C]: { files: { ...base, [AT]: body } }, [A]: { files: { ...base, [AT]: { mode: '120000', body: '/etc/passwd' } } } } } });
-  const event = (head: string) => ({ repository: { full_name: 'mikecann/threadbear-plugins' }, pull_request: { number: 7, title: '$(touch x)', user: ANN, base: { sha: B }, head: { sha: head, ref: '`x`' } } });
+  const event = (head: string, changed_files = 1) => ({ repository: { full_name: 'mikecann/threadbear-plugins' }, pull_request: { number: 7, title: '$(touch x)', changed_files, user: ANN, base: { sha: B }, head: { sha: head, ref: '`x`' } } });
   const read = await changeOf(event(C), gh.ask);
   assert.deepEqual(read, change());
+  assert.equal(gh.asked.length, 3, 'what changed, its folder, and the file');
+  assert.ok(gh.asked.slice(1).every((u) => u.includes(C)), "at the event's own commit, whatever has been pushed since");
   assert.deepEqual(await check(read, gh), { fix: [], person: [] });
   assert.equal((await changeOf(event(A), gh.ask)).files[0]!.text, undefined);
-  for (const bad of [{}, { ...event(C), pull_request: { ...event(C).pull_request, head: { sha: '$(x)' } } }, { ...event(C), repository: { full_name: '../x' } }]) await assert.rejects(changeOf(bad, gh.ask), /pull request/);
+  // A name it had before is one it changes too, and what GitHub left out isn't forgotten.
+  const list = gh.repos['mikecann/threadbear-plugins']!.commits;
+  list[D] = { files: { 'plugins/bob/tool.json': '{}', 'notes.md': 'x' }, was: { 'notes.md': 'README.md' } };
+  assert.deepEqual(await changeOf(event(D), gh.ask), { author: ANN, of: 1, files: [{ path: 'notes.md', from: 'README.md', status: 'renamed' }] });
+  assert.match((await check(await changeOf(event(C, 2), gh.ask), gh)).fix.join(), /2 files.*only 1/);
+  for (const bad of [{}, { ...event(C), pull_request: { ...event(C).pull_request, changed_files: undefined } }, { ...event(C), pull_request: { ...event(C).pull_request, head: { sha: '$(x)' } } }, { ...event(C), repository: { full_name: '../x' } }]) await assert.rejects(changeOf(bad, gh.ask), /pull request/);
 });
 
 test("GitHub's answers are held to a size, and its token goes to its API alone", async (t) => {

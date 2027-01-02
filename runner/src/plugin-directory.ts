@@ -9,10 +9,9 @@ import { addsOf } from './agent-plugins.ts';
 import { atomicWriteFileSync } from './fsutil.ts';
 import type { Logger } from './log.ts';
 import { PluginDownloads, fetchBytes, type FetchBytes } from './plugin-downloads.ts';
-import { LIST_REPO, listingUrl, readBlocked, readIndex, type Blocked, type Listing } from './plugin-listing.ts';
+import { INDEX_MAX_BYTES, LIST_REPO, listingUrl, readBlocked, readIndex, type Blocked, type Listing } from './plugin-listing.ts';
 import { ErrorCode, RpcError } from './protocol.ts';
 
-const INDEX_MAX_BYTES = 8 * 1024 * 1024;
 const BLOCKED_MAX_BYTES = 1024 * 1024;
 const INDEX_TIMEOUT_MS = 20_000;
 /** How long the list is used before the page asks for it again. */

@@ -17,6 +17,7 @@ import { ErrorCode, RpcError } from './protocol.ts';
 import { LIVE_MIN_MS, PLUGIN_NAMESPACE, PLUGIN_SCHEMA_V1, SCRIPT_RE, afterWhat, commandsOf, every, namesOwnFile, newReach, parsePluginUi, plainNames, portIsRead, shownLine, waitsForStart, whereAdded, type PluginContribution, type PluginReach, type PluginUi } from './plugin-ui.ts';
 import type { AppPanel } from './plugin-app-panels.ts';
 import { listingUrl, type Listing } from './plugin-listing.ts';
+import { manifestIgnored, manifestProblem } from './plugin-manifest.ts';
 import { readPluginPage, type PluginPage } from './plugin-page.ts';
 import { isInside } from './patches.ts';
 import { pluginRepo, type PluginRepo } from './plugin-repo.ts';
@@ -33,11 +34,6 @@ const PLUGIN_NAME_RE = /^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 const SKILL_NAME_RE = /^(?!.*--)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const CWD_PATTERN = /^(?:\.\/|\$\{PLUGIN_ROOT\}(?:\/|$)|\$\{PLUGIN_DATA\}(?:\/|$))/;
 
-const ALLOWED_PLUGIN_KEYS = new Set([
-  '$schema', 'name', 'version', 'description', 'author',
-  'homepage', 'repository', 'license', 'keywords', 'extensions',
-]);
-const ALLOWED_AUTHOR_KEYS = new Set(['name', 'email', 'url']);
 const ALLOWED_MCP_ROOT_KEYS = new Set(['$schema', 'mcpServers']);
 const ALLOWED_STDIO_KEYS = new Set(['type', 'command', 'args', 'env', 'cwd']);
 const ALLOWED_REMOTE_KEYS = new Set(['type', 'url', 'headers']);
@@ -814,10 +810,7 @@ export function loadAgentPlugin(dir: string, pluginDataDir: string, opts: Plugin
   }
   if (!isPlainObject(manifest)) return fail('plugin.json must contain a JSON object.');
 
-  // Unknown top-level fields are non-fatal (§5.2): report and ignore.
-  for (const key of Object.keys(manifest)) {
-    if (!ALLOWED_PLUGIN_KEYS.has(key)) warnings.push(`plugin.json: ignored unknown field "${key}"`);
-  }
+  warnings.push(...manifestIgnored(manifest));
 
   if (manifest.$schema !== PLUGIN_SCHEMA_V1) {
     return fail(`Unsupported or missing plugin.json $schema (expected "${PLUGIN_SCHEMA_V1}").`);
@@ -826,33 +819,9 @@ export function loadAgentPlugin(dir: string, pluginDataDir: string, opts: Plugin
   if (typeof name !== 'string' || name.length < 1 || name.length > 64 || !PLUGIN_NAME_RE.test(name)) {
     return fail('plugin.json: name must be 1 to 64 lowercase letters, numbers, hyphens or periods, starting and ending with a letter or number.');
   }
-  for (const f of ['version', 'description', 'homepage', 'repository', 'license'] as const) {
-    if (manifest[f] !== undefined && typeof manifest[f] !== 'string') {
-      return fail(`plugin.json: ${f} must be a string.`);
-    }
-  }
-  if (manifest.author !== undefined) {
-    if (!isPlainObject(manifest.author)) return fail('plugin.json: author must be an object.');
-    for (const [k, v] of Object.entries(manifest.author)) {
-      if (!ALLOWED_AUTHOR_KEYS.has(k)) return fail(`plugin.json: unknown author field "${k}".`);
-      if (typeof v !== 'string') return fail(`plugin.json: author.${k} must be a string.`);
-    }
-  }
-  if (manifest.keywords !== undefined) {
-    if (!Array.isArray(manifest.keywords) || !manifest.keywords.every((k) => typeof k === 'string')) {
-      return fail('plugin.json: keywords must be an array of strings.');
-    }
-  }
-  if (manifest.extensions !== undefined) {
-    if (!isPlainObject(manifest.extensions)) {
-      // Non-fatal (§8.1): report and ignore.
-      warnings.push('plugin.json: ignored non-object extensions field');
-    } else {
-      for (const ns of Object.keys(manifest.extensions).sort()) {
-        if (ns !== PLUGIN_NAMESPACE) ignoredExtensions.push(ns);
-      }
-    }
-  }
+  const wrong = manifestProblem(manifest);
+  if (wrong) return fail(wrong);
+  if (isPlainObject(manifest.extensions)) ignoredExtensions.push(...Object.keys(manifest.extensions).filter((ns) => ns !== PLUGIN_NAMESPACE).sort());
   const section = isPlainObject(manifest.extensions) && Object.hasOwn(manifest.extensions, PLUGIN_NAMESPACE) ? manifest.extensions[PLUGIN_NAMESPACE] : undefined;
   const title = isPlainObject(section) ? shownLine(section.title, 60) : undefined;
   // The very bytes it was read from, for the digest. Never what's made of them:

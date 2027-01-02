@@ -6,9 +6,10 @@
 //   node runner/scripts/plugin-list.ts check <the list's folder> <the event's file>
 //     Whether a pull request can go in. 0: yes. 1: there's something for whoever
 //     sent it to put right. 2: a person has to look at it. 3: GitHub couldn't be asked.
-//   node runner/scripts/plugin-list.ts build <the list's folder>
+//   node runner/scripts/plugin-list.ts build <the list's folder> [look]
 //     Writes index.json and site.json there. 0: done. 1: it couldn't, and wrote
-//     neither. 2: done, and something was left out or is as it was before.
+//     neither. 2: done, and something was left out or is as it was before. `look`
+//     also asks whether what's on it can still be had, and 2 is for that as well.
 //
 // GITHUB_TOKEN, if it's set, is only for asking GitHub more often.
 import fs from 'node:fs';
@@ -32,6 +33,8 @@ async function check(dir: string, eventFile: string): Promise<number> {
   if (fix.length) {
     console.log('To put right, in the plugin or its listing, before this can go in:');
     for (const line of fix) say('error', line);
+    if (person.length) console.log('And then a person has to look at it:');
+    for (const line of person) say('warning', line);
     return 1;
   }
   if (person.length) {
@@ -43,8 +46,8 @@ async function check(dir: string, eventFile: string): Promise<number> {
   return 0;
 }
 
-async function build(dir: string): Promise<number> {
-  const made = await buildList(readListFolder(dir), askGitHub(process.env.GITHUB_TOKEN), Date.now());
+async function build(dir: string, look: boolean): Promise<number> {
+  const made = await buildList(readListFolder(dir), askGitHub(process.env.GITHUB_TOKEN), Date.now(), { look });
   const files: Record<string, string> = { 'index.json': made.index, 'site.json': made.site };
   for (const name of MADE) atomicWriteFileSync(path.join(dir, name), files[name]!, 0o644);
   const count = (text: string) => (JSON.parse(text) as { plugins: unknown[] }).plugins.length;
@@ -53,10 +56,10 @@ async function build(dir: string): Promise<number> {
   return made.left.length ? 2 : 0;
 }
 
-const [what, dir, event] = process.argv.slice(2);
-const job = what === 'check' && dir && event ? () => check(dir, event) : what === 'build' && dir && !event ? () => build(dir) : undefined;
+const [what, dir, more] = process.argv.slice(2);
+const job = what === 'check' && dir && more ? () => check(dir, more) : what === 'build' && dir && (!more || more === 'look') ? () => build(dir, more === 'look') : undefined;
 if (!job) {
-  console.error("plugin-list.ts check <the list's folder> <the event's file>, or plugin-list.ts build <the list's folder>");
+  console.error("plugin-list.ts check <the list's folder> <the event's file>, or plugin-list.ts build <the list's folder> [look]");
   process.exitCode = 1;
 } else {
   process.exitCode = await job().catch((e: unknown) => {

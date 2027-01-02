@@ -9,8 +9,8 @@ const gitBlob = (b: Buffer) => sha1(Buffer.concat([Buffer.from(`blob ${b.length}
 
 /** A file's own bytes, or an entry of another mode: a program, a link, another repo. */
 type FakeFile = string | Buffer | { mode: string; body?: string };
-export type FakeCommit = { files: Record<string, FakeFile>; /** Only in a fork, or on another branch. */ off?: boolean };
-export type FakeRepo = { id: number; owner: { id: number; type?: 'User' | 'Organization' }; main?: string; private?: boolean; commits: Record<string, FakeCommit> };
+export type FakeCommit = { files: Record<string, FakeFile>; /** Only in a fork, or on another branch. */ off?: boolean; /** What a file was called before: new name, old name. */ was?: Record<string, string> };
+export type FakeRepo = { id: number; owner: { id: number; type?: 'User' | 'Organization' }; main?: string; private?: boolean; /** What it's a fork of. */ fork?: string; commits: Record<string, FakeCommit> };
 
 export class FakeGitHub {
   repos: Record<string, FakeRepo>;
@@ -23,15 +23,22 @@ export class FakeGitHub {
   /** What a file turns into on its way here. */
   swap = new Map<string, string>();
   moved = new Set<string>();
+  /** Files and repos it never answers about, until it's told to stop waiting. */
+  slow = new Set<string>();
+  /** How many of those it was told to stop waiting for. */
+  stopped = 0;
 
   constructor(repos: Record<string, FakeRepo>) {
     this.repos = repos;
   }
 
-  ask: Ask = async (url, most) => {
+  ask: Ask = async (url, most, signal) => {
     this.asked.push(url);
     if (this.trouble) return { status: this.trouble, body: Buffer.alloc(0) };
     const u = new URL(url);
+    if ([...this.slow].some((name) => decodeURIComponent(u.pathname).includes(name))) {
+      await new Promise((_, reject) => signal?.addEventListener('abort', () => (this.stopped++, reject(new Error('stopped'))), { once: true }));
+    }
     const found = u.host === 'raw.githubusercontent.com' ? this.raw(u) : this.api(u);
     if (found === undefined) return { status: 404, body: Buffer.alloc(0) };
     if (found === 'moved') return { status: 301, body: Buffer.alloc(0) };
@@ -59,7 +66,7 @@ export class FakeGitHub {
     if (this.moved.has(full)) return 'moved';
     const main = repo.main ?? 'main';
     const what = rest.slice(0, 2).join('/');
-    if (!rest.length) return { id: repo.id, full_name: full, private: repo.private ?? false, default_branch: main, owner: { id: repo.owner.id, login: full.split('/')[0], type: repo.owner.type ?? 'User' } };
+    if (!rest.length) return { id: repo.id, full_name: full, private: repo.private ?? false, default_branch: main, owner: { id: repo.owner.id, login: full.split('/')[0], type: repo.owner.type ?? 'User' }, fork: repo.fork !== undefined, ...(repo.fork ? { parent: { full_name: repo.fork } } : {}) };
     if (what === 'git/commits') return repo.commits[rest[2]!] && { sha: rest[2], tree: { sha: `${rest[2]}:` } };
     if (rest[0] === 'compare') return this.compare(repo, rest[1]!, main);
     if (what === 'git/trees') return this.tree(repo, rest[2]!, u.searchParams.has('recursive'));
@@ -73,15 +80,17 @@ export class FakeGitHub {
     if (to === main) return a && { status: a.off ? 'diverged' : 'ahead' };
     const b = repo.commits[to!];
     if (!a || !b) return undefined;
-    const names = [...new Set([...Object.keys(a.files), ...Object.keys(b.files)])].filter((n) => a.files[n] !== b.files[n]);
-    return { status: 'ahead', files: names.map((filename) => ({ filename, status: a.files[filename] === undefined ? 'added' : b.files[filename] === undefined ? 'removed' : 'modified' })) };
+    const was = b.was ?? {};
+    const names = [...new Set([...Object.keys(a.files), ...Object.keys(b.files)])].filter((n) => a.files[n] !== b.files[n] && !Object.values(was).includes(n));
+    return { status: 'ahead', files: names.map((filename) => (was[filename] ? { filename, previous_filename: was[filename], status: 'renamed' } : { filename, status: a.files[filename] === undefined ? 'added' : b.files[filename] === undefined ? 'removed' : 'modified' })) };
   }
 
-  // A tree is known by its commit and its folder, as `<commit>:<folder>/`.
+  // A tree is known by its commit and its folder, as `<commit>:<folder>`, which is one of git's own ways to name it.
   private tree(repo: FakeRepo, sha: string, deep: boolean): unknown {
-    const [commit, folder = ''] = sha.split(':');
+    const [commit, at = ''] = sha.split(':');
+    const folder = at && `${at.replace(/\/$/, '')}/`;
     const files = repo.commits[commit!]?.files;
-    if (!files) return undefined;
+    if (!files || (folder && !Object.keys(files).some((f) => f.startsWith(folder)))) return undefined;
     const items = new Map<string, unknown>();
     for (const [at, file] of Object.entries(files)) {
       if (!at.startsWith(folder)) continue;

@@ -2067,10 +2067,10 @@ asked for when the runner starts and every six hours, so its updates come and a 
 to GitHub: your small model gets the list's names and descriptions with your own.
 
 `tb plugin submit <folder>` (`runner/src/plugin-submit.ts`), run by you or an agent, is for sharing a plugin of yours there. It
-reads the plugin's files, this computer's name and the name of your home folder, to say where the files mention them, and keeps none
-of it. It asks `api.github.com` and `raw.githubusercontent.com` for the plugin's repo as anybody would, with no account, and `gh`
-which account it's signed in to. Only with `--yes` does it write anything: through `gh`, as you, it copies the list's repo to your
-GitHub account, puts one file in the copy and opens a pull request.
+reads the plugin's files as git has them, this computer's name and the name of your home folder, to say where the files mention them,
+looks whether a `~/` path they name is there, and keeps none of it. It asks `api.github.com` and `raw.githubusercontent.com` for the plugin's repo as anybody would, with no account, and `gh`
+which account it's signed in to. Only with `--yes` does it write anything: through `gh`, as you, it makes a public copy of the list's
+repo in your GitHub account or brings the one you have up to date, puts one file on a new branch there and opens a pull request.
 
 For a new stable Codex release, Threadbear checks the launcher and platform
 package against signed provenance from the npm registry. It verifies the

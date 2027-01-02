@@ -215,7 +215,7 @@ function shared(o: { folder?: string; files?: Record<string, string | Buffer>; o
     return typeof said === 'string' ? { ok: false, out: '', err: said } : { ok: true, out: JSON.stringify(said), err: '' };
   };
   const waited: number[] = [];
-  const deps: SubmitDeps = { ask: github.ask, gh, home: '/Users/annlabs', computers: ['Anns-MacBook-Pro'], wait: async (ms) => void waited.push(ms) };
+  const deps: SubmitDeps = { ask: github.ask, gh, home: '/Users/annlabs', computers: ['Anns-MacBook-Pro'], has: () => false, wait: async (ms) => void waited.push(ms) };
   const wrote = () => calls.filter((c) => c.args[4] !== 'GET');
   return { repo, dir, git, github, write, push, commit, calls, answers, deps, waited, wrote };
 }
@@ -228,6 +228,9 @@ test('submit says exactly what will be seen and sent, and sends nothing', submit
   assert.equal(r.code, 0, r.out + r.err);
   for (const said of [/Page weight \(page-weight\) 1\.2\.0/, /plugin\.json/, /app\.mikecann\.threadbear\/weight\.js/, /pictures\/a\.png/, /plugins\/ann-labs\/page-weight\.json/, new RegExp(`"commit": "${s.commit}"`), /"path": "tools\/weight"/, /"repo": "Ann-Labs\/page-weight"/, /Ann-Labs/, /it's up to you to check one before you add it/, /Nothing has been sent/, /--yes/, /everything ever committed/]) assert.match(r.out, said);
   assert.match(r.out, /ask/i);
+  // All that --yes would do in their name, and where it's all from.
+  assert.match(r.out, new RegExp(`a public copy \\(a fork\\) of github\\.com/mikecann/threadbear-plugins in your account.*a branch.*plugin-page-weight-${s.commit.slice(0, 8)}`, 's'));
+  assert.match(r.out, /From github\.com\/Ann-Labs\/page-weight, which is the remote "origin" here/);
   assert.deepEqual(s.wrote(), []);
   if (fs.existsSync(path.join(s.repo, 'TOOLS'))) assert.match((await run(['submit', path.join(s.repo, 'TOOLS', 'Weight')], {}, s.deps)).out, /"path": "tools\/weight"/, 'as GitHub spells it, on a disk that takes any capitals');
   // And what it shows is a listing the list takes.
@@ -282,6 +285,63 @@ test("submit stops, with the next step, for one that isn't public, on GitHub or 
   assert.equal((await run(['submit', out.dir], {}, out.deps)).code, 0, 'which is only needed to send it');
 });
 
+test('submit asks which repo when it has more than one on GitHub, and quotes what it says to run', submitTest, async () => {
+  const s = shared();
+  s.git('remote', 'add', 'upstream', 'https://github.com/bob/page-weight.git');
+  s.git('remote', 'add', 'mirror', 'https://gitlab.com/ann/page-weight.git');
+  const which = await run(['submit', s.dir], {}, s.deps);
+  assert.equal(which.code, 1);
+  assert.match(which.err, /--remote.*origin.*github\.com\/ann-labs\/page-weight.*upstream.*github\.com\/bob\/page-weight/s);
+  assert.doesNotMatch(which.err, /mirror|gitlab/);
+  const said = await run(['submit', s.dir], { remote: 'origin' }, s.deps);
+  assert.equal(said.code, 0, said.err);
+  assert.match(said.out, /the remote "origin"/);
+  for (const remote of ['nope', 'mirror']) assert.match((await run(['submit', s.dir], { remote }, s.deps)).err, /no remote called .* on GitHub.*origin/s);
+  // Two names for one repo leave nothing to ask.
+  s.git('remote', 'set-url', 'upstream', 'https://github.com/Ann-Labs/Page-Weight');
+  assert.equal((await run(['submit', s.dir], {}, s.deps)).code, 0);
+
+  const odd = path.join(fs.realpathSync(tmpDir()), "it's $(touch x) mine");
+  for (const [at, body] of Object.entries(pluginFiles())) {
+    fs.mkdirSync(path.dirname(path.join(odd, at)), { recursive: true });
+    fs.writeFileSync(path.join(odd, at), body as string);
+  }
+  const fresh = await run(['submit', odd], {}, s.deps);
+  assert.ok(fresh.err.includes(`cd '${odd.replace("'", "'\\''")}'`), fresh.err);
+  assert.match(fresh.err, /gh repo create it-s-touch-x-mine --public/);
+});
+
+test('submit looks through the very commit it would send, and stops if git cannot give it', submitTest, async () => {
+  const s = shared({ files: { ...(pluginFiles() as Record<string, string>), 'notes.md': 'mail ann.labs@gmail.com\n' } });
+  // Not in the folder, so nothing there says it's in the commit.
+  s.git('update-index', '--skip-worktree', 'notes.md');
+  fs.rmSync(path.join(s.dir, 'notes.md'));
+  const r = await run(['submit', s.dir], { yes: true }, s.deps);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /notes\.md, line 1: an email address/);
+  // What stands in for it here isn't what GitHub has.
+  const sha = s.git('rev-parse', 'HEAD:notes.md');
+  fs.writeFileSync(path.join(s.repo, '.git/clean'), 'nothing\n');
+  s.git('replace', sha, s.git('hash-object', '-w', '.git/clean'));
+  assert.match((await run(['submit', s.dir], { yes: true }, s.deps)).err, /an email address/);
+  const blob = path.join(s.repo, '.git/objects', sha.slice(0, 2), sha.slice(2));
+  fs.rmSync(blob, { force: true });
+  const gone = await run(['submit', s.dir], { yes: true, anyway: true }, s.deps);
+  assert.equal(gone.code, 1);
+  assert.match(gone.err, /git can't give/i);
+  assert.deepEqual(s.wrote(), []);
+});
+
+test('submit says what the list itself would, of a blocked one and a fork too', submitTest, async () => {
+  const s = shared();
+  s.github.repos[LIST]!.commits.main!.files['blocked.json'] = JSON.stringify({ blocked: [{ ownerId: 12, why: 'It phoned home' }] });
+  const blocked = await run(['submit', s.dir], {}, s.deps);
+  assert.match(blocked.out, /A person looks at it.*blocked.*It phoned home/s);
+  s.github.repos[LIST]!.commits.main!.files['blocked.json'] = '{"blocked":[]}';
+  s.github.repos['Ann-Labs/page-weight']!.fork = 'bob/page-weight';
+  assert.match((await run(['submit', s.dir], {}, s.deps)).out, /A person looks at it.*a fork of github\.com\/bob\/page-weight/s);
+});
+
 test('submit finds what you would not want public, and goes on only once you have looked', submitTest, async () => {
   const s = shared({ files: { ...(pluginFiles() as Record<string, string>), 'README.md': 'Hello\nIt is in /Users/annlabs/dev/x\n', 'notes.txt': `token = ghp_${'a1'.repeat(18)}\n` } });
   const r = await run(['submit', s.dir], { yes: true }, s.deps);
@@ -295,18 +355,36 @@ test('submit finds what you would not want public, and goes on only once you hav
 });
 
 test('what gives you away is found by its shape, and what only looks like it is not', () => {
-  const me = { home: '/Users/annlabs', computers: ['Anns-MacBook-Pro', 'Ann\u2019s MacBook Pro', 'mac'] };
+  const me = { home: '/Users/annlabs', computers: ['Anns-MacBook-Pro', 'Ann\u2019s MacBook Pro', 'mac', 'm5', 'Studio'], has: (p: string) => p === path.join('/Users/annlabs', 'dev', 'acme') };
   const found = (text: string) => privateThings([{ path: 'a.md', bytes: Buffer.from(text) }], me);
   for (const text of [
     'see /Users/annlabs/x', '/Users/someoneelse/x', 'C:\\Users\\Ann\\x', '/home/ann/x', 'ssh anns-macbook-pro', 'Ann\u2019s MacBook Pro', 'http://studio-mini.local:3000', 'box.tail1234.ts.net', '192.168.1.20', '10.0.0.12', '100.101.102.103',
     'arn:aws:iam::123456789012:role/x', 'acct_1A2b3C4d5E6f7G', '"accountId": "8f3b2c1d9e"', 'ORG_ID=83920174', 'mail ann.labs@gmail.com', `sk-${'a1b2'.repeat(6)}`,
+    'it is in ~/dev/acme/app', 'cd "~/dev/acme"', '/Volumes/Ann Backup/x', 'ssh m5', 'http://m5:3000/x', 'scp a.txt ann@studio:', 'm5.local', 'nas.lan:5000',
+    `https://discord.com/api/webhooks/123456789012345678/${'aB3'.repeat(20)}`, `https://hooks.zapier.com/hooks/catch/123456/abc12x/`, `https://acme.webhook.office.com/webhookb2/${'a1-'.repeat(12)}`, `tskey-auth-${'k1'.repeat(8)}-x`, `re_${'a1B2'.repeat(2)}_${'c3D4'.repeat(5)}`, `dckr_pat_${'aB1'.repeat(9)}`, `sntrys_${'aB1_'.repeat(9)}`, `ASIA${'A1B2'.repeat(4)}`, `cookie: session=${'a1B2'.repeat(6)}`, `password = "hunter2"`, `"key": "${'a1B2'.repeat(7)}"`,
   ]) assert.equal(found(text).length, 1, text);
   for (const text of [
-    '/Users/you/x', '/home/<name>', '/Users/$USER/x', '~/dev/x', 'a mac', '.env.local', 'settings.local.json', '~/.local/bin', '127.0.0.1:3000', '1.10.0.12', 'localhost', 'accountId: string', 'accountId: thread.accountId', '{ userId }', 'git@github.com:a/b.git', 'noreply@anthropic.com', 'you@example.com', 'a@b.test', 'npm run build -- --port {port}',
+    '/Users/you/x', '/home/<name>', '/Users/$USER/x', '~/dev/x', '~/.threadbear/plugins', '~/Library/Logs', '/Volumes/Macintosh HD/x', '/Volumes/<name>', 'a mac', 'an m5 chip', 'Android Studio', 'f0a1m5c3', 'this.studio', 'if (node.local) x', 'spec.lan = 1', 'https://example.com/studio', 'password: string', 'password = "your-password"', 'type="password"', 'key: "weight-panel"', `"sha": "${'a1'.repeat(20)}"`, '"key": "app.mikecann.threadbear/page-weight"', 'cookie: string', '.env.local', 'settings.local.json', '~/.local/bin', '127.0.0.1:3000', '1.10.0.12', 'localhost', 'accountId: string', 'accountId: thread.accountId', '{ userId }', 'git@github.com:a/b.git', 'noreply@anthropic.com', 'you@example.com', 'a@b.test', 'npm run build -- --port {port}',
   ]) assert.deepEqual(found(text), [], text);
   // In a picture's own notes and in a name too, and never with the words themselves for a key.
   assert.equal(privateThings([{ path: 'p.png', bytes: Buffer.concat([Buffer.from([0x89, 0, 1]), Buffer.from('/Users/annlabs/Desktop')]) }], me).length, 1);
   assert.equal(privateThings([{ path: 'anns-macbook-pro/log.txt', bytes: Buffer.from('') }], me).length, 1);
+  // The same one all through it is said once, and each key by itself.
+  assert.deepEqual(found('ann.labs@gmail.com\nx\nann.labs@gmail.com\nbob@acme.dev ann.labs@gmail.com'), ['a.md, line 1: an email address (ann.labs@gmail.com), and in 2 more places', 'a.md, line 4: an email address (bob@acme.dev)']);
+  assert.equal(found(`sk-${'a1b2'.repeat(6)}\nsk-${'c1d2'.repeat(6)}`).length, 2);
+  const named = privateThings([{ path: `notes/ghp_${'a1'.repeat(18)}.txt`, bytes: Buffer.from('') }, { path: 'for-ann.labs@gmail.com.txt', bytes: Buffer.from('') }], me);
+  assert.equal(named.length, 2);
+  assert.doesNotMatch(named.join('\n'), /ghp_a1/);
+  // What can be read in a file that isn't text, in two bytes a letter too, and a text file that is all that.
+  const zeros = Buffer.from([0, 1, 2, 0, 200]);
+  const wide = (words: string) => Buffer.from(words, 'utf16le');
+  const binary = (...parts: Buffer[]) => privateThings([{ path: 'a.bin', bytes: Buffer.concat([zeros, ...parts, zeros]) }], me);
+  for (const body of [Buffer.from('Author: ann.labs@gmail.com'), wide('Author: ann.labs@gmail.com'), wide('/Users/annlabs/x'), Buffer.from(`x-key sk-${'a1b2'.repeat(6)}`), Buffer.from('http://studio-mini.local:3000/')]) assert.equal(binary(body).length, 1, body.toString('latin1'));
+  assert.match(privateThings([{ path: 'a.txt', bytes: Buffer.concat([Buffer.from([0xff, 0xfe]), wide('one\nann.labs@gmail.com')]) }], me).join(), /a\.txt, line 2: an email/);
+  // A picture's own bytes say all sorts by chance, and none of it is said.
+  let seed = 7;
+  const noise = Buffer.from(Array.from({ length: 2_000_000 }, () => (seed = (seed * 1103515245 + 12345) % 2147483648) >> 16 & 255));
+  assert.deepEqual(binary(noise), []);
 });
 
 test('with --yes it opens one pull request, from your own account, with that file and no other', submitTest, async () => {
@@ -316,6 +394,7 @@ test('with --yes it opens one pull request, from your own account, with that fil
     [/^GET repos\/mikecann\/threadbear-plugins\/git\/ref\/heads\/main$/, { object: { sha: 'f'.repeat(40) } }],
     [/^GET repos\/mikecann\/threadbear-plugins\/pulls\?/, []],
     [/^POST repos\/mikecann\/threadbear-plugins\/forks$/, { full_name: 'Ann-Labs/threadbear-plugins-1' }],
+    [/^POST repos\/Ann-Labs\/threadbear-plugins-1\/merge-upstream$/, {}],
     // A fork takes a moment to be there.
     [/^POST repos\/Ann-Labs\/threadbear-plugins-1\/git\/refs$/, () => (++refs < 3 ? 'gh: Not Found (HTTP 404)' : {})],
     [/^PUT repos\/Ann-Labs\/threadbear-plugins-1\/contents\/plugins\/ann-labs\/page-weight\.json$/, {}],
@@ -325,9 +404,13 @@ test('with --yes it opens one pull request, from your own account, with that fil
   assert.equal(r.code, 0, r.out + r.err);
   assert.match(r.out, /https:\/\/github\.com\/mikecann\/threadbear-plugins\/pull\/4/);
   assert.equal(s.waited.length, 2);
-  const [fork, , , ref, file, pull, ...more] = s.wrote();
-  assert.deepEqual(more, []);
-  assert.ok(fork && ref && file && pull);
+  const wrote = s.wrote();
+  // One that's from a time ago is brought up to the list as it is now before anything's put on it.
+  assert.deepEqual(wrote.slice(0, 3).map((c) => c.args[5]), [`repos/${LIST}/forks`, 'repos/Ann-Labs/threadbear-plugins-1/merge-upstream', 'repos/Ann-Labs/threadbear-plugins-1/git/refs']);
+  assert.deepEqual(wrote[1]!.input, { branch: 'main' });
+  const [ref, file, pull] = wrote.slice(-3);
+  assert.ok(ref && file && pull);
+  assert.ok(s.calls.some((c) => c.args[5] === `repos/${LIST}/contents/plugins/ann-labs/page-weight.json?ref=${'f'.repeat(40)}`), 'whether it is listed is asked of the commit the branch starts at');
   const branch = `plugin-page-weight-${s.commit.slice(0, 8)}`;
   assert.deepEqual(ref.input, { ref: `refs/heads/${branch}`, sha: 'f'.repeat(40) });
   const put = file.input as { branch: string; content: string };
@@ -339,7 +422,12 @@ test('with --yes it opens one pull request, from your own account, with that fil
 
 test("with --yes again it finds the one that's open, and with no list yet, or the same version on it, it sends nothing", submitTest, async () => {
   const s = shared();
-  s.answers.push([/^GET repos\/mikecann\/threadbear-plugins\/git\/ref\/heads\/main$/, { object: { sha: 'f'.repeat(40) } }], [/^GET repos\/mikecann\/threadbear-plugins\/pulls\?/, [{ html_url: 'https://github.com/mikecann/threadbear-plugins/pull/4' }]]);
+  const has = (body: unknown) => ({ encoding: 'base64', content: Buffer.from(JSON.stringify(body)).toString('base64').replace(/(.{20})/g, '$1\n') });
+  s.answers.push(
+    [/^GET repos\/mikecann\/threadbear-plugins\/git\/ref\/heads\/main$/, { object: { sha: 'f'.repeat(40) } }],
+    [/^GET repos\/mikecann\/threadbear-plugins\/pulls\?/, [{ html_url: 'https://github.com/mikecann/threadbear-plugins/pull/4', head: { sha: 'e'.repeat(40) } }]],
+    [/^GET repos\/mikecann\/threadbear-plugins\/contents\/plugins\/ann-labs\/page-weight\.json\?ref=e{40}$/, has({ repo: 'Ann-Labs/page-weight', commit: s.commit })],
+  );
   const open = await run(['submit', s.dir], { yes: true }, s.deps);
   assert.deepEqual([open.code, s.wrote()], [0, []]);
   assert.match(open.out, /already.*pull\/4/);
@@ -362,6 +450,37 @@ test("with --yes again it finds the one that's open, and with no list yet, or th
   assert.match(none.out, /no list to send it to yet/);
   const sent = await run(['submit', s.dir], { yes: true }, s.deps);
   assert.deepEqual([sent.code, s.wrote()], [1, []]);
+});
+
+test('with --yes a name that is taken is left as it is, and another is used', submitTest, async () => {
+  const s = shared();
+  const branch = `plugin-page-weight-${s.commit.slice(0, 8)}`;
+  const taken = new Set([branch, `${branch}-2`]);
+  s.answers.push(
+    [/^GET repos\/mikecann\/threadbear-plugins\/git\/ref\/heads\/main$/, { object: { sha: 'f'.repeat(40) } }],
+    // One that's open from a branch of that name, and has something else in it.
+    [new RegExp(`^GET repos/mikecann/threadbear-plugins/pulls\\?.*${branch}$`), [{ html_url: 'https://github.com/mikecann/threadbear-plugins/pull/9', head: { sha: 'e'.repeat(40) } }]],
+    [/^GET repos\/mikecann\/threadbear-plugins\/pulls\?/, []],
+    [/^POST repos\/mikecann\/threadbear-plugins\/forks$/, { full_name: 'Ann-Labs/threadbear-plugins' }],
+    // One with changes of its own can't be brought up to date, which needn't matter.
+    [/merge-upstream$/, 'gh: There are merge conflicts (HTTP 409)'],
+    [/^POST repos\/Ann-Labs\/threadbear-plugins\/git\/refs$/, () => (taken.has((s.calls.at(-1)!.input as { ref: string }).ref.slice('refs/heads/'.length)) ? 'gh: Reference already exists (HTTP 422)' : {})],
+    [/^PUT repos\/Ann-Labs\/threadbear-plugins\/contents\//, {}],
+    [/^POST repos\/mikecann\/threadbear-plugins\/pulls$/, { html_url: 'https://github.com/mikecann/threadbear-plugins/pull/10' }],
+  );
+  const r = await run(['submit', s.dir], { yes: true }, s.deps);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /pull\/10/);
+  const sent = s.wrote();
+  assert.ok(sent.every((c) => c.args[4] !== 'PATCH' && c.args[4] !== 'DELETE' && !JSON.stringify(c.input).includes('force')));
+  assert.equal((sent.at(-1)!.input as { head: string }).head, `Ann-Labs:${branch}-3`);
+  assert.equal((sent.at(-2)!.input as { branch: string }).branch, `${branch}-3`);
+  // One that can't be started at all says why its copy of the list couldn't be.
+  const stuck = shared();
+  stuck.answers.push(...s.answers.filter(([q]) => !/git\\\/refs/.test(q.source)), [/git\/refs$/, 'gh: Object does not exist (HTTP 422)']);
+  const no = await run(['submit', stuck.dir], { yes: true }, stuck.deps);
+  assert.equal(no.code, 1);
+  assert.match(no.err, /github\.com\/Ann-Labs\/threadbear-plugins.*can't be brought up to date.*merge conflicts/s);
 });
 
 test('submit tells an agent to ask first, before it does anything', async () => {

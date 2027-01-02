@@ -3,14 +3,16 @@
 // its own words. All of it a stranger's, and only ever read as data: an entry
 // that isn't right in every part is left out, and the rest still show.
 import crypto from 'node:crypto';
-import { readPluginPage, type PluginPage } from './plugin-page.ts';
+import { manifestProblem } from './plugin-manifest.ts';
+import { readPluginPage, vouches, type PluginPage } from './plugin-page.ts';
 import { PLUGIN_NAMESPACE, PLUGIN_SCHEMA_V1, SCRIPT_RE, parsePluginUi, shownLine, type PluginFile, type PluginUi } from './plugin-ui.ts';
 
 /** The list's own repo on GitHub, where anyone can ask for theirs to be in it. */
 export const LIST_REPO = 'mikecann/threadbear-plugins';
 
-const MAX_INDEX_CHARS = 8 * 1024 * 1024;
-const MAX_ENTRIES = 5000;
+/** The longest index.json that's read, and the most plugins in it. The list's own build keeps to them. */
+export const INDEX_MAX_BYTES = 8 * 1024 * 1024;
+export const MAX_ENTRIES = 5000;
 /** One person's can't push everybody else's out of sight. */
 export const MAX_AN_OWNER = 20;
 export const MAX_FILES = 200;
@@ -26,6 +28,8 @@ export const COMMIT_RE = /^[0-9a-f]{40}$/;
 const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO_RE = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
 const NAME_RE = /^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/;
+/** A version as one is written, as it's shown beside the owner's name: no room in it for "Official". */
+export const VERSION_RE = /^v?\d{1,9}(?:\.\d{1,9}){0,3}(?:-(?:alpha|beta|rc|canary|nightly|preview|dev|pre|next|\d{1,9})(?:[.-]?\d{1,9}){0,3})?(?:\+[0-9a-f.]{1,20})?$/;
 // What Windows won't have in a name, and the devices it has in every folder.
 const BAD_NAME = /[<>:"|?*\\\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]|^ |[ .]$/u;
 const DEVICE = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(?: *\.|$)/i;
@@ -136,6 +140,14 @@ export function notLimited(files: readonly Pick<ListedFile, 'path'>[]): string |
   return files.some((f) => /^(?:skills|mcp\.json)(?:\/|$)/i.test(f.path)) ? "it has skills or an MCP server, and only a Limited plugin, one without them, can be on the list for now" : undefined;
 }
 
+// Without one that would look like Threadbear vouching for it: in the list it's beside a stranger's words.
+function plainIcon<T extends { icon?: string }>(from: T): T {
+  if (from.icon === undefined || !vouches(from.icon)) return from;
+  const { icon: _, ...rest } = from;
+  return rest as T;
+}
+const plainIcons = (ui: PluginUi): PluginUi => ({ ...ui, contributions: ui.contributions.map(plainIcon) });
+
 /** A plugin in the list, or why it can't be. The list's own check goes by this too, so the two never disagree. */
 export function readListing(raw: unknown): Listing | string {
   if (!isObject(raw)) return "it isn't an entry";
@@ -182,15 +194,18 @@ export function readListing(raw: unknown): Listing | string {
   }
   if (!isObject(manifest) || manifest.$schema !== PLUGIN_SCHEMA_V1) return `its plugin.json needs "$schema": "${PLUGIN_SCHEMA_V1}"`;
   if (typeof manifest.name !== 'string' || !NAME_RE.test(manifest.name)) return "its plugin.json needs a name of 1 to 64 small letters, numbers, hyphens or dots";
+  const wrong = manifestProblem(manifest);
+  if (wrong) return `it can't be used: ${wrong}`;
   const id = `${owner.toLowerCase()}/${manifest.name}`;
   if (raw.id !== id) return `it's listed under another name: by its repo and its plugin.json it's ${id}`;
   const section = isObject(manifest.extensions) && Object.hasOwn(manifest.extensions, PLUGIN_NAMESPACE) ? manifest.extensions[PLUGIN_NAMESPACE] : undefined;
-  const ui = section === undefined ? undefined : parsePluginUi(section, readOrSize);
+  const ui = section === undefined ? undefined : plainIcons(parsePluginUi(section, readOrSize));
   if (!ui) return `its plugin.json has no "${PLUGIN_NAMESPACE}" section, so it adds nothing you can see`;
   if (ui.problem) return `it can't be used: ${ui.problem}`;
   const { page } = readPluginPage(section, ui, readFile);
+  for (const s of page?.sample ?? []) s.items = s.items.map(plainIcon);
   const title = isObject(section) ? shownLine(section.title, 60) : undefined;
-  const version = shownLine(manifest.version, 40);
+  const version = typeof manifest.version === 'string' && VERSION_RE.test(manifest.version) ? manifest.version : undefined;
   const description = shownLine(manifest.description, 300);
   const withdrawn = raw.withdrawn === undefined ? undefined : (shownLine(raw.withdrawn, 200) ?? 'It was taken off the list');
   return {
@@ -216,7 +231,7 @@ export function readListing(raw: unknown): Listing | string {
 
 /** The directory's list. Throws if it isn't one; an entry that can't be used is only left out. */
 export function readIndex(text: string): Listing[] {
-  if (text.length > MAX_INDEX_CHARS) throw new Error('the list of plugins is too long');
+  if (Buffer.byteLength(text) > INDEX_MAX_BYTES) throw new Error('the list of plugins is too long');
   const raw = JSON.parse(text) as unknown;
   if (!isObject(raw) || !Array.isArray(raw.plugins)) throw new Error("that isn't a list of plugins");
   const plugins = new Map<string, Listing>();

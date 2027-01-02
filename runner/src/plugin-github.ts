@@ -5,20 +5,42 @@
 // of it is known, and held to what a plugin can be, before any of it is fetched.
 import crypto from 'node:crypto';
 import { readAtMost, TooBig } from './plugin-downloads.ts';
-import { filesProblem, MAX_FILES, notLimited, readListing, repoParts, type ListedFile, type Listing } from './plugin-listing.ts';
-import { readPluginPage } from './plugin-page.ts';
-import { PLUGIN_NAMESPACE, shownLine, uiProblems } from './plugin-ui.ts';
+import { filesProblem, MAX_FILES, notLimited, readListing, repoParts, VERSION_RE, type ListedFile, type Listing } from './plugin-listing.ts';
+import { manifestIgnored } from './plugin-manifest.ts';
+import { NOT_THEIRS, readPluginPage, vouches } from './plugin-page.ts';
+import { commandsOf, namesRepoFile, parsePluginUi, PLUGIN_NAMESPACE, shownLine, uiProblems, type PluginUi } from './plugin-ui.ts';
 
 const API = 'https://api.github.com';
 const RAW = 'https://raw.githubusercontent.com';
 const ANSWER_MAX = 4 * 1024 * 1024;
 const TIMEOUT_MS = 30_000;
 const AT_ONCE = 6;
+/** How long all of a plugin's files get. */
+const FILES_MS = 5 * 60_000;
 /** The most of a file the runner reads from a plugin's folder (readPluginFile), its pictures among them. */
 const PLUGIN_FILE_MAX = 1024 * 1024;
 
-/** One question to GitHub, answered with at most `most` bytes. The only way anything here reaches it. */
-export type Ask = (url: string, most: number) => Promise<{ status: number; body: Buffer }>;
+/** One question to GitHub, answered with at most `most` bytes, and given up on when `signal` says. The only way anything here reaches it. */
+export type Ask = (url: string, most: number, signal?: AbortSignal) => Promise<{ status: number; body: Buffer }>;
+
+/**
+ * Does `work` in at most `ms`, and stops all it was still asking once it's done,
+ * gone wrong or late, so nothing is fetched that nobody will look at.
+ */
+export async function within<T>(ask: Ask, ms: number, work: (ask: Ask) => Promise<T>): Promise<T> {
+  const stop = new AbortController();
+  const asking: Ask = (url, most, signal) => {
+    stop.signal.throwIfAborted();
+    return ask(url, most, signal ? AbortSignal.any([stop.signal, signal]) : stop.signal);
+  };
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work(asking), new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error("It took too long to get from GitHub, so it wasn't waited for")), ms)))]);
+  } finally {
+    clearTimeout(timer);
+    stop.abort();
+  }
+}
 
 /** Why a plugin can't be listed, in words for whoever is sharing it to put right. Any other error is GitHub's or ours. */
 export class CantList extends Error {}
@@ -26,13 +48,13 @@ export class CantList extends Error {}
 /** Asks GitHub itself. `token` is only for being let ask more often: nothing here needs to see more than anybody can. */
 export const askGitHub =
   (token?: string): Ask =>
-  async (url, most) => {
+  async (url, most, signal) => {
     const api = url.startsWith(`${API}/`);
     if (!api && !url.startsWith(`${RAW}/`)) throw new Error(`${url} isn't GitHub`);
     let res: Response;
     try {
       // A repo that has moved says so with a redirect, which is then said, not followed.
-      res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS), headers: { 'user-agent': 'threadbear', ...(api ? { accept: 'application/vnd.github+json', ...(token ? { authorization: `Bearer ${token}` } : {}) } : {}) } });
+      res = await fetch(url, { redirect: 'manual', signal: AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), ...(signal ? [signal] : [])]), headers: { 'user-agent': 'threadbear', ...(api ? { accept: 'application/vnd.github+json', ...(token ? { authorization: `Bearer ${token}` } : {}) } : {}) } });
     } catch (e) {
       throw new Error(`GitHub didn't answer (${(e as Error).message}). Try again in a few minutes`);
     }
@@ -65,7 +87,7 @@ async function look(ask: Ask, url: string): Promise<Record<string, unknown> | 'm
 
 const api = (repo: string, ...parts: string[]) => address(API, 'repos', ...repo.split('/'), ...parts);
 
-export type Repo = { id: number; /** As GitHub spells it. */ name: string; main: string; owner: { id: number; login: string; person: boolean } };
+export type Repo = { id: number; /** As GitHub spells it. */ name: string; main: string; owner: { id: number; login: string; person: boolean }; /** What it's a fork of, if it's one: empty when that can't be seen. */ fork?: string };
 
 /** Whose a public repo is. */
 export async function repoOn(ask: Ask, repo: string): Promise<Repo> {
@@ -75,7 +97,7 @@ export async function repoOn(ask: Ask, repo: string): Promise<Repo> {
   // Without a token to anything private GitHub says there's none, but should one ever be given.
   if (!r || r.private !== false) throw new CantList(`There's no public repo at github.com/${repo}. Make it public if it's private, or check how its name is spelled`);
   if (!isObject(owner) || !repoParts(r.full_name) || !Number.isSafeInteger(r.id) || !Number.isSafeInteger(owner.id) || typeof owner.login !== 'string' || typeof r.default_branch !== 'string') throw new Error(`GitHub didn't say whose github.com/${repo} is`);
-  return { id: r.id as number, name: r.full_name as string, main: r.default_branch, owner: { id: owner.id as number, login: owner.login, person: owner.type === 'User' } };
+  return { id: r.id as number, name: r.full_name as string, main: r.default_branch, owner: { id: owner.id as number, login: owner.login, person: owner.type === 'User' }, ...(r.fork === true ? { fork: isObject(r.parent) && repoParts(r.parent.full_name) ? (r.parent.full_name as string) : '' } : {}) };
 }
 
 /** An entry in one of git's folders, as git has it. */
@@ -101,8 +123,17 @@ async function commitOn(ask: Ask, repo: string, commit: string): Promise<string>
   return r.tree.sha;
 }
 
-/** What's at a path in a commit. */
-export const itemOn = async (ask: Ask, repo: string, commit: string, at: string) => itemIn(ask, repo, await commitOn(ask, repo, commit), at);
+/** A file in a folder of a commit, found with one question: `<commit>:<folder>` is git's own name for the folder. */
+export async function itemOn(ask: Ask, repo: string, commit: string, at: string): Promise<Item | undefined> {
+  const cut = at.lastIndexOf('/');
+  return (await treeOn(ask, repo, `${commit}:${at.slice(0, cut)}`)).find((i) => i.path === at.slice(cut + 1));
+}
+
+/** Whether a commit can still be had from its repo. One that's moved still gives its files by its old name. */
+export async function stillThere(ask: Ask, repo: string, commit: string): Promise<boolean> {
+  const r = await look(ask, api(repo, 'git', 'commits', commit));
+  return r === 'moved' || r?.sha === commit;
+}
 
 // A folder at a time, so a link on the way to it is seen for what it is.
 async function itemIn(ask: Ask, repo: string, top: string, at: string): Promise<Item | undefined> {
@@ -153,12 +184,15 @@ export async function pluginOn(ask: Ask, repo: Repo, place: Pick<Place, 'path' |
 
   const bytes = new Map<string, Buffer>();
   const todo = [...items];
-  const one = async () => {
-    for (let i = todo.shift(); i; i = todo.shift()) bytes.set(i.path, await fileOn(ask, repo.name, commit, path ? `${path}/${i.path}` : i.path, i));
-  };
-  await Promise.all(Array.from({ length: AT_ONCE }, one));
+  await within(ask, FILES_MS, (ask) => {
+    const one = async () => {
+      for (let i = todo.shift(); i; i = todo.shift()) bytes.set(i.path, await fileOn(ask, repo.name, commit, path ? `${path}/${i.path}` : i.path, i));
+    };
+    return Promise.all(Array.from({ length: AT_ONCE }, one));
+  });
 
-  const section = sectionOf(bytes.get('plugin.json')!);
+  const manifest = manifestOf(bytes.get('plugin.json')!);
+  const section = sectionOf(manifest);
   const text: Record<string, string> = {};
   for (const rel of new Set(['plugin.json', section?.ui, section?.page])) {
     const had = typeof rel === 'string' ? bytes.get(rel) : undefined;
@@ -180,32 +214,56 @@ export async function pluginOn(ask: Ask, repo: Repo, place: Pick<Place, 'path' |
   const listing = readListing(entry);
   if (typeof listing === 'string') throw new CantList(sentence(listing));
 
-  const problems = uiProblems(listing.ui);
-  if (!listing.description) problems.push('Say what it\'s for in one line: "description" in its plugin.json.');
-  // Its pictures too, which the list hasn't got: as the runner will find them in its folder.
+  // The list has only the words of it. The rest is looked at here, as the runner will once it has it.
   const readFile = (rel: string) => {
     const b = bytes.get(rel);
     return !b ? { error: "isn't one of its files" } : b.length > PLUGIN_FILE_MAX ? { error: 'is over 1 MB' } : { bytes: b };
   };
-  problems.push(...readPluginPage(section, listing.ui, readFile, (rel) => (bytes.has(rel) ? `${RAW}/${repo.name}/${commit}/${path}/${rel}` : undefined)).problems);
+  const ui = parsePluginUi(section, readFile);
+  const problems = [...manifestIgnored(manifest), ...(ui.problem ? [ui.problem] : []), ...uiProblems(ui)];
+  for (const words of commandsOf(ui)) {
+    const own = namesRepoFile(words, path);
+    if (own) problems.push(`A command runs ${own}, one of the plugin's own files, which isn't supported yet.`);
+  }
+  if (!listing.description) problems.push('Say what it\'s for in one line: "description" in its plugin.json.');
+  if (manifest.version !== undefined && !VERSION_RE.test(String(manifest.version))) problems.push('"version" in its plugin.json is a plain one, like "1.2.0".');
+  const { page, problems: onPage } = readPluginPage(section, ui, readFile, (rel) => (bytes.has(rel) ? `${RAW}/${repo.name}/${commit}/${path}/${rel}` : undefined));
+  problems.push(...onPage, ...iconProblems(ui, page));
   return { entry, listing, problems };
 }
 
-function sectionOf(manifest: Buffer): Record<string, unknown> | undefined {
+// Beside its name in the list, and among its made-up rows there.
+function iconProblems(ui: PluginUi, page: Listing['page']): string[] {
+  return [
+    ...ui.contributions.filter((c) => c.icon && vouches(c.icon)).map((c) => `${c.title}: its icon ${NOT_THEIRS}.`),
+    ...(page?.sample ?? []).filter((s) => s.items.some((i) => i.icon && vouches(i.icon))).map((s) => `On its page, an icon in the sample for "${s.panel}" ${NOT_THEIRS}.`),
+  ];
+}
+
+// What a plugin.json says, or nothing for one that isn't one: readListing says so.
+function manifestOf(bytes: Buffer): Record<string, unknown> {
   try {
-    const raw: unknown = JSON.parse(manifest.toString('utf8'));
-    const all = isObject(raw) ? raw.extensions : undefined;
-    const ours = isObject(all) && Object.hasOwn(all, PLUGIN_NAMESPACE) ? all[PLUGIN_NAMESPACE] : undefined;
-    return isObject(ours) ? ours : undefined;
+    const raw: unknown = JSON.parse(bytes.toString('utf8'));
+    return isObject(raw) ? raw : {};
   } catch {
-    // readListing says so.
-    return undefined;
+    return {};
   }
 }
 
+function sectionOf({ extensions: all }: Record<string, unknown>): Record<string, unknown> | undefined {
+  const ours = isObject(all) && Object.hasOwn(all, PLUGIN_NAMESPACE) ? all[PLUGIN_NAMESPACE] : undefined;
+  return isObject(ours) ? ours : undefined;
+}
+
+/** A file a pull request changes, and the name it had before, if that was another. */
+export type Changed = { path: string; from?: string; status: string };
+
 /** The files a pull request changes, from the commit it started at to its own: at most the first 300. */
-export async function changedOn(ask: Ask, repo: string, from: string, to: string): Promise<{ path: string; status: string }[]> {
+export async function changedOn(ask: Ask, repo: string, from: string, to: string): Promise<Changed[]> {
   const r = await look(ask, `${api(repo, 'compare', `${from}...${to}`)}?per_page=1`);
   if (!isObject(r) || !Array.isArray(r.files)) throw new Error("GitHub didn't say what the pull request changes");
-  return (r.files as unknown[]).map((f) => (isObject(f) ? { path: String(f.filename), status: String(f.status) } : { path: '', status: '' }));
+  return (r.files as unknown[]).map((f) => {
+    if (!isObject(f) || typeof f.filename !== 'string') throw new Error("GitHub didn't say what the pull request changes");
+    return { path: f.filename, ...(typeof f.previous_filename === 'string' ? { from: f.previous_filename } : {}), status: String(f.status) };
+  });
 }

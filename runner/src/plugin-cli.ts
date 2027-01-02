@@ -42,7 +42,7 @@ async function submit(dir: string, flags: Flags, deps: SubmitDeps): Promise<numb
     console.error(`To put right first:\n${problems.map((x) => `  ${x}`).join('\n')}`);
     return 1;
   }
-  return submitPlugin(dir, p.name, `${p.title ? `${p.title} (${p.name})` : p.name}${p.version ? ` ${p.version}` : ''}`, { yes: Boolean(flags.yes), anyway: Boolean(flags.anyway) }, deps);
+  return submitPlugin(dir, p.name, `${p.title ? `${p.title} (${p.name})` : p.name}${p.version ? ` ${p.version}` : ''}`, { yes: Boolean(flags.yes), anyway: Boolean(flags.anyway), ...(typeof flags.remote === 'string' ? { remote: flags.remote } : {}) }, deps);
 }
 
 function newPlugin(dir: string, section: boolean): number {

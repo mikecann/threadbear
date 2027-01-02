@@ -392,7 +392,7 @@ It's only in the desktop app, for this computer's runner. It can't be pinned: it
 - `icon` is an SF Symbol name and `color` one of `blue`, `green`, `orange`, `pink`,
   `purple`, `red`, `teal` and `grey`: the tile beside its name. No icon on the page can be
   a tick, a cross, a warning, a shield, a padlock or the like, or one of Threadbear's own
-  (`task.`, `bear.`), which would look like Threadbear vouching for it: it's left out, and
+  (`task.`, `bear.`, `threadbear.`, a paw), which would look like Threadbear vouching for it: it's left out, and
   `tb plugin check` says so.
 - `pictures` are screenshots, at most four, each with what it shows in at most 140
   characters: a big one, and the rest small under it to swap in. A still PNG, JPEG or WebP
@@ -742,8 +742,11 @@ oldPatches?: { repo: string; repoName: string; home?: true; files: string[] }[]
 A public list of plugins that anyone can ask to have theirs on. Nobody looks at what one does,
 and wherever they're shown it says whose job that is: "Other people make these, so it's up to
 you to check one before you add it. Each says what it can reach, and Threadbear asks you before
-it's turned on." Nothing says otherwise: no "verified", "official", "trusted", "safe" or
-"featured", no ticks, and no counts of installs or stars. Being built (24 Dec 2026): until the
+it's turned on." Nothing of ours says otherwise: no "verified", "official", "trusted", "safe" or
+"featured", no ticks, and no counts of installs or stars. Its author's words could: so in the list
+`version` is a plain version or isn't shown, no icon can be a tick or one of Threadbear's own, and
+a person reads a title, description or owner that says "official", "verified", "trusted" or
+Threadbear's name, or nearly does, before it goes in (`runner/src/plugin-vouch.ts`). Being built (24 Dec 2026): until the
 list's repo is there the runner asks for nothing, and `plugins.directory` is empty.
 
 The list is two JSON files in that repo. `index.json` has the plugins:
@@ -860,31 +863,49 @@ name in its `plugin.json`. It says where the plugin is and nothing else, and any
 
 `path` is left out for the top of the repo, and `withdrawn` unless it's being taken off.
 
-**A pull request** is checked by a run that can only read. It reads the one file it changes from
-GitHub, as text, and checks out none of it. It says one of three things:
+**A pull request** is checked by `main`'s own copy of the check (`pull_request_target`), whatever
+the pull request does to it, in a run that can only read. It checks out `main` and none of the pull
+request. What that changes is asked of GitHub at the commit the event names, and its one file read
+as text. It says one of three things:
 
-- *Put this right*, in words for whoever sent it: more than one listing file changed, or
-  anything besides; a file that isn't where its repo and `plugin.json` say; a listing with
-  anything more in it; a repo that isn't public, has moved, or isn't the sender's (by GitHub's
-  numbers); a commit that isn't on the repo's main branch, as GitHub also gives a fork's commits
-  through the repo; a link, a submodule or a name some computers can't have; over 200 files,
-  10 MB or 32 KB of words, or too much for GitHub to list, all known before any of it is
-  fetched; one that isn't Limited, or that `readIndex` wouldn't take; anything `tb plugin check`
-  would say of its `ui.json` or its page; no `description`; an owner's 21st.
-- *A person has to look*: the repo or its owner is another one than was listed; what's listed, or
-  its owner, is blocked; the repo is an organisation's, as who may speak for one isn't public; or
-  it changes no listing.
-- *Good*. That's only that the listing is filled in properly. A person merges it.
+- *Put this right* (exit 1), in words for whoever sent it:
+  - It changes anything but one listing file, each named, with both names of one that was
+    renamed. So does one GitHub gives only some of the changes of (it stops at 300).
+  - Its file isn't where its repo and `plugin.json` say, or has anything more in it.
+  - Its repo isn't public, has moved, or isn't the sender's (by GitHub's numbers), or the commit
+    isn't on the repo's main branch: GitHub also gives a fork's commits through the repo.
+  - It has a link, a submodule or a name some computers can't have, over 200 files, 10 MB or
+    32 KB of words, or too much for GitHub to list. All that is known before any of it is fetched.
+  - It isn't Limited, or `readIndex` wouldn't take it, or `tb plugin check` would have something
+    under To fix: its `plugin.json`, its `ui.json`, its page, its pictures, and a command that
+    names one of its own files by where they are in the repo.
+  - It has no `description`, its `version` isn't plain, or an icon would look like Threadbear
+    vouching for it.
+  - It's an owner's 21st, or there's no room for it.
+- *A person has to look* (exit 2), once there's nothing of that left: the repo is an
+  organisation's, as who may speak for one isn't public; it's a fork, and of what; the repo or its
+  owner is another one than was listed; it or its owner is blocked; or its words could read as
+  Threadbear vouching for it.
+- *Good* (0). That's only that the listing is filled in properly. A person merges it.
 
-Its owner can add `withdrawn` even once the repo is gone. Deleting the file is refused, as
-then nobody who has the plugin would be told.
+With 3, GitHub couldn't be asked. Its owner can add `withdrawn` even once the repo is gone.
+Deleting the file is refused, as then nobody who has the plugin would be told. What keeps all this
+from being gone around is the protection on `main`, which the repo's README has.
 
-**The build** runs on each push to `main`, one at a time, and writes `index.json` and `site.json`.
-One whose file hasn't changed is kept as it was with nothing asked of GitHub, so neither a
-deleted repo nor GitHub having trouble takes anything off the list. `listedAt` stays while the
-plugin's files are the same, whatever the commit. One that's wrong is left out, or stays at the
-version before, the rest go in, and the run ends red and says which. What it writes is read back
-with `readIndex` first.
+**The build** runs on each push to `main` and once a day, one at a time, and writes `index.json` and
+`site.json`. What's on the list already is settled first, with nothing asked of GitHub, so neither a
+deleted repo nor GitHub having trouble takes anything off. Then come newer versions, then new ones.
+Each has two minutes and is by itself: one that's wrong or too slow is left out, or stays at the
+version before, the rest go in, and the run ends red and says which. The next run tries it again.
+
+- **Room.** Runners read at most 8 MB of `index.json` and 5,000 plugins, and the website 4 MB of
+  `site.json`, all in bytes. A new one that would go past that, less 512 KB kept so one can always
+  be withdrawn, is refused by the check and left out by the build. What's there stays.
+- **`listedAt`** stays while the plugin's files are the same, whatever the commit, and starts again
+  when `withdrawn` is taken off.
+- **Gone.** Once a day it also asks whether what's listed can still be had, 300 of them a day, each
+  in turn. One whose repo or commit can't is said, the run ends red, and it stays listed until a
+  person withdraws it.
 
 `site.json` is what the website reads, newest first, without the blocked and withdrawn:
 
@@ -897,16 +918,23 @@ with `readIndex` first.
 }] }
 ```
 
-`adds` and `reach` are Threadbear's words for what its `ui.json` does, shorter than the ones you
-say yes to in the app: at most 20 lines, and the last then says how many more there are. The
-rest is its author's, and only ever text.
+`adds` and `reach` are Threadbear's words for what its `ui.json` does. `reach` has everything you
+say yes to in the app, a project's commands in fewer words. Two that differ there never look the
+same. A line over 4,000 characters is cut and says so, and with over 100 the last says how many
+more there are. The rest is its author's, and only ever text.
 
-**`tb plugin submit <folder>`** makes that file for a plugin of yours. It goes by the same
-check, asking GitHub as anybody would, and looks through the files for what you wouldn't want
-public (`runner/src/plugin-private.ts`). It prints every file that would be seen and the pull
-request it would send, and sends nothing. `--yes` opens the pull request from your own GitHub
-account, through `gh`. `--anyway` goes on past the private things it found. It's posting in your
-name, so an agent shows you what it printed and asks before it uses `--yes`.
+**`tb plugin submit <folder>`** makes that file for a plugin of yours. It goes by the same check
+(`checkListing`), against the list and what's blocked as they are now, asking GitHub as anybody
+would. Before that it looks for what you wouldn't want public (`runner/src/plugin-private.ts`), in
+the files' names and in what they hold at the commit it would send, as git has them: if git can't
+give one, it stops. With more than one repo on GitHub among the remotes, `--remote` says which.
+
+It prints every file that would be seen, the remote it went by, what a person would have to look at,
+and all that `--yes` does in your name: a public fork of the list in your account, or the one you
+have brought up to date, a branch there, and the pull request. By itself it sends nothing. With
+`--yes` it does those, through `gh`. It never writes over a branch: if the name is taken it uses
+another. `--anyway` goes on past the private things it found. It's posting in your name, so an
+agent shows you what it printed and asks before it uses `--yes`.
 
 ### Requests
 

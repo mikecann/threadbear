@@ -438,11 +438,17 @@ to that.
 
 - Only a Limited plugin can be on the list: no skills and no MCP server.
 - It has to be in a public repo of theirs on GitHub, committed, pushed and on its main branch. At
-  most 200 files and 10 MB, so keep it in a repo or a folder of its own.
-- It needs a `description`, and nothing left under To fix in `tb plugin check`.
-- It looks for what shouldn't be public: home folders, computer names, account ids, email
-  addresses and keys. It knows the shapes it knows, and can't see into a picture, so look through
-  them too. `--anyway` is for when they've seen what it found and it's meant to be there.
+  most 200 files and 10 MB, so keep it in a repo or a folder of its own. If the folder has remotes
+  for more than one repo on GitHub, `--remote <name>` says which.
+- It needs a `description`, a plain `version` such as `1.2.0`, and nothing left under To fix in
+  `tb plugin check`.
+- No icon in it can be a tick, a shield, a padlock or one of Threadbear's own, in its panels and
+  made-up rows too, as in a list they'd look like Threadbear vouching for it.
+- A person looks first at an organisation's repo, a fork, and words such as "official" or
+  "verified", or Threadbear's name in the title.
+- It looks for what shouldn't be public: home folders, computer and disk names, account ids, email
+  addresses and keys. It knows the shapes it knows, and can't see what a picture shows, so look
+  through them too. `--anyway` is for when they've seen what it found and it's meant to be there.
 - For a newer version, push it and run the same again. People get it after three days, or are asked
   first if it reaches something new.
 - To take it off, add `"withdrawn": "why"` to its file in

@@ -880,7 +880,11 @@ export function namesOwnFile(words: string[], cwd: string, dirs: string[], isLoc
     seen.set(start, is);
     return is;
   };
-  if (inside('.')) return words[0];
+  return inside('.') ? words[0] : namesPath(words, inside);
+}
+
+/** The first path a command names that's `inside`. */
+function namesPath(words: string[], inside: (p: string) => boolean): string | undefined {
   for (const [i, word] of words.entries()) {
     // A piece with no slash or dot in it is a name (`stats:overview`), unless
     // it's all there is to the word or a flag's value.
@@ -901,4 +905,15 @@ export function namesOwnFile(words: string[], cwd: string, dirs: string[], isLoc
     }
   }
   return undefined;
+}
+
+/**
+ * The same for a plugin that's only known by its repo on GitHub, where it's in
+ * `folder`: run at the top of the repo, as whereAdded has it. One at the top
+ * could only be named by a whole path, which nobody has yet.
+ */
+export function namesRepoFile(words: string[], folder: string): string | undefined {
+  const as = (p: string) => path.posix.normalize(p.replaceAll('\\', '/')).toLowerCase();
+  const own = as(folder);
+  return folder ? namesPath(words, (p) => as(p) === own || as(p).startsWith(`${own}/`)) : undefined;
 }

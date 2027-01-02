@@ -103,6 +103,7 @@ const OPTIONS = {
   section: { type: 'boolean' },
   // tb plugin submit (--yes is others' too)
   anyway: { type: 'boolean' },
+  remote: { type: 'string' },
   // tb archive search (since: tb activity's)
   exact: { type: 'boolean' },
   until: { type: 'string' },
@@ -182,10 +183,11 @@ const HELP = `tb: talk to the Threadbear runner
   tb plugin check <folder> [--json]  what it adds, what it can reach and what's wrong with it. Runs none of it
   tb plugin preview <folder> [--panel ID] [--in FOLDER] [--out FILE] [--json]
                                   runs a panel's script as Threadbear would, here, and draws its rows on a page
-  tb plugin submit <folder> [--yes] [--anyway]
+  tb plugin submit <folder> [--yes] [--anyway] [--remote NAME]
                                   what sharing it on the public list would show everybody, and sends nothing. --yes sends
                                   it, as a pull request in the user's name on GitHub. An agent always asks them first, with
-                                  what this printed. --anyway: they've looked at the private things it found, and it's fine
+                                  what this printed. --anyway: they've looked at the private things it found, and it's fine.
+                                  --remote: which of the repo's remotes, when it has more than one repo on GitHub
   tb untrust-patches <threadId> <worktree.json>  stops trusting the worktree setup of the repo that .threadbear/worktree.json
                                   is in: it waits in Setup and hooks again
   tb highlights <threadId> [--json]  what the thread made, shared and pinned, and the librarian's brief
@@ -295,7 +297,7 @@ const COMMAND_FLAGS: Record<string, Flag[]> = {
   move: ['to', 'cwd', 'account', 'preview', 'json'],
   delete: [],
   accounts: ['json'],
-  plugin: ['json', 'panel', 'in', 'out', 'section', 'yes', 'anyway'],
+  plugin: ['json', 'panel', 'in', 'out', 'section', 'yes', 'anyway', 'remote'],
   'untrust-patches': [],
   pools: ['json'],
   schedule: ['at', 'cron', 'tz', 'title', 'thread', 'cwd', 'account', 'pool', 'model', 'effort', 'ask', 'auto', 'full', 'json'],
