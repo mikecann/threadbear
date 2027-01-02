@@ -1,7 +1,7 @@
 // tb plugin new, check and preview: for writing a plugin that adds buttons,
-// panels or sections in the thread list (docs/writing-plugins.md). No runner
-// needed, and nothing here adds or allows one: that's the user's click on the
-// Plugins page.
+// panels or sections in the thread list (docs/writing-plugins.md), and submit,
+// for sharing one (plugin-submit.ts). No runner needed, and nothing here adds or
+// allows one: that's the user's click on the Plugins page.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,21 +14,35 @@ import { readAnswer } from './plugin-panels.ts';
 import { repoOfPlugin } from './plugin-projects.ts';
 import { emptyFolder, readSectionRows, sectionHost, type SectionRow } from './plugin-sections.ts';
 import { isSecret } from './plugin-sign-ins.ts';
-import { commandsOf, inNoProject, namesOwnFile, PLUGIN_API, PLUGIN_FEATURES, PLUGIN_NAMESPACE, waitsForStart, whereAdded, type PluginUi } from './plugin-ui.ts';
+import { submitDeps, submitPlugin, type SubmitDeps } from './plugin-submit.ts';
+import { commandsOf, inNoProject, namesOwnFile, PLUGIN_API, PLUGIN_FEATURES, PLUGIN_NAMESPACE, uiProblems, waitsForStart, whereAdded, type PluginUi } from './plugin-ui.ts';
 import type { PanelItem } from './protocol.ts';
 
 type Flags = Record<string, unknown>;
 
-export async function pluginCommand(args: string[], flags: Flags): Promise<number> {
+export async function pluginCommand(args: string[], flags: Flags, deps?: SubmitDeps): Promise<number> {
   const [what, folder] = args;
-  if (!folder || !what || !['new', 'check', 'preview'].includes(what)) {
-    console.error('tb plugin new <folder>, tb plugin check <folder> or tb plugin preview <folder>');
+  if (!folder || !what || !['new', 'check', 'preview', 'submit'].includes(what)) {
+    console.error('tb plugin new <folder>, tb plugin check <folder>, tb plugin preview <folder> or tb plugin submit <folder>');
     return 1;
   }
   const dir = path.resolve(folder);
   if (what === 'new') return newPlugin(dir, Boolean(flags.section));
   if (what === 'check') return checkPlugin(dir, Boolean(flags.json));
+  if (what === 'submit') return submit(dir, flags, deps ?? submitDeps());
   return previewPlugin(dir, flags);
+}
+
+// Only what's wrong here stops it: what would make its page better is for `check` to say.
+async function submit(dir: string, flags: Flags, deps: SubmitDeps): Promise<number> {
+  const p = loadHere(dir);
+  const problems = [...problemsOf(p, dir), ...(p.pageProblems ?? [])];
+  if (p.valid && p.ui && !p.uiOnly) problems.unshift('It has skills or an MCP server, and only a Limited plugin, one without them, can be shared for now.');
+  if (problems.length || !p.name) {
+    console.error(`To put right first:\n${problems.map((x) => `  ${x}`).join('\n')}`);
+    return 1;
+  }
+  return submitPlugin(dir, p.name, `${p.title ? `${p.title} (${p.name})` : p.name}${p.version ? ` ${p.version}` : ''}`, { yes: Boolean(flags.yes), anyway: Boolean(flags.anyway) }, deps);
 }
 
 function newPlugin(dir: string, section: boolean): number {
@@ -173,15 +187,7 @@ function problemsOf(p: LoadedPlugin, dir: string): string[] {
   const out = [...p.errors, ...p.warnings];
   if (p.valid && !p.ui) out.push(`plugin.json has no "${PLUGIN_NAMESPACE}" section, so it adds nothing you can see.`);
   if (p.ui?.problem) out.push(p.ui.problem);
-  for (const c of p.ui?.contributions ?? []) if (c.off) out.push(`${c.title}: ${c.off}`);
-  // One from before these would show the button all the time, or not the panel, and say nothing of why.
-  for (const c of p.ui?.contributions ?? []) {
-    const needs = c.off || !c.read ? undefined : c.kind === 'section' ? 'threadSection' : c.kind === 'button' ? 'button.read' : c.url !== undefined ? 'panel.url.read' : undefined;
-    if (c.app && !c.off && !c.needs?.includes('panel.app')) out.push(`${c.title}: list "panel.app" in its needs, for a Threadbear from before that, which would make it a thread's.`);
-    if (c.server && !c.needs?.includes('panel.server')) out.push(`${c.title}: list "panel.server" in its needs, for a Threadbear from before that.`);
-    if (c.countAt !== undefined && !c.needs?.includes('panel.server.badge')) out.push(`${c.title}: list "panel.server.badge" in its needs, for a Threadbear from before that.`);
-    if (needs && !c.needs?.includes(needs)) out.push(`${c.title}: list "${needs}" in its needs, for a Threadbear from before that.`);
-  }
+  if (p.ui) out.push(...uiProblems(p.ui));
   for (const words of p.ui ? commandsOf(p.ui) : []) {
     const own = namesOwnFile(words, whereAdded(dir), [dir]);
     if (own) out.push(`A command runs ${own}, one of the plugin's own files, which isn't supported yet.`);

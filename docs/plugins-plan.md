@@ -346,7 +346,7 @@ ranked by how it looks.
 ## The directory
 
 A public GitHub repo, `threadbear-plugins`, with one small file per plugin: its
-repo, a commit, the digest of its files, and a one-line description. Threadbear
+repo, its folder there and a commit. Everything else is worked out from those. Threadbear
 reads the list and downloads from the author's repo at that commit. We don't keep
 copies of other people's code.
 
@@ -357,13 +357,16 @@ copies of other people's code.
   folder, computer names, account ids, keys. It lists exactly which files will be
   seen. It can't catch everything, and an old commit in the repo is public too.
 - **Named by owner,** `mikecann/storybook`, so nobody can take a well-known name.
-- **Checks:** the listing is well formed, the commit exists, the digest matches,
-  and the repo's owner is who sent it (or the plugin names them as allowed to).
-  Nothing looks at what it does.
-- **Listing is automatic when those pass.** If Mike merged each one by hand,
-  merging would look like approval. The check treats the pull request only as
-  text, never runs anything from it, and takes one listing file and nothing else.
-  Anything unusual, a changed owner included, waits for a person.
+- **Checks:** the listing is well formed, the commit is on the repo's main branch (one that's
+  only in a fork of it isn't), and the repo's owner is who sent it. An organisation's repo waits
+  for a person, as who may speak for one isn't public. Nothing looks at what it does.
+- **A person merges each one, for now** (2 Jan 2027). Listing was to be automatic when
+  the checks pass, as merging by hand can look like approval, and whether it will be is Mike's to
+  decide. A person is the safer start (Gemini): it keeps spam off the website while there are
+  few. The check treats the pull request only as text, never runs anything from it, and
+  takes one listing file and nothing else. Anything unusual, a changed owner included, waits
+  for a person either way. To merge by itself it would also have to run as `main` has it: a
+  pull request can change the workflow that checks it.
 - **Each entry stands alone.** An older Threadbear skips an entry it can't read and
   shows the rest.
 - **Taking one down:** `withdrawn` stops new installs and tells people who have
@@ -373,8 +376,11 @@ copies of other people's code.
 
 Shown at the top of the directory, and again when installing from it:
 
-> **Nobody has checked these plugins.** Anyone can list one. We only check that
-> the listing is filled in properly. Each one says what it can reach.
+> **Other people make these, so it's up to you to check one before you add it.** Each says
+> what it can reach, and Threadbear asks you before it's turned on.
+
+Mike's wording, 2 Jan 2027: "Nobody has checked these plugins" was a weird way of putting
+it, as the onus is on you.
 
 No "verified", "official", "trusted", "safe", "featured" or ticks. No install
 counts or stars either, as people read those as approval.
@@ -460,8 +466,10 @@ about four months, some by outside authors, so a directory grows slowly.
    - Built, 24 Dec 2026, but with no list to read yet: other people's plugins in the
      same box and underneath it, one's page, Turn on, updates after three days and
      the block list (docs/protocol/plugins.md, "Other people's, from the
-     directory"). Only Limited ones, and none with `replaces`. Left: the public repo
-     and the check that builds its list, `tb plugin submit` and Share, a Report
+     directory"). Only Limited ones, and none with `replaces`.
+   - Built, 2 Jan 2027: what checks and builds the list, its repo's own files, and
+     `tb plugin submit` (docs/protocol/plugins.md, "The list's repo"). Left: making that repo
+     public, pointing `directoryBase` at it, Share in the app, a Report
      link, then Full access ones with a switch each for updates.
    - For the directory, from a second opinion on this plan (Gemini, 24 Dec 2026):
      one digest of the files that works out the same on GitHub and on any
@@ -580,7 +588,7 @@ run, on 22 Dec 2026:
   enforced. That was true of its design, and it meant approving every update.
 - **One `read` for rows, badge, summary and showing**, not a call for each.
 - **Toggles later**, as nothing of Mike's uses them.
-- **Directory listings are automatic.** The council didn't say who merges.
+- **A person merges directory listings**, until Mike decides otherwise. The council didn't say who merges.
 - **A changed plugin keeps its approved version running.**
 
 ## Still to prove

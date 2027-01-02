@@ -20,15 +20,22 @@ export type FetchBytes = (url: string, max: number, signal: AbortSignal) => Prom
 export const fetchBytes: FetchBytes = async (url, max, signal) => {
   const res = await fetch(url, { redirect: 'error', signal, headers: { 'user-agent': 'threadbear' } });
   if (!res.ok || !res.body) throw new Error(`GitHub answered ${res.status}`);
+  return readAtMost(res, max);
+};
+
+export class TooBig extends Error {}
+
+/** What an answer holds, or TooBig once that's more than `max` bytes. */
+export async function readAtMost(res: Response, max: number): Promise<Buffer> {
   const parts: Uint8Array[] = [];
   let got = 0;
   // As it comes out, so a small answer that unpacks to a huge one stops too.
-  for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
-    if ((got += part.length) > max) throw new Error("it's bigger than it should be");
+  for await (const part of (res.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
+    if ((got += part.length) > max) throw new TooBig("it's bigger than it should be");
     parts.push(part);
   }
   return Buffer.concat(parts);
-};
+}
 
 const sha256 = (bytes: Buffer) => crypto.createHash('sha256').update(bytes).digest('hex');
 

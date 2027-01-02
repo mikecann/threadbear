@@ -2066,6 +2066,12 @@ its files from there too, into `<home>/plugin-downloads/`. While you have one, t
 asked for when the runner starts and every six hours, so its updates come and a blocked version is stopped. What you type is never sent
 to GitHub: your small model gets the list's names and descriptions with your own.
 
+`tb plugin submit <folder>` (`runner/src/plugin-submit.ts`), run by you or an agent, is for sharing a plugin of yours there. It
+reads the plugin's files, this computer's name and the name of your home folder, to say where the files mention them, and keeps none
+of it. It asks `api.github.com` and `raw.githubusercontent.com` for the plugin's repo as anybody would, with no account, and `gh`
+which account it's signed in to. Only with `--yes` does it write anything: through `gh`, as you, it copies the list's repo to your
+GitHub account, puts one file in the copy and opens a pull request.
+
 For a new stable Codex release, Threadbear checks the launcher and platform
 package against signed provenance from the npm registry. It verifies the
 Sigstore signatures against bundled roots, checks OpenAI's GitHub release workflow

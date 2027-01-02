@@ -739,10 +739,12 @@ oldPatches?: { repo: string; repoName: string; home?: true; files: string[] }[]
 
 ### Other people's, from the directory
 
-A public list of plugins that anyone can add theirs to. **Nobody checks them**, and
-nothing here says otherwise: no "verified", "official", "trusted", "safe" or "featured",
-no ticks, and no counts of installs or stars. Being built (24 Dec 2026): until the list's
-repo is there the runner asks for nothing, and `plugins.directory` is empty.
+A public list of plugins that anyone can ask to have theirs on. Nobody looks at what one does,
+and wherever they're shown it says whose job that is: "Other people make these, so it's up to
+you to check one before you add it. Each says what it can reach, and Threadbear asks you before
+it's turned on." Nothing says otherwise: no "verified", "official", "trusted", "safe" or
+"featured", no ticks, and no counts of installs or stars. Being built (24 Dec 2026): until the
+list's repo is there the runner asks for nothing, and `plugins.directory` is empty.
 
 The list is two JSON files in that repo. `index.json` has the plugins:
 
@@ -843,6 +845,69 @@ type ListedPlugin = {
 A plugin you've added from here has `from` in its `PluginView`: `{ listing, by, url,
 withdrawn?, blocked?, moved? }`.
 
+### The list's repo
+
+`mikecann/threadbear-plugins`, public. What checks and builds it is here, so the app and the
+list go by one parser (`runner/src/plugin-list.ts`, `plugin-github.ts`, run by
+`runner/scripts/plugin-list.ts`). Its two workflows check out Threadbear's `main` and run that.
+
+A plugin is one file, `plugins/<owner>/<name>.json`, in small letters: the repo's owner and the
+name in its `plugin.json`. It says where the plugin is and nothing else, and any other key is refused:
+
+```json
+{ "repo": "northwind-labs/page-weight", "path": "plugin", "commit": "<40 hex>", "withdrawn": "why" }
+```
+
+`path` is left out for the top of the repo, and `withdrawn` unless it's being taken off.
+
+**A pull request** is checked by a run that can only read. It reads the one file it changes from
+GitHub, as text, and checks out none of it. It says one of three things:
+
+- *Put this right*, in words for whoever sent it: more than one listing file changed, or
+  anything besides; a file that isn't where its repo and `plugin.json` say; a listing with
+  anything more in it; a repo that isn't public, has moved, or isn't the sender's (by GitHub's
+  numbers); a commit that isn't on the repo's main branch, as GitHub also gives a fork's commits
+  through the repo; a link, a submodule or a name some computers can't have; over 200 files,
+  10 MB or 32 KB of words, or too much for GitHub to list, all known before any of it is
+  fetched; one that isn't Limited, or that `readIndex` wouldn't take; anything `tb plugin check`
+  would say of its `ui.json` or its page; no `description`; an owner's 21st.
+- *A person has to look*: the repo or its owner is another one than was listed; what's listed, or
+  its owner, is blocked; the repo is an organisation's, as who may speak for one isn't public; or
+  it changes no listing.
+- *Good*. That's only that the listing is filled in properly. A person merges it.
+
+Its owner can add `withdrawn` even once the repo is gone. Deleting the file is refused, as
+then nobody who has the plugin would be told.
+
+**The build** runs on each push to `main`, one at a time, and writes `index.json` and `site.json`.
+One whose file hasn't changed is kept as it was with nothing asked of GitHub, so neither a
+deleted repo nor GitHub having trouble takes anything off the list. `listedAt` stays while the
+plugin's files are the same, whatever the commit. One that's wrong is left out, or stays at the
+version before, the rest go in, and the run ends red and says which. What it writes is read back
+with `readIndex` first.
+
+`site.json` is what the website reads, newest first, without the blocked and withdrawn:
+
+```json
+{ "plugins": [{
+  "id": "mikecann/storybook", "by": "mikecann", "title": "Storybook", "line": "What it's for, at most 160 characters",
+  "adds": ["A panel in a thread"], "reach": ["Runs npx --no -- storybook dev --ci -p {port} in the project, when you press Start"],
+  "icon": "book", "color": "#d93f72", "find": "each word it could be found by, in small letters, at most 1,500 characters",
+  "listedAt": "2027-01-02T04:10:00Z", "url": "https://github.com/…/tree/<commit>/<path>"
+}] }
+```
+
+`adds` and `reach` are Threadbear's words for what its `ui.json` does, shorter than the ones you
+say yes to in the app: at most 20 lines, and the last then says how many more there are. The
+rest is its author's, and only ever text.
+
+**`tb plugin submit <folder>`** makes that file for a plugin of yours. It goes by the same
+check, asking GitHub as anybody would, and looks through the files for what you wouldn't want
+public (`runner/src/plugin-private.ts`). It prints every file that would be seen and the pull
+request it would send, and sends nothing. `--yes` opens the pull request from your own GitHub
+account, through `gh`. `--anyway` goes on past the private things it found. It's posting in your
+name, so an agent shows you what it printed and asks before it uses `--yes`.
+
 ### Requests
 
 The digest is of the files themselves, never of Threadbear's words for what they do,
@@ -917,7 +982,7 @@ All of them are the user's own click, refused to threads at any access. That's t
 requests: a Full access thread can change any file you can, the runner's own among
 them (docs/protocol/trust.md).
 
-`tb plugin new <folder>`, `tb plugin check <folder>` and `tb plugin preview <folder>
-[--panel ID] [--in FOLDER] [--out FILE]` work without the runner. `check` runs none of the
-plugin. `preview` runs a panel's script in the same engine, held to its own
+`tb plugin new <folder>`, `tb plugin check <folder>`, `tb plugin preview <folder>
+[--panel ID] [--in FOLDER] [--out FILE]` and `tb plugin submit <folder>` ("The list's repo") work
+without the runner. `check` and `submit` run none of the plugin. `preview` runs a panel's script in the same engine, held to its own
 `reach`, in the folder it's run from (in an empty one for a section, or a panel in no thread or project), and writes a page showing the rows.

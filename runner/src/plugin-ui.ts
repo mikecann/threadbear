@@ -722,6 +722,20 @@ function reachOf(ui: PluginUi): PluginReach[] {
   return [...out.values()];
 }
 
+/** What its author should put right in a `ui.json` that can be used: what does nothing, and what an older Threadbear isn't told. */
+export function uiProblems(ui: PluginUi): string[] {
+  const out = ui.contributions.flatMap((c) => (c.off ? [`${c.title}: ${c.off}`] : []));
+  // One from before these would show the button all the time, or not the panel, and say nothing of why.
+  for (const c of ui.contributions) {
+    const needs = c.off || !c.read ? undefined : c.kind === 'section' ? 'threadSection' : c.kind === 'button' ? 'button.read' : c.url !== undefined ? 'panel.url.read' : undefined;
+    if (c.app && !c.off && !c.needs?.includes('panel.app')) out.push(`${c.title}: list "panel.app" in its needs, for a Threadbear from before that, which would make it a thread's.`);
+    if (c.server && !c.needs?.includes('panel.server')) out.push(`${c.title}: list "panel.server" in its needs, for a Threadbear from before that.`);
+    if (c.countAt !== undefined && !c.needs?.includes('panel.server.badge')) out.push(`${c.title}: list "panel.server.badge" in its needs, for a Threadbear from before that.`);
+    if (needs && !c.needs?.includes(needs)) out.push(`${c.title}: list "${needs}" in its needs, for a Threadbear from before that.`);
+  }
+  return out;
+}
+
 /** What `ui` can reach that `allowed` (keys) doesn't have. */
 export function newReach(ui: PluginUi, allowed: Iterable<string>): PluginReach[] {
   const has = new Set(allowed);

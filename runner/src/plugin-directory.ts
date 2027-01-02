@@ -9,10 +9,9 @@ import { addsOf } from './agent-plugins.ts';
 import { atomicWriteFileSync } from './fsutil.ts';
 import type { Logger } from './log.ts';
 import { PluginDownloads, fetchBytes, type FetchBytes } from './plugin-downloads.ts';
-import { listingUrl, readBlocked, readIndex, type Blocked, type Listing } from './plugin-listing.ts';
+import { LIST_REPO, listingUrl, readBlocked, readIndex, type Blocked, type Listing } from './plugin-listing.ts';
 import { ErrorCode, RpcError } from './protocol.ts';
 
-const LIST_REPO = 'mikecann/threadbear-plugins/main';
 const INDEX_MAX_BYTES = 8 * 1024 * 1024;
 const BLOCKED_MAX_BYTES = 1024 * 1024;
 const INDEX_TIMEOUT_MS = 20_000;
@@ -160,7 +159,7 @@ export class PluginDirectory {
   }
 
   private async ask(base: string): Promise<void> {
-    const file = (name: string, most: number) => this.get(`${base}/${LIST_REPO}/${name}`, most, AbortSignal.timeout(INDEX_TIMEOUT_MS));
+    const file = (name: string, most: number) => this.get(`${base}/${LIST_REPO}/main/${name}`, most, AbortSignal.timeout(INDEX_TIMEOUT_MS));
     const heard = (take: () => void) => {
       const before = this.said();
       take();

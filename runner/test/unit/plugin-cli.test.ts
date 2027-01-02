@@ -5,17 +5,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { engineProblem } from '../../src/plugin-engine.ts';
 import { pluginCommand, previewPage } from '../../src/plugin-cli.ts';
+import { privateThings } from '../../src/plugin-private.ts';
+import { readIndex } from '../../src/plugin-listing.ts';
+import { buildList, readListFolder } from '../../src/plugin-list.ts';
+import type { Gh, SubmitDeps } from '../../src/plugin-submit.ts';
+import { FakeGitHub, pluginFiles } from '../helpers/fake-github.ts';
 import { tmpDir } from '../helpers/tmp.ts';
 
 // tb plugin new, check and preview (docs/writing-plugins.md).
-async function run(args: string[], flags: Record<string, unknown> = {}): Promise<{ code: number; out: string; err: string }> {
+async function run(args: string[], flags: Record<string, unknown> = {}, deps?: SubmitDeps): Promise<{ code: number; out: string; err: string }> {
   const { log, error } = console;
   const out: string[] = [];
   const err: string[] = [];
   console.log = (...a: unknown[]) => void out.push(a.join(' '));
   console.error = (...a: unknown[]) => void err.push(a.join(' '));
   try {
-    return { code: await pluginCommand(args, flags), out: out.join('\n'), err: err.join('\n') };
+    return { code: await pluginCommand(args, flags, deps), out: out.join('\n'), err: err.join('\n') };
   } finally {
     Object.assign(console, { log, error });
   }
@@ -171,4 +176,199 @@ test('a preview page has nothing in it that runs', () => {
   const page = previewPage('<script>x</script>', { items: [{ title: '<img src=x onerror=1>', section: '"\'&' }] as never });
   assert.doesNotMatch(page, /<script|<img/);
   assert.match(page, /default-src 'none'/);
+});
+
+// ---- tb plugin submit ----
+
+const LIST = 'mikecann/threadbear-plugins';
+
+/** Ann's plugin in a repo of hers, pushed, with a GitHub and a `gh` that are only here. */
+function shared(o: { folder?: string; files?: Record<string, string | Buffer>; origin?: string } = {}) {
+  const repo = fs.realpathSync(tmpDir());
+  const dir = path.join(repo, o.folder ?? '');
+  const git = (...a: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { encoding: 'utf8', stdio: 'pipe' }).trim();
+  git('init', '-q', '-b', 'main');
+  git('remote', 'add', 'origin', o.origin ?? 'git@github.com:ann-labs/page-weight.git');
+  const github = new FakeGitHub({ 'Ann-Labs/page-weight': { id: 81, owner: { id: 12 }, commits: {} }, [LIST]: { id: 1, owner: { id: 2 }, commits: { main: { files: { 'index.json': '{"plugins":[]}' } } } } });
+  const write = (files: Record<string, string | Buffer>) => {
+    for (const [at, body] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, at)), { recursive: true });
+      fs.writeFileSync(path.join(dir, at), body);
+    }
+  };
+  const push = () => {
+    git('add', '-A');
+    git('commit', '-q', '-m', 'x');
+    const names = git('ls-files').split('\n');
+    github.repos['Ann-Labs/page-weight']!.commits[git('rev-parse', 'HEAD')] = { files: Object.fromEntries(names.map((n) => [n, fs.readFileSync(path.join(repo, n))])) };
+    return git('rev-parse', 'HEAD');
+  };
+  write(o.files ?? (pluginFiles() as Record<string, string>));
+  const commit = push();
+  const calls: { args: string[]; input?: unknown }[] = [];
+  // What each request is answered with: the first that fits, and a text is gh's own trouble.
+  const answers: [RegExp, unknown][] = [[/^GET user$/, { login: 'Ann-Labs', id: 12 }]];
+  const gh: Gh = async (args, input) => {
+    calls.push({ args, ...(input === undefined ? {} : { input: JSON.parse(input) as unknown }) });
+    const found = answers.find(([r]) => r.test(`${args[4]} ${args[5]}`));
+    const said = typeof found?.[1] === 'function' ? (found[1] as () => unknown)() : (found?.[1] ?? 'gh: Not Found (HTTP 404)');
+    return typeof said === 'string' ? { ok: false, out: '', err: said } : { ok: true, out: JSON.stringify(said), err: '' };
+  };
+  const waited: number[] = [];
+  const deps: SubmitDeps = { ask: github.ask, gh, home: '/Users/annlabs', computers: ['Anns-MacBook-Pro'], wait: async (ms) => void waited.push(ms) };
+  const wrote = () => calls.filter((c) => c.args[4] !== 'GET');
+  return { repo, dir, git, github, write, push, commit, calls, answers, deps, waited, wrote };
+}
+
+const submitTest = { skip: process.platform === 'win32' };
+
+test('submit says exactly what will be seen and sent, and sends nothing', submitTest, async () => {
+  const s = shared({ folder: 'tools/weight', files: { ...(pluginFiles() as Record<string, string>), 'pictures/a.png': Buffer.from([0x89, 0x50, 0]) } });
+  const r = await run(['submit', s.dir], {}, s.deps);
+  assert.equal(r.code, 0, r.out + r.err);
+  for (const said of [/Page weight \(page-weight\) 1\.2\.0/, /plugin\.json/, /app\.mikecann\.threadbear\/weight\.js/, /pictures\/a\.png/, /plugins\/ann-labs\/page-weight\.json/, new RegExp(`"commit": "${s.commit}"`), /"path": "tools\/weight"/, /"repo": "Ann-Labs\/page-weight"/, /Ann-Labs/, /it's up to you to check one before you add it/, /Nothing has been sent/, /--yes/, /everything ever committed/]) assert.match(r.out, said);
+  assert.match(r.out, /ask/i);
+  assert.deepEqual(s.wrote(), []);
+  if (fs.existsSync(path.join(s.repo, 'TOOLS'))) assert.match((await run(['submit', path.join(s.repo, 'TOOLS', 'Weight')], {}, s.deps)).out, /"path": "tools\/weight"/, 'as GitHub spells it, on a disk that takes any capitals');
+  // And what it shows is a listing the list takes.
+  const text = /\{\n  "repo"[\s\S]*?\n\}/.exec(r.out)![0];
+  const list = tmpDir();
+  fs.mkdirSync(path.join(list, 'plugins/ann-labs'), { recursive: true });
+  fs.writeFileSync(path.join(list, 'blocked.json'), '{"blocked":[]}');
+  fs.writeFileSync(path.join(list, 'plugins/ann-labs/page-weight.json'), text);
+  assert.equal(readIndex((await buildList(readListFolder(list), s.github.ask, 0)).index).length, 1);
+});
+
+test("submit stops, with the next step, for one that isn't public, on GitHub or all pushed", submitTest, async () => {
+  const refused = async (s: ReturnType<typeof shared>, said: RegExp, flags = { yes: true }) => {
+    const r = await run(['submit', s.dir], flags, s.deps);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out + r.err, said);
+    assert.deepEqual(s.wrote(), []);
+  };
+  const plain = fs.realpathSync(tmpDir());
+  for (const [at, body] of Object.entries(pluginFiles())) {
+    fs.mkdirSync(path.dirname(path.join(plain, at)), { recursive: true });
+    fs.writeFileSync(path.join(plain, at), body as string);
+  }
+  await refused({ ...shared(), dir: plain }, /isn't in a git repo.*gh repo create/s);
+  await refused(shared({ origin: 'git@gitlab.com:ann/x.git' }), /isn't on GitHub/);
+  const hidden = shared();
+  hidden.github.repos['Ann-Labs/page-weight']!.private = true;
+  await refused(hidden, /no public repo.*Make it public/);
+  const dirty = shared();
+  dirty.write({ 'new.txt': 'x', 'plugin.json': `${pluginFiles()['plugin.json'] as string} ` });
+  await refused(dirty, /new\.txt.*plugin\.json.*Commit/s);
+  const ahead = shared();
+  ahead.write({ 'new.txt': 'x' });
+  ahead.git('add', '-A');
+  ahead.git('commit', '-q', '-m', 'y');
+  await refused(ahead, /no commit .*Push it/);
+  const branch = shared();
+  branch.github.repos['Ann-Labs/page-weight']!.commits[branch.commit]!.off = true;
+  await refused(branch, /isn't on main/);
+  const full = shared({ files: { ...(pluginFiles() as Record<string, string>), 'skills/a/SKILL.md': '---\nname: a\ndescription: b\n---\n' } });
+  await refused(full, /Limited/);
+  await refused(shared({ files: { ...(pluginFiles() as Record<string, string>), ...Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`f${i}`, ''])) } }), /204 files.*at most 200/);
+  const wrong = shared({ files: pluginFiles({ manifest: { description: undefined } }) as Record<string, string> });
+  await refused(wrong, /"description"/);
+  // Somebody else's, and a gh that's nobody's.
+  const theirs = shared();
+  theirs.answers.unshift([/^GET user$/, { login: 'bob', id: 13 }]);
+  await refused(theirs, /belongs to Ann-Labs.*bob/);
+  const out = shared();
+  out.answers.unshift([/^GET user$/, 'gh auth login']);
+  await refused(out, /gh auth login/);
+  assert.equal((await run(['submit', out.dir], {}, out.deps)).code, 0, 'which is only needed to send it');
+});
+
+test('submit finds what you would not want public, and goes on only once you have looked', submitTest, async () => {
+  const s = shared({ files: { ...(pluginFiles() as Record<string, string>), 'README.md': 'Hello\nIt is in /Users/annlabs/dev/x\n', 'notes.txt': `token = ghp_${'a1'.repeat(18)}\n` } });
+  const r = await run(['submit', s.dir], { yes: true }, s.deps);
+  assert.equal(r.code, 1);
+  assert.match(r.out + r.err, /README\.md, line 2: your home folder/);
+  assert.match(r.out + r.err, /notes\.txt, line 1: .*key/);
+  assert.doesNotMatch(r.out + r.err, /ghp_/);
+  assert.match(r.out + r.err, /--anyway/);
+  assert.deepEqual(s.wrote(), []);
+  assert.equal((await run(['submit', s.dir], { anyway: true }, s.deps)).code, 0);
+});
+
+test('what gives you away is found by its shape, and what only looks like it is not', () => {
+  const me = { home: '/Users/annlabs', computers: ['Anns-MacBook-Pro', 'Ann\u2019s MacBook Pro', 'mac'] };
+  const found = (text: string) => privateThings([{ path: 'a.md', bytes: Buffer.from(text) }], me);
+  for (const text of [
+    'see /Users/annlabs/x', '/Users/someoneelse/x', 'C:\\Users\\Ann\\x', '/home/ann/x', 'ssh anns-macbook-pro', 'Ann\u2019s MacBook Pro', 'http://studio-mini.local:3000', 'box.tail1234.ts.net', '192.168.1.20', '10.0.0.12', '100.101.102.103',
+    'arn:aws:iam::123456789012:role/x', 'acct_1A2b3C4d5E6f7G', '"accountId": "8f3b2c1d9e"', 'ORG_ID=83920174', 'mail ann.labs@gmail.com', `sk-${'a1b2'.repeat(6)}`,
+  ]) assert.equal(found(text).length, 1, text);
+  for (const text of [
+    '/Users/you/x', '/home/<name>', '/Users/$USER/x', '~/dev/x', 'a mac', '.env.local', 'settings.local.json', '~/.local/bin', '127.0.0.1:3000', '1.10.0.12', 'localhost', 'accountId: string', 'accountId: thread.accountId', '{ userId }', 'git@github.com:a/b.git', 'noreply@anthropic.com', 'you@example.com', 'a@b.test', 'npm run build -- --port {port}',
+  ]) assert.deepEqual(found(text), [], text);
+  // In a picture's own notes and in a name too, and never with the words themselves for a key.
+  assert.equal(privateThings([{ path: 'p.png', bytes: Buffer.concat([Buffer.from([0x89, 0, 1]), Buffer.from('/Users/annlabs/Desktop')]) }], me).length, 1);
+  assert.equal(privateThings([{ path: 'anns-macbook-pro/log.txt', bytes: Buffer.from('') }], me).length, 1);
+});
+
+test('with --yes it opens one pull request, from your own account, with that file and no other', submitTest, async () => {
+  const s = shared();
+  let refs = 0;
+  s.answers.push(
+    [/^GET repos\/mikecann\/threadbear-plugins\/git\/ref\/heads\/main$/, { object: { sha: 'f'.repeat(40) } }],
+    [/^GET repos\/mikecann\/threadbear-plugins\/pulls\?/, []],
+    [/^POST repos\/mikecann\/threadbear-plugins\/forks$/, { full_name: 'Ann-Labs/threadbear-plugins-1' }],
+    // A fork takes a moment to be there.
+    [/^POST repos\/Ann-Labs\/threadbear-plugins-1\/git\/refs$/, () => (++refs < 3 ? 'gh: Not Found (HTTP 404)' : {})],
+    [/^PUT repos\/Ann-Labs\/threadbear-plugins-1\/contents\/plugins\/ann-labs\/page-weight\.json$/, {}],
+    [/^POST repos\/mikecann\/threadbear-plugins\/pulls$/, { html_url: 'https://github.com/mikecann/threadbear-plugins/pull/4' }],
+  );
+  const r = await run(['submit', s.dir], { yes: true }, s.deps);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /https:\/\/github\.com\/mikecann\/threadbear-plugins\/pull\/4/);
+  assert.equal(s.waited.length, 2);
+  const [fork, , , ref, file, pull, ...more] = s.wrote();
+  assert.deepEqual(more, []);
+  assert.ok(fork && ref && file && pull);
+  const branch = `plugin-page-weight-${s.commit.slice(0, 8)}`;
+  assert.deepEqual(ref.input, { ref: `refs/heads/${branch}`, sha: 'f'.repeat(40) });
+  const put = file.input as { branch: string; content: string };
+  assert.equal(put.branch, branch);
+  assert.deepEqual(JSON.parse(Buffer.from(put.content, 'base64').toString()), { repo: 'Ann-Labs/page-weight', commit: s.commit });
+  assert.deepEqual([(pull.input as { head: string }).head, (pull.input as { base: string }).base], [`Ann-Labs:${branch}`, 'main']);
+  for (const c of s.calls) assert.deepEqual(c.args.slice(0, 4), ['api', '--hostname', 'github.com', '--method']);
+});
+
+test("with --yes again it finds the one that's open, and with no list yet, or the same version on it, it sends nothing", submitTest, async () => {
+  const s = shared();
+  s.answers.push([/^GET repos\/mikecann\/threadbear-plugins\/git\/ref\/heads\/main$/, { object: { sha: 'f'.repeat(40) } }], [/^GET repos\/mikecann\/threadbear-plugins\/pulls\?/, [{ html_url: 'https://github.com/mikecann/threadbear-plugins/pull/4' }]]);
+  const open = await run(['submit', s.dir], { yes: true }, s.deps);
+  assert.deepEqual([open.code, s.wrote()], [0, []]);
+  assert.match(open.out, /already.*pull\/4/);
+
+  const list = tmpDir();
+  fs.mkdirSync(path.join(list, 'plugins/ann-labs'), { recursive: true });
+  fs.writeFileSync(path.join(list, 'blocked.json'), '{"blocked":[]}');
+  fs.writeFileSync(path.join(list, 'plugins/ann-labs/page-weight.json'), JSON.stringify({ repo: 'Ann-Labs/page-weight', commit: s.commit }));
+  s.github.repos[LIST]!.commits.main!.files['index.json'] = (await buildList(readListFolder(list), s.github.ask, 0)).index;
+  const same = await run(['submit', s.dir], { yes: true }, s.deps);
+  assert.deepEqual([same.code, s.wrote()], [1, []]);
+  assert.match(same.out + same.err, /on the list already/);
+  s.write({ 'new.txt': 'x' });
+  s.push();
+  assert.match((await run(['submit', s.dir], {}, s.deps)).out, /newer version/);
+
+  delete s.github.repos[LIST];
+  const none = await run(['submit', s.dir], {}, s.deps);
+  assert.equal(none.code, 0);
+  assert.match(none.out, /no list to send it to yet/);
+  const sent = await run(['submit', s.dir], { yes: true }, s.deps);
+  assert.deepEqual([sent.code, s.wrote()], [1, []]);
+});
+
+test('submit tells an agent to ask first, before it does anything', async () => {
+  const r = await run(['submit']);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /tb plugin submit/);
+  const tb = path.join(import.meta.dirname, '../../src/cli.ts');
+  const help = execFileSync(process.execPath, [tb, 'plugin', '--help'], { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, THREADBEAR_HOME: path.join(tmpDir(), 'home') } });
+  assert.match(help, /tb plugin submit <folder> \[--yes\].*\n[^]*always asks them first/);
 });

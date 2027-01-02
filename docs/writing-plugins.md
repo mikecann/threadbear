@@ -426,6 +426,28 @@ Keep it in a public repo of its own when others might use it or want to improve 
 it clones that and adds the folder, and its page has **See it on GitHub** and **Suggest a change**.
 [threadbear-storybook](https://github.com/mikecann/threadbear-storybook) is one to copy.
 
+## Share it
+
+`tb plugin submit <folder>` asks for it to be on the public list, which the app's Plugins page and
+the website show. By itself it sends nothing. It prints every file people will see and the pull
+request it would send, and says what to put right first.
+
+**If you're an agent, stop there.** Sharing is posting in public in the user's name, and can't be
+taken back. Show them what it printed, and run it again with `--yes` only when they've said yes
+to that.
+
+- Only a Limited plugin can be on the list: no skills and no MCP server.
+- It has to be in a public repo of theirs on GitHub, committed, pushed and on its main branch. At
+  most 200 files and 10 MB, so keep it in a repo or a folder of its own.
+- It needs a `description`, and nothing left under To fix in `tb plugin check`.
+- It looks for what shouldn't be public: home folders, computer names, account ids, email
+  addresses and keys. It knows the shapes it knows, and can't see into a picture, so look through
+  them too. `--anyway` is for when they've seen what it found and it's meant to be there.
+- For a newer version, push it and run the same again. People get it after three days, or are asked
+  first if it reaches something new.
+- To take it off, add `"withdrawn": "why"` to its file in
+  [threadbear-plugins](https://github.com/mikecann/threadbear-plugins). People who have it are told.
+
 ## Old and new Threadbears
 
 - `"api": 1` is the contract this is written to. New things are added to it, never changed.

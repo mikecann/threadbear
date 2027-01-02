@@ -6,12 +6,15 @@ import crypto from 'node:crypto';
 import { readPluginPage, type PluginPage } from './plugin-page.ts';
 import { PLUGIN_NAMESPACE, PLUGIN_SCHEMA_V1, SCRIPT_RE, parsePluginUi, shownLine, type PluginFile, type PluginUi } from './plugin-ui.ts';
 
+/** The list's own repo on GitHub, where anyone can ask for theirs to be in it. */
+export const LIST_REPO = 'mikecann/threadbear-plugins';
+
 const MAX_INDEX_CHARS = 8 * 1024 * 1024;
 const MAX_ENTRIES = 5000;
 /** One person's can't push everybody else's out of sight. */
-const MAX_AN_OWNER = 20;
-const MAX_FILES = 200;
-const MAX_BYTES = 10 * 1024 * 1024;
+export const MAX_AN_OWNER = 20;
+export const MAX_FILES = 200;
+export const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_PATH = 200;
 const MAX_NAME = 100;
 const MAX_DEEP = 10;
@@ -19,7 +22,7 @@ const MAX_DEEP = 10;
 const MAX_WORDS = 32 * 1024;
 
 const SHA_RE = /^[0-9a-f]{64}$/;
-const COMMIT_RE = /^[0-9a-f]{40}$/;
+export const COMMIT_RE = /^[0-9a-f]{40}$/;
 const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO_RE = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
 const NAME_RE = /^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/;
@@ -59,12 +62,18 @@ export function listingUrl(p: Pick<Listing, 'repo' | 'commit' | 'path'>): string
   return `https://github.com/${p.repo}/tree/${p.commit}${p.path ? `/${p.path.split('/').map(encodeURIComponent).join('/')}` : ''}`;
 }
 
+/** The owner and the name in `owner/name`, if that's a repo GitHub could have. */
+export function repoParts(repo: unknown): [owner: string, name: string] | undefined {
+  const [owner, name, ...more] = typeof repo === 'string' ? repo.split('/') : [];
+  return owner && name && !more.length && OWNER_RE.test(owner) && REPO_RE.test(name) ? [owner, name] : undefined;
+}
+
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
 /** A path that names the same file on a Mac, Windows and Linux, inside the folder it's from. */
-function pathProblem(p: unknown): string | undefined {
+export function pathProblem(p: unknown): string | undefined {
   if (typeof p !== 'string' || !p) return 'a file has no path';
   if (p.length > MAX_PATH) return `a path is over ${MAX_PATH} characters`;
   const shown = JSON.stringify(shownLine(p, 60) ?? '');
@@ -119,30 +128,43 @@ export function versionOf(files: readonly ListedFile[]): string {
   return hash.digest('hex');
 }
 
-function readEntry(raw: unknown): Listing | undefined {
-  if (!isObject(raw)) return undefined;
-  const { repo, commit, text } = raw;
-  const [owner, repoName, ...more] = typeof repo === 'string' ? repo.split('/') : [];
-  if (!owner || !repoName || more.length || !OWNER_RE.test(owner) || !REPO_RE.test(repoName)) return undefined;
+/**
+ * Why `files`, which are a plugin's, can't be one from the list for now: it
+ * has skills or servers, whichever way a disk would find them.
+ */
+export function notLimited(files: readonly Pick<ListedFile, 'path'>[]): string | undefined {
+  return files.some((f) => /^(?:skills|mcp\.json)(?:\/|$)/i.test(f.path)) ? "it has skills or an MCP server, and only a Limited plugin, one without them, can be on the list for now" : undefined;
+}
+
+/** A plugin in the list, or why it can't be. The list's own check goes by this too, so the two never disagree. */
+export function readListing(raw: unknown): Listing | string {
+  if (!isObject(raw)) return "it isn't an entry";
+  const { commit, text } = raw;
+  const [owner, repoName] = repoParts(raw.repo) ?? [];
+  if (!owner || !repoName) return "its repo isn't one on GitHub";
   const number = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
-  if (!number(raw.repoId) || !number(raw.ownerId) || typeof commit !== 'string' || !COMMIT_RE.test(commit)) return undefined;
+  if (!number(raw.repoId) || !number(raw.ownerId)) return "it doesn't say whose it is, by GitHub's numbers";
+  if (typeof commit !== 'string' || !COMMIT_RE.test(commit)) return "its commit isn't one";
   const path = raw.path === undefined ? '' : raw.path;
-  if (typeof path !== 'string' || (raw.path !== undefined && pathProblem(path))) return undefined;
+  if (typeof path !== 'string' || (raw.path !== undefined && pathProblem(path))) return "its folder isn't one in the repo";
   const listedAt = typeof raw.listedAt === 'string' && /^\d{4}-\d\d-\d\dT/.test(raw.listedAt) ? Date.parse(raw.listedAt) : NaN;
-  if (!Number.isFinite(listedAt) || filesProblem(raw.files) || !isObject(text)) return undefined;
+  if (!Number.isFinite(listedAt)) return "it doesn't say when it was listed";
+  const bad = filesProblem(raw.files);
+  if (bad) return bad;
+  if (!isObject(text)) return 'it has none of its words';
   const files = (raw.files as ListedFile[]).map((f) => ({ path: f.path, size: f.size, sha256: f.sha256, ...(f.exec ? { exec: true } : {}) }));
-  // Skills or servers, whichever way a disk would find them.
-  if (files.some((f) => /^(?:skills|mcp\.json)(?:\/|$)/i.test(f.path))) return undefined;
+  const full = notLimited(files);
+  if (full) return full;
 
   let words = 0;
   for (const w of [...Object.keys(text), ...Object.values(text), ...files.map((f) => f.path)]) words += typeof w === 'string' ? Buffer.byteLength(w) : Infinity;
-  if (words > MAX_WORDS) return undefined;
+  if (words > MAX_WORDS) return `its plugin.json, the files that names and all its paths come to over ${MAX_WORDS / 1024} KB`;
   // Its own words, and only if they're the very bytes its files are.
   const readFile = (rel: string): { bytes: Buffer } | { error: string } => {
     const words = Object.hasOwn(text, rel) ? text[rel] : undefined;
     const bytes = typeof words === 'string' ? Buffer.from(words) : undefined;
     const f = files.find((x) => x.path === rel);
-    if (!bytes || !f || f.size !== bytes.length || crypto.createHash('sha256').update(bytes).digest('hex') !== f.sha256) return { error: "isn't in the listing" };
+    if (!bytes || !f || f.size !== bytes.length || crypto.createHash('sha256').update(bytes).digest('hex') !== f.sha256) return { error: "isn't one of its files" };
     return { bytes };
   };
   // The scripts and pictures those name aren't in the listing, only that they're there.
@@ -151,25 +173,28 @@ function readEntry(raw: unknown): Listing | undefined {
     return f ? { unread: f.size } : readFile(rel);
   };
   const own = readFile('plugin.json');
-  if ('error' in own) return undefined;
+  if ('error' in own) return "its plugin.json isn't the one in its files";
   let manifest: unknown;
   try {
     manifest = JSON.parse(own.bytes.toString('utf8'));
   } catch {
-    return undefined;
+    return "its plugin.json isn't JSON";
   }
-  if (!isObject(manifest) || manifest.$schema !== PLUGIN_SCHEMA_V1 || typeof manifest.name !== 'string' || !NAME_RE.test(manifest.name)) return undefined;
-  if (raw.id !== `${owner.toLowerCase()}/${manifest.name}`) return undefined;
+  if (!isObject(manifest) || manifest.$schema !== PLUGIN_SCHEMA_V1) return `its plugin.json needs "$schema": "${PLUGIN_SCHEMA_V1}"`;
+  if (typeof manifest.name !== 'string' || !NAME_RE.test(manifest.name)) return "its plugin.json needs a name of 1 to 64 small letters, numbers, hyphens or dots";
+  const id = `${owner.toLowerCase()}/${manifest.name}`;
+  if (raw.id !== id) return `it's listed under another name: by its repo and its plugin.json it's ${id}`;
   const section = isObject(manifest.extensions) && Object.hasOwn(manifest.extensions, PLUGIN_NAMESPACE) ? manifest.extensions[PLUGIN_NAMESPACE] : undefined;
   const ui = section === undefined ? undefined : parsePluginUi(section, readOrSize);
-  if (!ui || ui.problem) return undefined;
+  if (!ui) return `its plugin.json has no "${PLUGIN_NAMESPACE}" section, so it adds nothing you can see`;
+  if (ui.problem) return `it can't be used: ${ui.problem}`;
   const { page } = readPluginPage(section, ui, readFile);
   const title = isObject(section) ? shownLine(section.title, 60) : undefined;
   const version = shownLine(manifest.version, 40);
   const description = shownLine(manifest.description, 300);
   const withdrawn = raw.withdrawn === undefined ? undefined : (shownLine(raw.withdrawn, 200) ?? 'It was taken off the list');
   return {
-    id: raw.id,
+    id,
     by: owner,
     repo: `${owner}/${repoName}`,
     repoId: raw.repoId,
@@ -199,8 +224,8 @@ export function readIndex(text: string): Listing[] {
   for (const e of raw.plugins as unknown[]) {
     if (plugins.size >= MAX_ENTRIES) break;
     try {
-      const p = readEntry(e);
-      if (!p || plugins.has(p.id)) continue;
+      const p = readListing(e);
+      if (typeof p === 'string' || plugins.has(p.id)) continue;
       const has = owners.get(p.ownerId) ?? 0;
       if (has >= MAX_AN_OWNER) continue;
       plugins.set(p.id, p);
