@@ -50,10 +50,13 @@ int main(int argc, char **argv) {
     int fd = open(argv[1], O_RDONLY);
     struct stat info;
     assert(fd >= 0 && fstat(fd, &info) == 0);
+    // Its own pool, so nothing the test touched is still held at the end.
+    __weak TBFilmBar *bar;
+    @autoreleasepool {
     void *handle = tb_media_open((__bridge void *)parent, fd, info.st_size, argv[1], TBPaneVideo, false, 1);
     TBPlayerView *film = (__bridge TBPlayerView *)handle;
     film.player.muted = YES;
-    __weak TBFilmBar *bar = film.bar;
+    bar = film.bar;
     __weak AVPlayer *player = film.player;
     tb_media_place(handle, 0, 0, 900, 700);
     assert(film.hidden && bar.hidden);
@@ -63,6 +66,28 @@ int main(int argc, char **argv) {
     assert(!NSIntersectsRect(film.frame, bar.frame) && film.controlsStyle == AVPlayerViewControlsStyleNone);
     double length = bar.duration;
     assert([bar.length.stringValue isEqualToString:tb_clock(length)]);
+
+    tb_media_set_dark(handle, false);
+    assert([bar.play.effectiveAppearance.name isEqualToString:NSAppearanceNameAqua]);
+    tb_media_set_dark(handle, true);
+    assert([bar.play.effectiveAppearance.name isEqualToString:NSAppearanceNameDarkAqua]);
+    assert([bar.play.image.accessibilityDescription isEqualToString:@"Play"] && [bar.mute.image.accessibilityDescription isEqualToString:@"Unmute"]);
+
+    // A picture of the bar, to look at, when a folder's given.
+    if (getenv("TB_BAR_SHOTS")) {
+      for (NSString *look in @[ NSAppearanceNameDarkAqua, NSAppearanceNameAqua ]) {
+        for (NSNumber *width in @[ @860, @320 ]) {
+          bar.appearance = [NSAppearance appearanceNamed:look];
+          [bar setFrameSize:NSMakeSize(width.doubleValue, TBBarHeight)];
+          bar.track.doubleValue = 0.4;
+          [bar layoutSubtreeIfNeeded];
+          NSBitmapImageRep *shot = [bar bitmapImageRepForCachingDisplayInRect:bar.bounds];
+          [bar cacheDisplayInRect:bar.bounds toBitmapImageRep:shot];
+          NSString *name = [NSString stringWithFormat:@"%s/%@-%@.png", getenv("TB_BAR_SHOTS"), look, width];
+          [[shot representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:name atomically:YES];
+        }
+      }
+    }
 
     // A speed picked while it's paused doesn't start it, and is used once it plays.
     NSMenuItem *twice = [NSMenuItem new];
@@ -92,9 +117,8 @@ int main(int argc, char **argv) {
     [film keyDown:key(' ')];
     assert(player.rate == 0);
 
-    @autoreleasepool {
-      tb_media_close(handle);
-      film = nil;
+    tb_media_close(handle);
+    assert(bar.player == nil && bar.ticks == nil && parent.subviews.count == 0);
     }
     run_until("nothing's left of it", ^BOOL { return bar == nil && parent.subviews.count == 0; });
     puts("PASS: the bar stays off the picture, plays, seeks, replays and closes");

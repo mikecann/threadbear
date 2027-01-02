@@ -85,6 +85,7 @@ struct NativeState {
 extern "C" {
     fn tb_media_place(view: *mut c_void, x: f64, y: f64, width: f64, height: f64);
     fn tb_media_set_hidden(view: *mut c_void, hidden: bool);
+    fn tb_media_set_dark(view: *mut c_void, dark: bool);
     fn tb_media_close(view: *mut c_void);
     fn tb_media_state(view: *mut c_void, out: *mut NativeState);
     fn tb_media_failure(view: *mut c_void, buffer: *mut std::ffi::c_char, capacity: i32) -> bool;
@@ -99,6 +100,8 @@ pub(crate) struct Media {
     view: *mut c_void,
     kind: Kind,
     hidden: Cell<bool>,
+    /// The look its controls were last given (`set_dark`).
+    dark: Cell<Option<bool>>,
     placed: Cell<Option<Bounds<Pixels>>>,
 }
 
@@ -113,6 +116,7 @@ impl Media {
             view,
             kind,
             hidden: Cell::new(true),
+            dark: Cell::new(None),
             placed: Cell::new(None),
         })
     }
@@ -135,6 +139,19 @@ impl Media {
                 f64::from(bounds.size.height),
             )
         };
+    }
+
+    /// Its controls in the app's own look, not the Mac's.
+    fn set_dark(&self, dark: bool) {
+        let changed = self.dark.replace(Some(dark)) != Some(dark);
+        #[cfg(target_os = "macos")]
+        if changed {
+            // SAFETY: `self.view` is the live view this Media owns until
+            // Drop, on the main thread, as in `place`.
+            unsafe { tb_media_set_dark(self.view, dark) };
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = changed;
     }
 
     fn set_hidden(&self, hidden: bool) {
@@ -716,6 +733,7 @@ pub(crate) fn sweeper(window: &Window, cover: Cover) -> AnyElement {
 fn sweep(id: WindowId, frame: u64, cover: &Cover, window: &mut Window, cx: &mut App) {
     use gpui_kit::component::WindowExt as _;
     let kit_menu = menu_open(window, cx);
+    let dark = gpui_kit::component::ActiveTheme::theme(cx).is_dark();
     let modal = window.has_active_dialog(cx) || window.has_active_sheet(cx) || kit_menu;
     if kit_menu
         && SLOTS.with(|s| {
@@ -748,6 +766,7 @@ fn sweep(id: WindowId, frame: u64, cover: &Cover, window: &mut Window, cx: &mut 
                 && f32::from(b.size.height) >= 1.
             {
                 media.place(b);
+                media.set_dark(dark);
                 media.set_hidden(false);
                 window.add_tooltip_exclusion(b);
             } else {

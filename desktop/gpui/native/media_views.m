@@ -401,6 +401,11 @@ static BOOL tb_is_drag(NSEvent *event) {
 // ------------------------------------------------- the bar under a film
 
 static void *TBBarContext = &TBBarContext;
+// What the bar shows of its player. The length comes once the film's ready,
+// and a film paused on its first frame has no ticks to show it by.
+static NSArray<NSString *> *TBBarWatches(void) {
+  return @[ @"rate", @"muted", @"volume", @"currentItem.duration" ];
+}
 static const CGFloat TBBarHeight = 44;
 // As narrow as the bar goes under a tall, thin film, if the pane has room.
 static const CGFloat TBBarLeast = 320;
@@ -526,7 +531,7 @@ static void tb_film_and_bar(NSRect slot, CGSize film, NSRect *filmAt, NSRect *ba
   _track.held = ^(BOOL down) {
     [weakSelf hold:down];
   };
-  for (NSString *key in @[ @"rate", @"muted", @"volume" ]) {
+  for (NSString *key in TBBarWatches()) {
     [player addObserver:self forKeyPath:key options:0 context:TBBarContext];
   }
   _ticks = [player addPeriodicTimeObserverForInterval:CMTimeMake(1, 30)
@@ -669,7 +674,9 @@ static void tb_film_and_bar(NSRect slot, CGSize film, NSRect *filmAt, NSRect *ba
 }
 
 - (void)name:(NSButton *)button as:(NSString *)name symbol:(NSString *)symbol {
-  if (![button.accessibilityLabel isEqualToString:name] || !button.image) {
+  // By its symbol, not its image: a new NSButton already has a blank one.
+  if (![button.identifier isEqualToString:symbol]) {
+    button.identifier = symbol;
     button.image = [self symbol:symbol named:name];
     button.toolTip = name;
     button.accessibilityLabel = name;
@@ -834,7 +841,7 @@ static void tb_film_and_bar(NSRect slot, CGSize film, NSRect *filmAt, NSRect *ba
 - (void)close {
   if (self.player) {
     [self.player removeTimeObserver:self.ticks];
-    for (NSString *key in @[ @"rate", @"muted", @"volume" ]) {
+    for (NSString *key in TBBarWatches()) {
       [self.player removeObserver:self forKeyPath:key context:TBBarContext];
     }
     self.ticks = nil;
@@ -1472,6 +1479,15 @@ void tb_media_set_hidden(void *nativeView, bool hidden) {
   }
   if (view.hidden != hidden) {
     view.hidden = hidden;
+  }
+}
+
+// The bar under a film is light or dark as Threadbear is, which can be set
+// apart from the Mac's own look.
+void tb_media_set_dark(void *nativeView, bool dark) {
+  NSView *view = (__bridge NSView *)nativeView;
+  if ([view isKindOfClass:[TBPlayerView class]]) {
+    ((TBPlayerView *)view).bar.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
   }
 }
 
