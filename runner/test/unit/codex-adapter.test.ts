@@ -323,7 +323,7 @@ test('a thread another program keeps open ends the session saying which app to q
   const e = await h.rec.exited;
   assert.ok(e instanceof SessionHeldElsewhereError);
   // Its message is saved for the next one: sent again, it would go twice.
-  assert.match(e.message, /Quit that app, then send "continue"\. The message you just sent is saved/);
+  assert.match(e.message, /Quit that app, then send "continue"\. The message you just sent is saved and goes with it \(a command like \/review needs sending again\)/);
   assert.doesNotMatch(e.message, /active writer|th-old/);
   await h.conn.closed;
 });

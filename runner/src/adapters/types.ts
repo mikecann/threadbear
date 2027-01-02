@@ -295,9 +295,10 @@ export type UserInput = { persistentOnce?: true; fastOnce?: true; id?: string; t
 // Another program has the session open for writing: Codex lets one program
 // write a thread at a time, and the ChatGPT app opens ones it didn't start.
 // The user reads the message, so it says what to do. Their message is saved
-// for the next one (saveUnreadAtExit), so never to send it again.
+// for the next one (saveUnreadAtExit), so never to send it again; a slash
+// command isn't.
 export class SessionHeldElsewhereError extends Error {
-  constructor(then = 'send "continue". The message you just sent is saved and goes with it') {
+  constructor(then = 'send "continue". The message you just sent is saved and goes with it (a command like /review needs sending again)') {
     super(`Another app on this computer has this Codex chat open, most likely the ChatGPT app. Quit that app, then ${then}.`);
     this.name = 'SessionHeldElsewhereError';
   }
