@@ -51,6 +51,162 @@ Feature: Working on a file in the side pane
     Then the pane's file reads "// theirs"
     And the file "src/hero.ts" on disk ends with "// theirs"
 
+  @file.conflict @folder.pathbar
+  Scenario: A file waiting on that question stays open when I click a folder in its path bar
+    When I open the thread "Rebuild the three landing pages"
+    And I open "src/hero.ts" in the thread's folder in the pane
+    And I start editing the pane's file
+    And I type "// mine" at the end of the pane's file, without waiting
+    And "src/hero.ts" in the thread's folder is rewritten as "// theirs"
+    Then the pane says "Changed on disk while you were editing."
+    When I click "src" in the file's path bar
+    Then the file "src/hero.ts" is open as a normal panel beside Highlights
+    And the pane says "Changed on disk while you were editing."
+    When I keep mine in the pane
+    Then the file "src/hero.ts" on disk ends with "// mine"
+
+  @file.conflict
+  Scenario: Closing a file waiting on that question keeps it open to answer
+    When I open the thread "Rebuild the three landing pages"
+    And I open "src/hero.ts" in the thread's folder in the pane
+    And I start editing the pane's file
+    And I type "// mine" at the end of the pane's file, without waiting
+    And "src/hero.ts" in the thread's folder is rewritten as "// theirs"
+    Then the pane says "Changed on disk while you were editing."
+    When I close the "hero.ts" tab
+    Then the file "src/hero.ts" is open as a normal panel beside Highlights
+    And the pane says "Changed on disk while you were editing."
+    When I take the file's side in the pane
+    And I close the "hero.ts" tab
+    Then no file or folder panel is open
+
+  @file.conflict
+  Scenario: What I typed in a file waiting on that question is there when I come back to its thread
+    When I open the thread "Rebuild the three landing pages"
+    And I open "src/hero.ts" in the thread's folder in the pane
+    And I start editing the pane's file
+    And I type "// mine" at the end of the pane's file, without waiting
+    And "src/hero.ts" in the thread's folder is rewritten as "// theirs"
+    Then the pane says "Changed on disk while you were editing."
+    When I open the thread "Draft the release notes for 0.4"
+    Then no file or folder panel is open
+    When I open the thread "Rebuild the three landing pages"
+    Then the pane says "Changed on disk while you were editing."
+    When I keep mine in the pane
+    Then the file "src/hero.ts" on disk ends with "// mine"
+
+  # The first thread had it as a page, with no bar to answer and a tab that
+  # came back each time it was closed.
+  @file.conflict @file.markdown
+  Scenario: A file two threads have open asks that question in both
+    When I open the thread "Rebuild the three landing pages"
+    And the thread "Draft the release notes for 0.4" works in the open thread's folder
+    And I open "docs/copy-review.md" in the thread's folder in the pane
+    Then the pane's Markdown menu says "preview"
+    When I open the thread "Draft the release notes for 0.4"
+    And I open "docs/copy-review.md" in the thread's folder in the pane
+    And I pick "markdown" from the pane's Markdown menu
+    And I type "- Mine." at the end of the pane's file, without waiting
+    And "docs/copy-review.md" in the thread's folder is rewritten as "Theirs"
+    Then the pane says "Changed on disk while you were editing."
+    When I open the thread "Rebuild the three landing pages"
+    Then the pane says "Changed on disk while you were editing."
+    And the file "docs/copy-review.md" is open as a normal panel beside Highlights
+    When I take the file's side in the pane
+    And I close the file panel "docs/copy-review.md"
+    Then no file or folder panel is open
+
+  @file.conflict @file.host
+  Scenario: Closing a moved file waiting on that question doesn't give it to the thread showing
+    When I open the thread "Rebuild the three landing pages"
+    And I open "src/hero.ts" in the thread's folder in the pane
+    And I start editing the pane's file
+    And I type "// mine" at the end of the pane's file, without waiting
+    And "src/hero.ts" in the thread's folder is rewritten as "// theirs"
+    Then the pane says "Changed on disk while you were editing."
+    When I move the file panel "src/hero.ts" to the bottom of the window
+    And I open the thread "Draft the release notes for 0.4"
+    And I close the file panel "src/hero.ts"
+    Then the file panel "src/hero.ts" stays open across threads
+    When I open the thread "Morning brief"
+    Then the file panel "src/hero.ts" stays open across threads
+
+  # Keep mine can't write over it, and the note says to leave it.
+  @file.conflict @folder.pathbar
+  Scenario: A file that can't take what I typed any more can be left for its folder
+    When I open the thread "Rebuild the three landing pages"
+    And I open "src/hero.ts" in the thread's folder in the pane
+    And I start editing the pane's file
+    And I type "// mine" at the end of the pane's file, without waiting
+    And "src/hero.ts" in the thread's folder is rewritten in bytes that aren't text
+    Then the pane says "Changed on disk while you were editing."
+    When I keep mine in the pane
+    Then the pane says "The file is no longer UTF-8 text, so what you typed can't be saved into it. Copy it out, or go Back to leave it."
+    When I click "src" in the file's path bar
+    Then the folder "src" is open as a normal panel beside Highlights
+
+  @file.editor @file.markdown
+  Scenario: Clicking a file that's gone from disk leaves what I've typed in it
+    When I open the thread "Rebuild the three landing pages"
+    And I click the highlight "copy-review.md"
+    And I pick "markdown" from the pane's Markdown menu
+    Then the pane's Markdown menu says "markdown"
+    When the file "docs/copy-review.md" is taken out of the thread's folder
+    Then the pane says "This file isn't there any more."
+    When I type "- Typed since." at the end of the pane's file, without waiting
+    And I click the highlight "copy-review.md" again
+    Then a second later the pane still shows the words "- Typed since."
+
+  @file.conflict
+  Scenario: Deleting a thread lets go of what was typed in its files and not saved
+    When I open the thread "Rebuild the three landing pages"
+    And the thread "Draft the release notes for 0.4" works in the open thread's folder
+    And I open "src/hero.ts" in the thread's folder in the pane
+    And I start editing the pane's file
+    And I type "// mine" at the end of the pane's file, without waiting
+    And "src/hero.ts" in the thread's folder is rewritten as "// theirs"
+    Then the pane says "Changed on disk while you were editing."
+    When I open the thread "Draft the release notes for 0.4"
+    And the thread "Rebuild the three landing pages" is deleted elsewhere
+    And I open "src/hero.ts" in the thread's folder in the pane
+    Then the pane's file reads "// theirs"
+
+  @file.conflict
+  Scenario: Deleting the thread I'm in lets go of what was typed in its files once I leave it
+    When I open the thread "Rebuild the three landing pages"
+    And the thread "Draft the release notes for 0.4" works in the open thread's folder
+    And I open "src/hero.ts" in the thread's folder in the pane
+    And I start editing the pane's file
+    And I type "// mine" at the end of the pane's file, without waiting
+    And "src/hero.ts" in the thread's folder is rewritten as "// theirs"
+    Then the pane says "Changed on disk while you were editing."
+    When the thread "Rebuild the three landing pages" is deleted elsewhere
+    And I open the thread "Draft the release notes for 0.4"
+    And I open "src/hero.ts" in the thread's folder in the pane
+    Then the pane's file reads "// theirs"
+
+  # The mode picked last is Preview, as the second file left it: the first
+  # went back to it, and what had just been typed there was lost.
+  @file.editor @file.markdown
+  Scenario: Clicking a file that's open already leaves it as it is, unsaved typing and all
+    When I open the thread "Rebuild the three landing pages"
+    And "docs/other.md" in the thread's folder is rewritten as "Another page"
+    And I click the highlight "copy-review.md"
+    And I pick "markdown" from the pane's Markdown menu
+    Then the pane's Markdown menu says "markdown"
+    When I open "docs/other.md" in the thread's folder in the pane
+    Then the file "docs/other.md" is open as a normal panel beside Highlights
+    When I pick "preview" from the pane's Markdown menu
+    Then the pane's Markdown menu says "preview"
+    When I bring the file panel "docs/copy-review.md" forward
+    Then the file "docs/copy-review.md" is open as a normal panel beside Highlights
+    And the pane's Markdown menu says "markdown"
+    When I type "- Typed just now." at the end of the pane's file, without waiting
+    And I click the highlight "copy-review.md" again
+    Then the pane's Markdown menu says "markdown"
+    And the pane shows a "text" page with the words "- Typed just now."
+    And the file "docs/copy-review.md" on disk ends with "- Typed just now."
+
   @foundation.filewatch @file.textview
   Scenario: A file an agent rewrites shows its new words by itself
     When I open the thread "Rebuild the three landing pages"

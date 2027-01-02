@@ -132,6 +132,12 @@ When('the open thread is deleted elsewhere', async function (this: ThreadbearWor
   await this.app.do({ cmd: 'mock', method: 'deleteThread', params: { threadId: id } });
 });
 
+When('the thread {string} is deleted elsewhere', async function (this: ThreadbearWorld, title: string) {
+  const thread = await this.until(`a thread called "${title}"`, (d) => this.thread(d, title));
+  await this.app.do({ cmd: 'mock', method: 'deleteThread', params: { threadId: thread.id } });
+  await this.until(`no thread called "${title}"`, (d) => !this.thread(d, title));
+});
+
 const readAt = new WeakMap<object, { id: string; at: number }>();
 
 When('reading the open thread fails once, after the runner restarts', async function (this: ThreadbearWorld) {

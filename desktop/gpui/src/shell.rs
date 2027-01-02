@@ -1136,12 +1136,8 @@ impl Threadbear {
                         self.open_pr_panel(url, None, cx);
                         continue;
                     }
-                    if threadbear_core::highlights::file_panel_path(panel).is_some() {
-                        self.reopen_file_panel(panel, cx);
-                        continue;
-                    }
-                    if threadbear_core::highlights::folder_panel_path(panel).is_some() {
-                        self.reopen_folder_panel(panel, cx);
+                    if threadbear_core::highlights::is_preview_panel(panel) {
+                        self.reopen_preview_panel(panel, cx);
                         continue;
                     }
                     if crate::review_window::review_panel_thread(panel).is_some() {
@@ -1152,19 +1148,24 @@ impl Threadbear {
                 self.show_pane(panel, cx);
             }
         } else {
-            self.thread_panels.hidden_thread_tabs = open
-                .iter()
-                .filter(|p| self.thread_panels.thread_tabs.contains_key(*p))
-                .cloned()
-                .collect();
-            self.thread_panels.switching_context = true;
+            let tabs = &mut self.thread_panels;
+            let of_thread = open.iter().filter(|p| tabs.thread_tabs.contains_key(*p));
+            tabs.hidden_thread_tabs.extend(of_thread.cloned());
             self.dock.update(cx, |m, cx| {
                 for panel in &open {
                     m.close(panel, cx);
                 }
             });
-            self.thread_panels.switching_context = false;
-            self.hidden_panes = open;
+            // Put away, not closed: what each was opened as is kept.
+            let hidden = &self.thread_panels.hidden_thread_tabs;
+            self.side.update(cx, |s, cx| {
+                for panel in hidden {
+                    s.set_file_aside(panel, cx);
+                }
+            });
+            // With any put away before these were opened.
+            self.hidden_panes.retain(|p| !open.contains(p));
+            self.hidden_panes.extend(open);
         }
     }
 
@@ -1189,37 +1190,32 @@ impl Threadbear {
 
     /// Saves the panel layout (`dock.onChange`), a moment after it last moved:
     /// a divider drag changes it every frame.
-    pub(crate) fn dock_layout_changed(&mut self, layout: DockLayout, cx: &mut Context<Self>) {
+    pub(crate) fn dock_layout_changed(&mut self, cx: &mut Context<Self>) {
+        let layout = self.dock.read(cx).layout().clone();
         crate::activity::panels(crate::activity::showing(&layout));
         // Threads' own panels, per-thread PR/file/folder panels and the main
         // panel's tabs update before saving so dragged-out panels are kept.
         self.thread_panels_layout_changed(&layout, cx);
         self.thread_tabs_layout_changed(&layout, cx);
-        // Closing the host tab also closes a web link shown over it. A thread
-        // switch or temporarily hiding all panels keeps the preview.
-        if !self.thread_panels.switching_context {
-            if let Some(thread) = self.pane_thread() {
-                let side = self.side.clone();
-                if side
-                    .read(cx)
-                    .previews
-                    .get(&thread.id)
-                    .is_some_and(|preview| {
-                        matches!(preview.target, crate::highlights::Target::Page(_))
-                            && !self.hidden_panes.contains(&preview.from)
-                            && !layout.contains(&preview.from)
-                            && !self.dock.read(cx).layout().contains(&preview.from)
-                    })
-                {
-                    side.update(cx, |side, cx| side.close_preview(&thread.id, cx));
-                }
+        // Closing the host tab also closes a web link shown over it. Hiding
+        // all the panels for now keeps the preview.
+        if let Some(thread) = self.pane_thread() {
+            let side = self.side.clone();
+            if side
+                .read(cx)
+                .previews
+                .get(&thread.id)
+                .is_some_and(|preview| {
+                    matches!(preview.target, crate::highlights::Target::Page(_))
+                        && !self.hidden_panes.contains(&preview.from)
+                        && !layout.contains(&preview.from)
+                })
+            {
+                side.update(cx, |side, cx| side.close_preview(&thread.id, cx));
             }
         }
         self.review_panels_layout_changed(&layout, cx);
-        if !self.thread_panels.switching_context
-            && self.tasks.active_drawer.is_some()
-            && !layout.contains(TASK_DETAIL)
-        {
+        if self.tasks.active_drawer.is_some() && !layout.contains(TASK_DETAIL) {
             if let Some((pid, _)) = self.tasks.active_drawer.take() {
                 self.tasks.selected.remove(&pid);
             }

@@ -254,16 +254,23 @@ impl SidePane {
     }
 
     /// The thread's file is leaving the pane (Back, another file, another
-    /// section or thread): what's typed is saved first (`stop`).
-    pub(crate) fn leave_edit(&mut self, thread_id: &str, cx: &mut Context<Self>) {
-        if self
-            .files
-            .open
-            .get(thread_id)
-            .is_some_and(|o| o.edit.as_ref().is_some_and(|e| e.session.drafted()))
-        {
-            self.save_edit(thread_id, None, cx);
-        }
+    /// section or thread): what's typed is saved first (`stop`). False when it
+    /// couldn't be, which the bar or note over the file says.
+    pub(crate) fn leave_edit(&mut self, thread_id: &str, cx: &mut Context<Self>) -> bool {
+        !self.has_unsaved_typing(thread_id) || self.save_edit(thread_id, None, cx) != Saved::Kept
+    }
+
+    pub(crate) fn has_unsaved_typing(&self, panel_id: &str) -> bool {
+        (self.files.open.get(panel_id))
+            .and_then(|o| o.edit.as_ref())
+            .is_some_and(|e| e.session.drafted())
+    }
+
+    /// Whether the file's bar is asking which side to keep.
+    pub(crate) fn has_conflict(&self, panel_id: &str) -> bool {
+        (self.files.open.get(panel_id))
+            .and_then(|o| o.edit.as_ref())
+            .is_some_and(|e| e.session.conflict.is_some())
     }
 
     /// Quitting mid-edit: every file being worked on is saved before the app

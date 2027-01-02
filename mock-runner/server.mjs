@@ -1865,6 +1865,9 @@ let pendingRestart;
 // by default.
 let slow = { ms: 0, queueMs: 0, closingMs: 0, settingsMs: 0 };
 let heldTaskWrites;
+// mock.holdFileRead: { name, answer, taken }. The next files.read of a file called
+// `name` has its bytes read and its answer kept back until called with no name.
+let heldFileRead;
 let heldSubscriptions;
 // A send to another runner whose confirmation Convex loses (mock.unconfirmed),
 // answered as relay.ts does: 'arrives' shows it in the thread first, 'lost' doesn't.
@@ -2234,6 +2237,12 @@ async function dispatch(client, method, p) {
           return readFile({ as: BRUCE }, p);
         }
         throw rpcError(-32000, 'Files on another runner are kept there for now.');
+      }
+      if (heldFileRead && !heldFileRead.taken && path.basename(p.path ?? '') === heldFileRead.name) {
+        heldFileRead.taken = true;
+        const read = readFile(client, p);
+        await heldFileRead.answer.promise;
+        return read;
       }
       return readFile(client, p);
     case 'files.list':
@@ -4270,6 +4279,11 @@ async function dispatch(client, method, p) {
         heldTaskWrites?.resolve();
         heldTaskWrites = undefined;
       }
+      return { ok: true };
+    }
+    case 'mock.holdFileRead': {
+      heldFileRead?.answer.resolve();
+      heldFileRead = p.name ? { name: p.name, answer: Promise.withResolvers() } : undefined;
       return { ok: true };
     }
     case 'mock.slow': {

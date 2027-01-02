@@ -918,6 +918,21 @@ fn step(
             let (x, y) = label_point(window, label, prefix)?;
             Ok(json!(format!("ok {x} {y}")))
         }
+        // Where a paragraph of drawn text starts, by all its words, as
+        // `label-point` answers: a link in a file's Markdown has no label.
+        "text-point" => {
+            window.render_frame(cx);
+            let words = text(cmd, "text");
+            let found = gpui_kit::base::test_support::texts(window)
+                .into_iter()
+                .filter(|t| t.visible() && t.text().trim() == words)
+                .next_back()
+                .ok_or_else(|| format!("no text {words:?} on screen"))?;
+            let b = found.bounds();
+            let x = f32::from(b.left()).ceil() as i32 + 6;
+            let y = f32::from(b.top() + b.size.height / 2.).round() as i32;
+            Ok(json!(format!("ok {x} {y}")))
+        }
         // What a screen reader is told of the control labelled so (`prefix`
         // as `label-point`): AccessKit's role and its states, or null.
         "a11y" => {
@@ -1056,10 +1071,12 @@ fn step(
         }
         // The window shell (shell.rs, rails.rs, header.rs), the Swift
         // app's commands of the same names.
-        "dock-move" | "panel" | "float" | "mode" | "zoom" | "rename" | "undo-archive"
-        | "open-archived" | "error" | "mouse-button" | "copy-thread-id" | "menus" | "menu-item"
-        | "app-menu" | "data-dir" | "share" | "signin" | "edit-message" | "message-words"
-        | "refusal" | "appearance" | "resize" => shell_step(app, cmd, window, cx),
+        "dock-move" | "dock-select" | "dock-close" | "panel" | "float" | "mode" | "zoom"
+        | "rename" | "undo-archive" | "open-archived" | "error" | "mouse-button"
+        | "copy-thread-id" | "menus" | "menu-item" | "app-menu" | "data-dir" | "share"
+        | "signin" | "edit-message" | "message-words" | "refusal" | "appearance" | "resize" => {
+            shell_step(app, cmd, window, cx)
+        }
         // Appearance's Custom accent and Custom background from scripts.
         "accent-hex" => {
             if let Some(colour) = threadbear_core::accent::parse_hex(text(cmd, "hex")) {
@@ -2015,6 +2032,20 @@ fn shell_step(
             let model = app.read(cx).dock.clone();
             model.update(cx, |m, cx| {
                 m.update_controller(cx, |c| c.layout.move_panel(&panel, DockDrop::window(edge)))
+            });
+            Ok(json!(format!("ok {}", dock_summary(app, cx))))
+        }
+        // A press on a tab, or on its ×: only the front one of a crowded bar
+        // has a label, and a lone one's × shows only under the pointer.
+        "dock-select" | "dock-close" => {
+            let panel = text(cmd, "panel");
+            let model = app.read(cx).dock.clone();
+            if !model.read(cx).layout().contains(panel) {
+                return Err(format!("{panel} isn't in the layout"));
+            }
+            model.update(cx, |m, cx| match cmd["cmd"].as_str() {
+                Some("dock-close") => m.close(panel, cx),
+                _ => m.select(panel, cx),
             });
             Ok(json!(format!("ok {}", dock_summary(app, cx))))
         }

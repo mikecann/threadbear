@@ -843,10 +843,7 @@ impl SidePane {
     /// Keeps the folder showing up to date, and only that one: a watch on
     /// its folders here, a timer for another Mac's. Called as the pane draws.
     pub(crate) fn keep_folder_current(&mut self, cx: &mut Context<Self>) {
-        let key = self
-            .thread(cx)
-            .and_then(|t| self.current_folder_key(&t, cx));
-        let Some(key) = key else {
+        let Some(key) = self.folder_on_show(cx) else {
             self.folders.kept = None;
             return;
         };
@@ -2086,10 +2083,7 @@ impl SidePane {
         for view in self.folders.views.values_mut() {
             view.mode = mode;
         }
-        if let Some(key) = self
-            .thread(cx)
-            .and_then(|t| self.current_folder_key(&t, cx))
-        {
+        if let Some(key) = self.folder_on_show(cx) {
             self.reveal_selection(&key);
         }
         cx.refresh_windows();
@@ -2252,7 +2246,7 @@ impl SidePane {
             return;
         }
         if !thread.is_remote() && is_app_project(&path) {
-            self.open_externally(&path, cx);
+            self.open_externally(&path, thread, cx);
             return;
         }
         // Files opened from `Files` or a folder panel open as their own normal
@@ -2673,16 +2667,11 @@ impl SidePane {
 
     /// The thread a folder panel was opened from, on the folder's machine.
     fn folder_panel_thread(&self, meta: &FolderPanelMeta, cx: &App) -> Option<ThreadSummary> {
-        self.app
-            .upgrade()
-            .and_then(|a| {
-                a.read(cx)
-                    .threads
-                    .get(&meta.thread_id)
-                    .map(|t| (**t).clone())
-            })
-            .or_else(|| self.thread(cx))
-            .map(|t| meta.placed(t))
+        let app = self.app.upgrade()?;
+        Some(
+            app.read(cx)
+                .panel_thread(&meta.thread_id, meta.runner_id.clone()),
+        )
     }
 
     /// Whose the folder view `key` is: a folder panel's, `Files`' subfolder
@@ -2741,6 +2730,12 @@ impl SidePane {
     #[cfg(feature = "automation")]
     pub(crate) fn folder_panel_summary(&self, meta: &FolderPanelMeta) -> Option<String> {
         self.folders.views.get(&meta.key()?).map(|v| v.summary())
+    }
+
+    /// `current_folder_key` whichever thread is on show, if any: a folder
+    /// panel needs none.
+    fn folder_on_show(&self, cx: &App) -> Option<String> {
+        self.current_folder_key(&self.thread(cx).unwrap_or_default(), cx)
     }
 
     /// The folder browser showing, if any: a showing folder panel, `Files`'
@@ -3091,13 +3086,13 @@ impl SidePane {
         cx.notify();
     }
 
+    /// A folder panel restored from `desktop-settings.json`, for no thread, as
+    /// the layout doesn't say which it was for.
     pub(crate) fn ensure_folder_panel_loaded(&mut self, panel_id: &str, cx: &mut Context<Self>) {
         if !self.folder_panels.contains_key(panel_id) {
             let Some(path) = core::folder_panel_path(panel_id).map(str::to_owned) else {
                 return;
             };
-            let thread_id = self.thread(cx).map_or_else(String::new, |t| t.id);
-            // From its id, as there may be no thread on show yet.
             let runner_id = core::preview_panel_runner(panel_id).map(str::to_owned);
             self.preview_opened += 1;
             let mut current = PanePreview::new(
@@ -3110,7 +3105,7 @@ impl SidePane {
                 panel_id.to_owned(),
                 FolderPanelMeta {
                     current,
-                    thread_id,
+                    thread_id: String::new(),
                     runner_id,
                 },
             );
@@ -3121,7 +3116,7 @@ impl SidePane {
     /// `load_folder_panel` once the current update is over: it reads
     /// `Threadbear`, which a caller inside `Threadbear::update` holds
     /// (opening a folder panel, or a file's path bar bringing one forward).
-    fn load_folder_panel_later(&mut self, panel_id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn load_folder_panel_later(&mut self, panel_id: &str, cx: &mut Context<Self>) {
         let (side, panel) = (cx.entity().downgrade(), panel_id.to_owned());
         cx.defer(move |cx| {
             let _ = side.update(cx, |s, cx| s.load_folder_panel(&panel, cx));
@@ -3334,6 +3329,8 @@ impl SidePane {
         let Some(thread) = self.folder_panel_thread(&meta, cx) else {
             return div().size_full().into_any_element();
         };
+        // Here too, as there may be no section of the pane drawn beside it.
+        self.keep_folder_current(cx);
         let body = self.render_folder(&thread, path, &meta.current, window, cx);
         let menu = self
             .menu
@@ -3414,22 +3411,8 @@ impl Threadbear {
             s.open_folder_panel_state(&panel, path, title, thread, cx);
         });
         self.dock_thread_tab(&panel, preferred_section, cx);
-        let layout = self.dock.read(cx).layout().clone();
-        self.save_thread_pane_store(&layout, cx);
+        self.save_thread_pane_store(cx);
         cx.notify();
-    }
-
-    pub(crate) fn reopen_folder_panel(&mut self, panel: &str, cx: &mut Context<Self>) {
-        if !self.side.read(cx).folder_panels.contains_key(panel) {
-            if let (Some(path), Some(thread)) = (core::folder_panel_path(panel), self.pane_thread())
-            {
-                let thread = crate::elsewhere::for_panel(thread, panel);
-                self.side.update(cx, |s, cx| {
-                    s.open_folder_panel_state(panel, path, None, &thread, cx);
-                });
-            }
-        }
-        self.dock_thread_tab(panel, None, cx);
     }
 
     pub(crate) fn folder_panel_title(&self, panel: &str, cx: &App) -> Option<String> {

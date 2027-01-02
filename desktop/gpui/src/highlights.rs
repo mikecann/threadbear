@@ -176,8 +176,8 @@ impl RowFlags {
 }
 
 /// A row's menu, open at a place in the window. `owner` is `Some(pr_url)` when
-/// opened from a PR panel so that panel draws it in its own window instead of
-/// Highlights.
+/// opened from a PR panel, or a file or folder panel's id, so that panel draws
+/// it in its own window instead of Highlights.
 pub(crate) struct OpenMenu {
     pub position: Point<Pixels>,
     pub view: Entity<PopupMenu>,
@@ -253,11 +253,13 @@ impl MenuItem {
 
 /// Builds the kit's popup menu from `items`, submenus included.
 /// When `owner_window` is `Some`, actions run against that owner window on the
-/// next tick (for menus hosted in the floating popup window).
+/// next tick (for menus hosted in the floating popup window). `owner` is the
+/// panel the menu is for, as `OpenMenu`'s.
 fn fill_menu(
     mut menu: PopupMenu,
     items: &[MenuItem],
     entity: WeakEntity<SidePane>,
+    owner: Option<&str>,
     owner_window: Option<AnyWindowHandle>,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
@@ -270,19 +272,21 @@ fn fill_menu(
         let symbol = item.symbol.map(icons::symbol);
         if !item.children.is_empty() {
             let (children, entity2) = (item.children.clone(), entity.clone());
+            let owner = owner.map(str::to_owned);
             menu = menu.submenu_with_icon(
                 symbol,
                 item.title.clone(),
                 window,
                 cx,
                 move |sub, window, cx| {
-                    fill_menu(sub, &children, entity2.clone(), owner_window, window, cx)
+                    let (entity, owner) = (entity2.clone(), owner.as_deref());
+                    fill_menu(sub, &children, entity, owner, owner_window, window, cx)
                 },
             );
             continue;
         }
         let action = item.action.clone();
-        let target = entity.clone();
+        let (target, owner) = (entity.clone(), owner.map(str::to_owned));
         let row = match &item.chrome_window {
             Some(w) => crate::reply_links::chrome_window_row(
                 &item.title,
@@ -301,12 +305,12 @@ fn fill_menu(
                     return;
                 };
                 if let Some(owner_handle) = owner_window {
-                    let target = target.clone();
+                    let (target, owner) = (target.clone(), owner.clone());
                     cx.defer(move |cx| {
                         let _ = owner_handle.update(cx, |_, owner_w, cx| {
                             target
                                 .update(cx, |this, cx| {
-                                    if let Some(thread) = this.thread(cx) {
+                                    if let Some(thread) = this.menu_thread(owner.as_deref(), cx) {
                                         this.run_menu_action(action, &thread, owner_w, cx);
                                     }
                                 })
@@ -316,7 +320,7 @@ fn fill_menu(
                 } else {
                     target
                         .update(cx, |this, cx| {
-                            if let Some(thread) = this.thread(cx) {
+                            if let Some(thread) = this.menu_thread(owner.as_deref(), cx) {
                                 this.run_menu_action(action, &thread, window, cx);
                             }
                         })
@@ -329,6 +333,16 @@ fn fill_menu(
         menu = menu.item(row);
     }
     menu
+}
+
+/// Whose files `thread` names: this computer's, or another's, which have no
+/// copy here to open.
+fn origin(thread: &ThreadSummary) -> crate::open_gate::Origin {
+    if thread.is_remote() {
+        crate::open_gate::Origin::OtherMac
+    } else {
+        crate::open_gate::Origin::ThisMac
+    }
 }
 
 /// What choosing a menu item does.
@@ -1003,7 +1017,7 @@ impl SidePane {
     ) {
         if let Some(path) = &item.path {
             if core::is_app_project(path) && !thread.is_remote() {
-                self.open_externally(path, cx);
+                self.open_externally(path, thread, cx);
             } else {
                 self.preview_path(path, Some(item.title.clone()), thread, cx);
             }
@@ -1098,20 +1112,38 @@ impl SidePane {
         });
     }
 
-    /// Opens a file on this runner in its own app (OpenGate's rule: a
-    /// program never opens from a click here). A thread on another Mac has
-    /// no copy here, so its rows don't offer this.
-    pub(crate) fn open_externally(&mut self, path: &str, cx: &mut Context<Self>) {
-        crate::files::open_file_in_app(path, self.origin(cx), cx);
+    /// Opens a file of `thread`'s on this runner in its own app (OpenGate's
+    /// rule: a program never opens from a click here). A thread on another Mac
+    /// has no copy here, so its rows don't offer this.
+    pub(crate) fn open_externally(
+        &mut self,
+        path: &str,
+        thread: &ThreadSummary,
+        cx: &mut Context<Self>,
+    ) {
+        crate::files::open_file_in_app(path, origin(thread), cx);
     }
 
-    /// Whose files the pane's thread names: with no thread, nobody's, so
-    /// none opens.
-    pub(crate) fn origin(&self, cx: &App) -> crate::open_gate::Origin {
-        match self.thread(cx) {
-            Some(t) if !t.is_remote() => crate::open_gate::Origin::ThisMac,
-            _ => crate::open_gate::Origin::OtherMac,
-        }
+    /// The thread a menu acts for: a file or folder panel's own, whichever is
+    /// on show, else the one on show.
+    fn menu_thread(&self, owner: Option<&str>, cx: &App) -> Option<ThreadSummary> {
+        owner
+            .and_then(|panel| self.preview_panel_thread(panel, cx))
+            .or_else(|| self.thread(cx))
+    }
+
+    /// The thread the file or folder panel `panel_id` acts for
+    /// (`Threadbear::panel_thread`). None for any other panel.
+    pub(crate) fn preview_panel_thread(&self, panel_id: &str, cx: &App) -> Option<ThreadSummary> {
+        let (thread_id, runner_id) = match self.file_panels.get(panel_id) {
+            Some(file) => (&file.thread_id, &file.runner_id),
+            None => {
+                let folder = self.folder_panels.get(panel_id)?;
+                (&folder.thread_id, &folder.runner_id)
+            }
+        };
+        let app = self.app.upgrade()?;
+        Some(app.read(cx).panel_thread(thread_id, runner_id.clone()))
     }
 
     pub(crate) fn preview_path(
@@ -1276,24 +1308,16 @@ impl SidePane {
                 self.preview_pull_request(&url, cx)
             }
             MenuAction::PreviewPage { url } => self.preview_web_link(&url, thread, cx),
-            MenuAction::OpenFile { path } => self.open_externally(&path, cx),
+            MenuAction::OpenFile { path } => self.open_externally(&path, thread, cx),
             MenuAction::OpenLinkFile { path } => {
-                crate::open_gate::open_link_file(&path, self.origin(cx), cx)
+                crate::open_gate::open_link_file(&path, origin(thread), cx)
             }
             MenuAction::OpenUrl { url } => {
                 if core::is_web_page(&url) {
                     crate::files::open_web(&url, cx);
                 }
             }
-            MenuAction::Reveal { path } => crate::files::reveal(
-                &path,
-                if thread.is_remote() {
-                    crate::open_gate::Origin::OtherMac
-                } else {
-                    crate::open_gate::Origin::ThisMac
-                },
-                cx,
-            ),
+            MenuAction::Reveal { path } => crate::files::reveal(&path, origin(thread), cx),
             MenuAction::Copy { text } => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             MenuAction::Remove { id, title } => {
                 self.remove_highlight(id, title, thread.id.clone(), cx)
@@ -1324,19 +1348,12 @@ impl SidePane {
             MenuAction::SortFolder { key, sort } => self.set_folder_sort(&key, sort, cx),
             MenuAction::FolderHidden { hidden } => self.set_folder_hidden(hidden, cx),
             MenuAction::FolderMode { mode } => self.set_folder_mode(mode, cx),
-            MenuAction::OpenEach { paths } => {
-                paths.iter().for_each(|path| self.open_externally(path, cx))
-            }
-            MenuAction::RevealEach { paths } => {
-                let origin = if thread.is_remote() {
-                    crate::open_gate::Origin::OtherMac
-                } else {
-                    crate::open_gate::Origin::ThisMac
-                };
-                paths
-                    .iter()
-                    .for_each(|path| crate::files::reveal(path, origin, cx));
-            }
+            MenuAction::OpenEach { paths } => paths
+                .iter()
+                .for_each(|path| self.open_externally(path, thread, cx)),
+            MenuAction::RevealEach { paths } => paths
+                .iter()
+                .for_each(|path| crate::files::reveal(path, origin(thread), cx)),
             MenuAction::FolderCrumb {
                 key,
                 path,
@@ -1473,15 +1490,25 @@ impl SidePane {
                 window,
                 cx,
                 move |menu, popup_window, cx| {
-                    fill_menu(menu, &items, entity, Some(owner_handle), popup_window, cx)
+                    let owner = owner.as_deref();
+                    fill_menu(
+                        menu,
+                        &items,
+                        entity,
+                        owner,
+                        Some(owner_handle),
+                        popup_window,
+                        cx,
+                    )
                 },
             );
             cx.notify();
             return;
         }
-        let build = items;
+        let (build, for_panel) = (items, owner.clone());
         let view = PopupMenu::build(window, cx, move |menu, window, cx| {
-            fill_menu(menu, &build, entity.clone(), None, window, cx)
+            let owner = for_panel.as_deref();
+            fill_menu(menu, &build, entity.clone(), owner, None, window, cx)
         });
         let (menu_focus, before) =
             crate::sidebar::focus_menu(&view, self.menu.as_ref().map(|m| &m.view), window, cx);
@@ -3200,7 +3227,7 @@ impl SidePane {
                             if thread2.is_remote() {
                                 this.preview_path(&open_path.clone(), None, &thread2, cx);
                             } else {
-                                this.open_externally(&open_path.clone(), cx);
+                                this.open_externally(&open_path, &thread2, cx);
                             }
                         })
                         .on_menu(move |this, pos, window, cx| {
@@ -3408,8 +3435,10 @@ impl SidePane {
         let Some(thread) = self.thread(cx) else {
             self.drawn.insert(section.to_owned(), "none".into());
             // Its menu was the thread's, gone with it (⌘N): kept, it would
-            // come back over the thread later as if just opened.
-            self.menu = None;
+            // come back over the thread later as if just opened. A file or
+            // folder panel's needs no thread, and goes with its panel.
+            self.menu
+                .take_if(|m| !(m.owner.as_deref()).is_some_and(core::is_preview_panel));
             let note = match section {
                 HIGHLIGHTS => "Pick a thread to see its Highlights.",
                 FILES => "Pick a thread to see its Files.",
@@ -3931,7 +3960,12 @@ pub(crate) fn automation(
 ) -> Result<Value, String> {
     let side = app.read(cx).side.clone();
     let text = |key: &str| cmd[key].as_str().map(str::to_owned);
-    let thread = side.read(cx).thread(cx).ok_or("no thread selected")?;
+    // A file or folder can be open with no thread on show.
+    let thread = match side.read(cx).thread(cx) {
+        Some(thread) => thread,
+        None if cmd["cmd"] == "preview" || cmd["cmd"] == "folder" => ThreadSummary::default(),
+        None => return Err("no thread selected".into()),
+    };
     match cmd["cmd"].as_str().unwrap_or("") {
         "expand" | "collapse" => {
             let key = text("highlightSection").ok_or("highlightSection needed")?;

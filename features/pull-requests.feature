@@ -457,3 +457,18 @@ Feature: Pull requests open beside the thread
     When I move the PR panel "https://github.com/acme/app/pull/72" to the bottom of the window
     And I open the thread "Draft the release notes for 0.4"
     Then the PR panel "https://github.com/acme/app/pull/72" stays open across threads
+
+  # It was kept for the page with whichever thread was open behind it, so it
+  # only came back from that one.
+  @pane.prs @dock.contexttabs @projects.page
+  Scenario: A PR opened from a project's page is there again whichever thread I come back from
+    When I show the Projects page
+    And I open the project "Threadbear"
+    And I press the control "Open Threadbear's Pull Requests"
+    Then the project's Pull Requests list "Fewer approvals when a fork brings in a release"
+    When I press the control "Open pull request #72"
+    Then the PR "https://github.com/acme/app/pull/72" is open as a normal panel beside Highlights
+    When I open the thread "Draft the release notes for 0.4"
+    Then no PR panel is open
+    When I open the project "Threadbear"
+    Then the PR "https://github.com/acme/app/pull/72" is open as a normal panel beside Highlights

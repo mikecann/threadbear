@@ -1,7 +1,9 @@
 import { Then, When } from '@cucumber/cucumber';
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ThreadbearWorld } from '../support/world.ts';
+import { sleep } from '../support/driver.ts';
 import { pane, previewLine } from '../support/pane.ts';
 
 // The thread's folder on disk: the mock runner's own, under its temp data
@@ -52,6 +54,17 @@ Then('the file {string} on disk ends with {string}', async function (this: Threa
 
 When('{string} in the thread\'s folder is rewritten as {string}', async function (this: ThreadbearWorld, relative: string, text: string) {
   fs.writeFileSync(path.join(await threadFolder(this), relative), `${text}\n`);
+});
+
+When('{string} in the thread\'s folder is rewritten in bytes that aren\'t text', async function (this: ThreadbearWorld, relative: string) {
+  fs.writeFileSync(path.join(await threadFolder(this), relative), Buffer.from([0x68, 0x69, 0xff, 0xfe, 0x0a]));
+});
+
+// Long enough for a read's answer to have come, and to have changed it.
+Then('a second later the pane still shows the words {string}', async function (this: ThreadbearWorld, words: string) {
+  await sleep(1000);
+  const text = pane(await this.app.dump())?.previewText;
+  assert.ok(text?.includes(words), `the pane to show "${words}" still, not "${text}"`);
 });
 
 Then('the pane says {string}', async function (this: ThreadbearWorld, words: string) {

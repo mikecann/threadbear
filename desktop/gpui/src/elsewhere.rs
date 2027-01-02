@@ -60,13 +60,6 @@ pub(crate) fn on_machine(mut thread: ThreadSummary, runner_id: Option<String>) -
     thread
 }
 
-/// `thread` as a file or folder panel put back by its id takes it: on the
-/// machine the id names, this one when it names none. Never the thread's, as
-/// a thread can move and its tabs' files don't.
-pub(crate) fn for_panel(thread: ThreadSummary, panel: &str) -> ThreadSummary {
-    on_machine(thread, hl::preview_panel_runner(panel).map(str::to_owned))
-}
-
 impl Threadbear {
     /// `runner_id`, if it isn't the machine of the thread on show.
     pub(crate) fn runner_elsewhere<'a>(&self, runner_id: Option<&'a str>) -> Option<&'a str> {

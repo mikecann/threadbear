@@ -1,11 +1,11 @@
-import { After, Then, When } from '@cucumber/cucumber';
+import { After, Given, Then, When } from '@cucumber/cucumber';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { sampleOffice } from '../support/office-document.ts';
 import assert from 'node:assert/strict';
 import type { ThreadbearWorld } from '../support/world.ts';
-import { pane, previewLine } from '../support/pane.ts';
+import { pane, previewLine, type Pane } from '../support/pane.ts';
 import { okValue, sleep } from '../support/driver.ts';
 
 const officeFolders = new WeakMap<ThreadbearWorld, string>();
@@ -45,6 +45,27 @@ When('I open {string} in the thread\'s folder in the pane', async function (this
 
 Then('the pane is showing the file {string}', async function (this: ThreadbearWorld, relative: string) {
   await this.until(`the preview line to name ${relative}`, (d) => previewLine(d)?.startsWith('file ') && previewLine(d)?.endsWith(relative));
+});
+
+// Two threads in one folder, so they can have the same file open.
+Given('the thread {string} works in the open thread\'s folder', async function (this: ThreadbearWorld, title: string) {
+  const thread = await this.until(`a thread called "${title}"`, (d) => this.thread(d, title));
+  const cwd = await this.until('the composer to know its folder', (d) => d.composer.cwd);
+  await this.app.do({ cmd: 'mock', method: 'terminal', params: { threadId: thread.id, cwd } });
+});
+
+// A picture from this repo, so there are two of known sizes.
+When('{string} in the thread\'s folder is now a copy of {string}', async function (this: ThreadbearWorld, relative: string, picture: string) {
+  const cwd = await this.until('the composer to know its folder', (d) => d.composer.cwd);
+  fs.copyFileSync(path.join(import.meta.dirname, '../..', picture), path.join(cwd, relative));
+});
+
+Given('the runner holds back its next answer about {string}', async function (this: ThreadbearWorld, name: string) {
+  await this.app.do({ cmd: 'mock', method: 'holdFileRead', params: { name } });
+});
+
+When('the runner sends the answer it held back', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'mock', method: 'holdFileRead', params: {} });
 });
 
 When('I press Back in the pane', async function (this: ThreadbearWorld) {
@@ -130,7 +151,7 @@ Then('the pane shows the PDF', async function (this: ThreadbearWorld) {
   await this.until('a PDF in the pane', (d) => pane(d)?.previewKind === 'quickLook' || (pane(d)?.previewKind === 'pdf' && pane(d)?.previewText === '1 page'));
 });
 
-type FilePanelEntry = { id: string; kind: 'file' | 'folder'; path: string; title?: string | null; showing: boolean; floating: boolean; perThread: boolean };
+type FilePanelEntry = { id: string; kind: 'file' | 'folder'; path: string; title?: string | null; showing: boolean; floating: boolean; perThread: boolean; pane?: Pane };
 const filePanels = (d: unknown): FilePanelEntry[] => ((d as { filePanels?: FilePanelEntry[] }).filePanels ?? []);
 
 When('I put Highlights in a window of its own', async function (this: ThreadbearWorld) {
@@ -177,6 +198,73 @@ Then('the file panel {string} stays open across threads', async function (this: 
     const entry = filePanels(d).find((p) => p.kind === 'file' && p.path.replaceAll('\\', '/').endsWith(relative));
     return Boolean(entry?.showing && !entry.perThread);
   });
+});
+
+const named = (d: unknown, kind: 'file' | 'folder', relative: string) => filePanels(d).find((p) => p.kind === kind && p.path.replaceAll('\\', '/').endsWith(relative));
+
+When('I move the folder panel {string} to the bottom of the window', async function (this: ThreadbearWorld, relative: string) {
+  const panel = await this.until(`folder panel "${relative}"`, (d) => named(d, 'folder', relative));
+  await this.app.do({ cmd: 'dock-move', panel: panel.id, edge: 'bottom' });
+});
+
+// Read from the panel itself, as the pane's own dump is for the thread
+// showing, and there may be none.
+Then('the file panel {string} shows a {string} page with the words {string}', async function (this: ThreadbearWorld, relative: string, kind: string, words: string) {
+  await this.until(`a ${kind} page in "${relative}" with "${words}"`, (d) => {
+    const shown = named(d, 'file', relative);
+    return shown?.showing && shown.pane?.previewKind === kind && shown.pane.previewText?.includes(words);
+  });
+});
+
+Then('the folder panel {string} lists {string}', async function (this: ThreadbearWorld, relative: string, name: string) {
+  await this.until(`"${name}" in the folder panel "${relative}"`, (d) => named(d, 'folder', relative)?.pane?.folder?.split('): ')[1]?.split(', ').includes(name));
+});
+
+// The settings file is written a moment after the last change.
+Then('where the folder panel {string} is has been saved', async function (this: ThreadbearWorld, relative: string) {
+  const panel = await this.until(`folder panel "${relative}"`, (d) => named(d, 'folder', relative));
+  const home = (await this.app.do({ cmd: 'data-dir' })).replace(/^.*?ok /, '').trim();
+  await this.until(`"${relative}" in the saved settings`, () => fs.readFileSync(path.join(home, 'desktop-settings.json'), 'utf8').includes(JSON.stringify(panel.id)));
+});
+
+When('a file {string} is made in the folder panel {string}', async function (this: ThreadbearWorld, name: string, relative: string) {
+  const panel = await this.until(`folder panel "${relative}"`, (d) => named(d, 'folder', relative));
+  fs.writeFileSync(path.join(panel.path, name), 'made by the scenario\n');
+});
+
+Then('the folder panel {string} is showing as {string}', async function (this: ThreadbearWorld, relative: string, mode: string) {
+  await this.until(`the folder panel "${relative}" as ${mode}`, (d) => named(d, 'folder', relative)?.pane?.folder?.startsWith(`(${mode},`));
+});
+
+// A paragraph that is only the link, pressed where it starts.
+When('I click the words {string} in the file', async function (this: ThreadbearWorld, words: string) {
+  let point = '';
+  await this.until(`"${words}" drawn`, async () => {
+    point = await this.app.do({ cmd: 'text-point', text: words }).then(okValue, () => '');
+    return point;
+  });
+  const [x, y] = point.split(/\s+/).map(Number);
+  await this.app.do({ cmd: 'click-at', x, y });
+});
+
+When('I close the {string} tab', async function (this: ThreadbearWorld, title: string) {
+  const [x, y] = okValue(await this.app.do({ cmd: 'label-point', label: `Close ${title}` })).split(/\s+/).map(Number);
+  await this.app.do({ cmd: 'click-at', x, y });
+});
+
+When('I bring the file panel {string} forward', async function (this: ThreadbearWorld, relative: string) {
+  const panel = await this.until(`file panel "${relative}"`, (d) => named(d, 'file', relative));
+  await this.app.do({ cmd: 'dock-select', panel: panel.id });
+});
+
+When('I close the file panel {string}', async function (this: ThreadbearWorld, relative: string) {
+  const panel = await this.until(`file panel "${relative}"`, (d) => named(d, 'file', relative));
+  await this.app.do({ cmd: 'dock-close', panel: panel.id });
+});
+
+// Its row by name, as Highlights is behind the file's own tab by now.
+When('I click the highlight {string} again', async function (this: ThreadbearWorld, title: string) {
+  await this.app.do({ cmd: 'highlight', open: title });
 });
 
 // The GPUI app's list of the system's views it has up, in any window.

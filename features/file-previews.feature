@@ -46,6 +46,187 @@ Feature: Files opened in the side pane
     And I open the thread "Rebuild the three landing pages"
     Then the pane shows Highlights
 
+  # 2 Jan 2027: coming back to a thread saved its files as none, so the next
+  # launch had lost them, and they no longer went away with their thread.
+  @file.restore @file.host
+  Scenario: Two threads with files open each keep their own, there and back and after a relaunch
+    Given the thread "Draft the release notes for 0.4" works in a folder of its own
+    When I open the thread "Rebuild the three landing pages"
+    And I click the highlight "copy-review.md"
+    Then the file "docs/copy-review.md" is open as a normal panel beside Highlights
+    When I open the thread "Draft the release notes for 0.4"
+    And "notes.md" in the thread's folder is rewritten as "What changed"
+    And I open "notes.md" in the thread's folder in the pane
+    Then the file "notes.md" is open as a normal panel beside Highlights
+    When I open the thread "Rebuild the three landing pages"
+    Then the file "docs/copy-review.md" is open as a normal panel beside Highlights
+    When I open the thread "Draft the release notes for 0.4"
+    Then the file "notes.md" is open as a normal panel beside Highlights
+    When the app is quit and opened again
+    And I open the thread "Rebuild the three landing pages"
+    Then the pane is showing the file "docs/copy-review.md"
+    When I open the thread "Draft the release notes for 0.4"
+    Then the pane is showing the file "notes.md"
+
+  @file.restore @menu.view
+  Scenario: A file put away with Hide Panels is the thread's still, and comes back after a relaunch
+    When I open the thread "Rebuild the three landing pages"
+    And I click the highlight "copy-review.md"
+    Then the file "docs/copy-review.md" is open as a normal panel beside Highlights
+    When I choose "Hide Panels" from the menu bar
+    Then no file or folder panel is open
+    When the app is quit and opened again
+    And I open the thread "Rebuild the three landing pages"
+    Then the pane is showing the file "docs/copy-review.md"
+
+  @file.restore @menu.view
+  Scenario: Files put away with Hide Panels come back to their thread after I've been to another
+    When I open the thread "Rebuild the three landing pages"
+    And I click the highlight "copy-review.md"
+    Then the file "docs/copy-review.md" is open as a normal panel beside Highlights
+    When I choose "Hide Panels" from the menu bar
+    Then no file or folder panel is open
+    When I open the thread "Draft the release notes for 0.4"
+    And I open the thread "Rebuild the three landing pages"
+    Then no file or folder panel is open
+    When I choose "Show Panels" from the menu bar
+    Then the file "docs/copy-review.md" is open as a normal panel beside Highlights
+
+  @file.restore @menu.view
+  Scenario: A file opened after Hide Panels, then put away too, comes back with the others
+    When I open the thread "Rebuild the three landing pages"
+    And I click the highlight "copy-review.md"
+    Then the file "docs/copy-review.md" is open as a normal panel beside Highlights
+    When I choose "Hide Panels" from the menu bar
+    Then no file or folder panel is open
+    When I open "src/hero.ts" in the thread's folder in the pane
+    Then the file panel "src/hero.ts" shows a "code" page with the words "export function hero"
+    When I choose "Hide Panels" from the menu bar
+    Then no file or folder panel is open
+    When I choose "Show Panels" from the menu bar
+    Then both "docs/copy-review.md" and "src/hero.ts" are open as normal panels
+
+  @file.restore @menu.view
+  Scenario: A file behind Highlights is there with Show Panels after I've hidden them in another thread
+    When I open the thread "Rebuild the three landing pages"
+    And I click the highlight "copy-review.md"
+    Then the file "docs/copy-review.md" is open as a normal panel beside Highlights
+    When I show the "threadbear.highlights" section of the pane
+    Then the pane shows Highlights
+    When I open the thread "Draft the release notes for 0.4"
+    And I choose "Hide Panels" from the menu bar
+    And I open the thread "Rebuild the three landing pages"
+    Then no file or folder panel is open
+    When I choose "Show Panels" from the menu bar
+    Then the file "docs/copy-review.md" is open as a normal panel beside Highlights
+
+  @file.host @menu.view
+  Scenario: A file I've moved isn't put away with another thread's, and stays closed once I close it
+    When I open the thread "Rebuild the three landing pages"
+    And the thread "Draft the release notes for 0.4" works in the open thread's folder
+    And I open "src/hero.ts" in the thread's folder in the pane
+    Then the file "src/hero.ts" is open as a normal panel beside Highlights
+    When I choose "Hide Panels" from the menu bar
+    Then no file or folder panel is open
+    When I open the thread "Draft the release notes for 0.4"
+    And I open "src/hero.ts" in the thread's folder in the pane
+    And I move the file panel "src/hero.ts" to the bottom of the window
+    Then the file panel "src/hero.ts" stays open across threads
+    When I open the thread "Rebuild the three landing pages"
+    Then the file panel "src/hero.ts" stays open across threads
+    When I close the file panel "src/hero.ts"
+    Then no file or folder panel is open
+    When I choose "Show Panels" from the menu bar
+    Then the pane shows Highlights
+    And no file or folder panel is open
+
+  # A picture, as words are read again once they're watched. Windows passes
+  # either way: the app there reads this machine's files itself.
+  @file.host
+  Scenario: An answer about a file from before I left its thread isn't shown once I'm back
+    When I open the thread "Rebuild the three landing pages"
+    And the thread "Draft the release notes for 0.4" works in the open thread's folder
+    And "docs/shot.png" in the thread's folder is now a copy of "features/support/sample.png"
+    And the runner holds back its next answer about "shot.png"
+    And I open "docs/shot.png" in the thread's folder in the pane
+    Then the file "docs/shot.png" is open as a normal panel beside Highlights
+    When I open the thread "Draft the release notes for 0.4"
+    And "docs/shot.png" in the thread's folder is now a copy of "shared/icons/threadbear.png"
+    And I open the thread "Rebuild the three landing pages"
+    Then the pane shows a "picture" page with the words "1024x1024"
+    When the runner sends the answer it held back
+    Then a second later the pane still shows the words "1024x1024"
+
+  # Highlights stays up beside Watch Tower for the thread behind it.
+  @file.restore
+  Scenario: A file opened from a page doesn't take the place of the files the thread behind it had
+    When I open the thread "Rebuild the three landing pages"
+    And I open "src/hero.ts" in the thread's folder in the pane
+    Then the file "src/hero.ts" is open as a normal panel beside Highlights
+    When I show the Projects page
+    Then no file or folder panel is open
+    When I click the highlight "copy-review.md"
+    Then the file "docs/copy-review.md" is open as a normal panel beside Highlights
+    When the app is quit and opened again
+    And I open the thread "Rebuild the three landing pages"
+    Then the file "src/hero.ts" is open as a normal panel beside Highlights
+
+  # Walkies' page borrows its panels from this thread, its newest.
+  @file.restore @highlights.projects
+  Scenario: A project's page doesn't open the files of the thread it borrows its panels from
+    Given the thread "Pick a colour for the new Share button" works in a folder of its own
+    When I open the thread "Pick a colour for the new Share button"
+    And "notes.md" in the thread's folder is rewritten as "Teal, then"
+    And I open "notes.md" in the thread's folder in the pane
+    Then the file "notes.md" is open as a normal panel beside Highlights
+    When the app is quit and opened again
+    And I open the project "Walkies"
+    Then the project page "Walkies" is open
+    And no file or folder panel is open
+    When I open the thread "Pick a colour for the new Share button"
+    Then the pane is showing the file "notes.md"
+
+  # A panel moved out of the pane stays open whatever thread is picked, on
+  # another machine or none at all. What's in it is still its own thread's.
+  @file.host @file.markdown @remote-threads
+  Scenario: A moved file's links open on its own machine, whichever thread is showing
+    When I open the thread "Rebuild the three landing pages"
+    And "docs/links.md" in the thread's folder is rewritten as "[The copy review](copy-review.md)"
+    And I open "docs/links.md" in the thread's folder in the pane
+    Then the file "docs/links.md" is open as a normal panel beside Highlights
+    When I move the file panel "docs/links.md" to the bottom of the window
+    And I open the thread "Tidy the media drive"
+    And I click the words "The copy review" in the file
+    Then the file panel "docs/copy-review.md" shows a "markdown" page with the words "Nine words, down from twenty."
+
+  @file.host @file.markdown
+  Scenario: A moved file's links open with no thread showing
+    When I open the thread "Rebuild the three landing pages"
+    And "docs/links.md" in the thread's folder is rewritten as "[The copy review](copy-review.md)"
+    And I open "docs/links.md" in the thread's folder in the pane
+    Then the file "docs/links.md" is open as a normal panel beside Highlights
+    When I move the file panel "docs/links.md" to the bottom of the window
+    And I start a new thread
+    And I click the words "The copy review" in the file
+    Then the file panel "docs/copy-review.md" shows a "markdown" page with the words "Nine words, down from twenty."
+
+  @file.host @folder.menu @foundation.filewatch
+  Scenario: A moved folder is there after a relaunch, kept up to date, with no thread showing
+    When I open the thread "Rebuild the three landing pages"
+    And I open "docs" in the thread's folder in the pane
+    Then the folder "docs" is open as a normal panel beside Highlights
+    When I move the folder panel "docs" to the bottom of the window
+    And a file ".draft.md" is made in the folder panel "docs"
+    Then where the folder panel "docs" is has been saved
+    When the app is quit and opened again
+    Then the folder panel "docs" lists "copy-review.md"
+    When a file "written-later.md" is made in the folder panel "docs"
+    Then the folder panel "docs" lists "written-later.md"
+    When I right-click the visible folder background
+    Then exactly one context menu offers "Copy path | Show hidden files"
+    When I choose "Show hidden files" from the panel's open menu
+    Then the folder panel "docs" lists ".draft.md"
+
   @file.markdown
   Scenario: A Markdown file is drawn as a page
     When I open the thread "Rebuild the three landing pages"

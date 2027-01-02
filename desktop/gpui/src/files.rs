@@ -88,6 +88,15 @@ pub(crate) struct FilePanelMeta {
     pub back: Vec<PanePreview>,
 }
 
+/// What a file or folder panel was opened as: its file or folder, the thread
+/// and machine it's for, its mode and its Back steps. Kept to put the panel
+/// back after its tab went with its thread's.
+#[derive(Clone, Debug)]
+pub(crate) enum PanelRecord {
+    File(FilePanelMeta),
+    Folder(crate::folders::FolderPanelMeta),
+}
+
 /// What a file panel is reading, keyed by panel id (`threadbear.file:<path>`).
 pub(crate) struct OpenFile {
     pub path: String,
@@ -705,14 +714,24 @@ impl SidePane {
         }
         self.preview_opened += 1;
         let opened = self.preview_opened;
+        // Open already, it comes forward as it is: in its own mode, whichever
+        // was picked last, with its Back steps. Reading it in another mode
+        // would drop what's typed and not saved yet.
+        let (was_editing, back) = match self.file_panels.get(&panel_id) {
+            Some(meta) => (Some(meta.editing), meta.back.clone()),
+            None => (None, vec![]),
+        };
         let title = title.unwrap_or_else(|| core::last_component(path).to_owned());
         // A line link addresses the patch source, not either side of the diff.
         let editing = (lines.is_some() && core::code_language(path) == Some("diff"))
-            || here
-                && threadbear_core::text_file::MarkdownView::opens_raw(
-                    path,
-                    self.files.prefs.markdown_view,
-                );
+            || was_editing.unwrap_or_else(|| {
+                self.has_unsaved_typing(&panel_id)
+                    || here
+                        && threadbear_core::text_file::MarkdownView::opens_raw(
+                            path,
+                            self.files.prefs.markdown_view,
+                        )
+            });
         self.file_panels.insert(
             panel_id.clone(),
             FilePanelMeta {
@@ -725,7 +744,7 @@ impl SidePane {
                 editing,
                 live,
                 lines,
-                back: vec![],
+                back,
             },
         );
         self.menu = None;
@@ -735,7 +754,8 @@ impl SidePane {
     }
 
     /// Ensures a file panel restored from `desktop-settings.json` has metadata
-    /// and starts reading it if it hasn't loaded yet.
+    /// and starts reading it if it hasn't loaded yet. The layout doesn't say
+    /// which thread it was for, so it's for none.
     pub(crate) fn ensure_file_panel_loaded(&mut self, panel_id: &str, cx: &mut Context<Self>) {
         if !self.file_panels.contains_key(panel_id) {
             let Some(path) = core::file_panel_path(panel_id).map(str::to_owned) else {
@@ -747,8 +767,6 @@ impl SidePane {
                 &path,
                 self.files.prefs.markdown_view,
             );
-            let thread_id = self.thread(cx).map_or_else(String::new, |t| t.id);
-            // From its id, as there may be no thread on show yet.
             let runner_id = core::preview_panel_runner(panel_id).map(str::to_owned);
             let remote = runner_id.is_some();
             self.file_panels.insert(
@@ -756,7 +774,7 @@ impl SidePane {
                 FilePanelMeta {
                     title: core::last_component(&path).to_owned(),
                     path,
-                    thread_id,
+                    thread_id: String::new(),
                     runner_id,
                     remote,
                     opened,
@@ -812,10 +830,82 @@ impl SidePane {
         }
     }
 
+    /// The file and folder panels with a tab, or that Hide Panels put away.
+    /// Not the Live pages page's viewer, which has no tab.
+    pub(crate) fn recorded_panels(&self) -> impl Iterator<Item = &String> {
+        (self.file_panels.keys())
+            .filter(|id| *id != HOSTED_PAGE)
+            .chain(self.folder_panels.keys())
+    }
+
+    /// The user closed a file or folder panel: what's typed is saved and its
+    /// state goes. True, with nothing dropped, for a file whose bar is asking
+    /// which side to keep, which needs its tab back for the answer.
+    pub(crate) fn close_recorded_panel(&mut self, panel_id: &str, cx: &mut Context<Self>) -> bool {
+        if self.folder_panels.contains_key(panel_id) {
+            self.drop_folder_panel(panel_id);
+        } else if !self.leave_edit(panel_id, cx) && self.has_conflict(panel_id) {
+            return true;
+        } else {
+            self.drop_file_panel(panel_id, cx);
+        }
+        false
+    }
+
+    /// A file or folder panel's tab goes with its thread's: its state goes,
+    /// but for typing that couldn't be saved, and what it was opened as is
+    /// handed over for `put_panel_back`.
+    pub(crate) fn take_panel_record(
+        &mut self,
+        panel_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<PanelRecord> {
+        if let Some(meta) = self.folder_panels.get(panel_id).cloned() {
+            self.drop_folder_panel(panel_id);
+            return Some(PanelRecord::Folder(meta));
+        }
+        let mut meta = self.file_panels.get(panel_id).cloned()?;
+        // The lines a link named are shown as it opens, not each time it's back.
+        meta.lines = None;
+        self.set_file_aside(panel_id, cx);
+        self.forget_file_panel(panel_id, cx);
+        Some(PanelRecord::File(meta))
+    }
+
+    /// The panel is the one it was before `take_panel_record`, for its tab to
+    /// draw. Its file is read again then.
+    pub(crate) fn put_panel_back(&mut self, panel_id: String, record: PanelRecord) {
+        match record {
+            PanelRecord::File(mut meta) => {
+                // Another thread had it open too, and typed what isn't saved:
+                // that shows here as well, with the bar that asks about it.
+                meta.editing |= self.has_unsaved_typing(&panel_id);
+                self.file_panels.insert(panel_id, meta);
+            }
+            PanelRecord::Folder(meta) => {
+                self.folder_panels.insert(panel_id, meta);
+            }
+        }
+    }
+
+    /// A file panel put away for now: what's typed is saved and what was read
+    /// goes, to be read again when it's drawn. Typing that couldn't be saved
+    /// stays, its bar or note with it.
+    pub(crate) fn set_file_aside(&mut self, panel_id: &str, cx: &mut Context<Self>) {
+        if self.leave_edit(panel_id, cx) {
+            self.let_go_of_file(panel_id, cx);
+        }
+    }
+
     /// Called when the user explicitly closes a file panel: flushes any
     /// unsaved edits and drops its open state.
     pub(crate) fn drop_file_panel(&mut self, panel_id: &str, cx: &mut Context<Self>) {
         self.leave_edit(panel_id, cx);
+        self.let_go_of_file(panel_id, cx);
+        self.forget_file_panel(panel_id, cx);
+    }
+
+    pub(crate) fn let_go_of_file(&mut self, panel_id: &str, cx: &mut Context<Self>) {
         // A local page's view goes with it, and what it holds of the
         // picture budget, rather than waiting hidden in the pages' pool.
         if let Some(OpenFile {
@@ -825,9 +915,16 @@ impl SidePane {
         {
             crate::web_panels::close_local_pages(&page.real, cx);
         }
+        // Counted on, not from one again, so the answer to a read still out
+        // isn't taken for the next one's.
+        if let Some(read_number) = self.files.reads.get_mut(panel_id) {
+            *read_number += 1;
+        }
+    }
+
+    fn forget_file_panel(&mut self, panel_id: &str, cx: &mut Context<Self>) {
         self.file_panels.remove(panel_id);
         self.navs.remove(panel_id);
-        self.files.reads.remove(panel_id);
         if self
             .menu
             .as_ref()
@@ -1920,6 +2017,10 @@ impl SidePane {
             open._file_watch = previous._file_watch;
             open._reread = previous._reread;
             open.changed_away = previous.changed_away;
+            // What's typed in it stays, as in show_read.
+            if self.file_panels.get(thread_id).is_some_and(|p| p.editing) {
+                open.edit = previous.edit;
+            }
         }
         // Any kind: what it is shows only once its bytes do (an extensionless
         // README is text by its contents).
@@ -2173,10 +2274,12 @@ impl SidePane {
     /// A previewed Markdown file, its links going through the open gate:
     /// a file it links to (from the file's own folder) previews here too,
     /// read through the runner, so a repo's page can't hand the system one
-    /// of its programs; a web page opens; anything else asks.
+    /// of its programs; a web page opens; anything else asks. It opens for the
+    /// panel's own thread, on the machine the page is on (`panel_thread`).
     fn preview_text(
         &self,
         doc: &Entity<TextViewState>,
+        panel_id: &str,
         remote: bool,
         path: &str,
         cx: &mut Context<Self>,
@@ -2191,14 +2294,14 @@ impl SidePane {
             .rsplit_once(['/', '\\'])
             .map_or(String::new(), |(dir, _)| dir.to_owned());
         let side = cx.entity().downgrade();
-        let base = folder.clone();
+        let (base, panel_id) = (folder.clone(), panel_id.to_owned());
         crate::open_gate::text_view(doc, origin, &folder).on_link_click(
             move |url: &SharedString, _: &ClickEvent, _: &mut Window, cx: &mut App| {
                 match policy::link_kind(url) {
                     LinkKind::File(target) => {
                         if let Some(target) = policy::absolute(&target, &base, &home_dir()) {
                             let _ = side.update(cx, |side, cx| {
-                                if let Some(thread) = side.thread(cx) {
+                                if let Some(thread) = side.preview_panel_thread(&panel_id, cx) {
                                     side.preview_path(&target, None, &thread, cx);
                                 }
                             });
@@ -2241,14 +2344,14 @@ impl SidePane {
             row = row.child(self.folder_mode_button(p, cx));
             // Another Mac's folder has no copy here to hand over.
             if !thread.is_remote() {
-                let open_path = path.clone();
+                let (open_path, for_thread) = (path.clone(), thread.clone());
                 row = row.child(self.header_button(
                     "hl-open",
                     "arrow.up.right",
                     "Open in Finder".to_owned(),
                     p,
                     cx,
-                    move |this, cx| this.open_externally(&open_path.clone(), cx),
+                    move |this, cx| this.open_externally(&open_path, &for_thread, cx),
                 ));
             }
         }
@@ -2718,8 +2821,8 @@ impl SidePane {
             .map(|m| (m.position, m.view.clone()));
         if let Some(edit) = open.edit.as_ref().filter(|_| editing) {
             // Code and plain text open here, being worked on, so the path
-            // bar is here too. Going to a folder closes this panel, which
-            // saves what was typed (`drop_file_panel`).
+            // bar is here too. Going to a folder closes this panel, once
+            // what was typed is saved (`file_panel_to_folder_step`).
             let body = self.render_edit(&panel_key, edit, cx);
             let path_bar = self.file_path_bar(&panel_key, path, meta.remote, p, window, cx);
             let column = v_flex()
@@ -2931,7 +3034,7 @@ impl SidePane {
                         .text_size(px(style::size::BODY))
                         .line_height(px(style::size::BODY_LINE))
                         .child(
-                            self.preview_text(doc, meta.remote, path, cx)
+                            self.preview_text(doc, &panel_key, meta.remote, path, cx)
                                 .selectable(true)
                                 .style(style)
                                 .on_reveal(move |line, _, _| {
@@ -3434,7 +3537,8 @@ impl Threadbear {
             .layout()
             .contains(&core::file_panel_on(path, thread.runner_id.as_deref()));
         if !open_already && !thread.is_remote() {
-            self.record_page_open(path, Some(&thread.id));
+            let thread_id = Some(thread.id.as_str()).filter(|id| !id.is_empty());
+            self.record_page_open(path, thread_id);
         }
         self.show_preview_panel(path, title, lines, live, preferred_section, thread, cx);
     }
@@ -3472,22 +3576,31 @@ impl Threadbear {
             s.open_file_state(path, title, lines, live, thread, cx);
         });
         self.dock_thread_tab(&panel, preferred_section, cx);
-        let layout = self.dock.read(cx).layout().clone();
-        self.save_thread_pane_store(&layout, cx);
+        self.save_thread_pane_store(cx);
         cx.notify();
     }
 
-    /// Reopens a previously-tracked file panel when returning to its thread or
-    /// showing hidden panels.
-    pub(crate) fn reopen_file_panel(&mut self, panel: &str, cx: &mut Context<Self>) {
-        if !self.side.read(cx).file_panels.contains_key(panel) {
-            if let (Some(path), Some(thread)) = (core::file_panel_path(panel), self.pane_thread()) {
-                let thread = crate::elsewhere::for_panel(thread, panel);
-                self.side.update(cx, |s, cx| {
-                    s.open_file_state(path, None, None, false, &thread, cx);
-                });
-            }
-        }
+    /// The thread a file or folder panel acts for: the one it was opened from,
+    /// on the panel's machine. Never whichever is on show, as a panel moved
+    /// out of the pane stays through other threads. One opened from no thread,
+    /// or from one that's gone, has a blank one.
+    pub(crate) fn panel_thread(&self, thread_id: &str, runner_id: Option<String>) -> ThreadSummary {
+        let thread = self.threads.get(thread_id).map_or_else(
+            || ThreadSummary {
+                id: thread_id.to_owned(),
+                ..ThreadSummary::default()
+            },
+            |t| (**t).clone(),
+        );
+        crate::elsewhere::on_machine(thread, runner_id)
+    }
+
+    /// Puts a file or folder panel's tab back, as it was: its thread is back
+    /// on show, or the panels Hide Panels put away are.
+    pub(crate) fn reopen_preview_panel(&mut self, panel: &str, cx: &mut Context<Self>) {
+        // A folder is read again, as nothing watched it while it was away.
+        self.side
+            .update(cx, |s, cx| s.load_folder_panel_later(panel, cx));
         self.dock_thread_tab(panel, None, cx);
     }
 
@@ -3507,15 +3620,7 @@ impl Threadbear {
             });
             return;
         }
-        let Some(thread) = self
-            .threads
-            .get(&meta.thread_id)
-            .map(|t| (**t).clone())
-            .or_else(|| self.pane_thread())
-            .map(|t| crate::elsewhere::on_machine(t, meta.runner_id.clone()))
-        else {
-            return;
-        };
+        let thread = self.panel_thread(&meta.thread_id, meta.runner_id.clone());
         self.side.update(cx, |s, cx| {
             s.open_folder_panel_state(&new_panel, &meta.path, Some(meta.title), &thread, cx);
         });
@@ -3526,8 +3631,7 @@ impl Threadbear {
         }
         self.dock
             .update(cx, |m, cx| m.rename(old_panel, &new_panel, cx));
-        let layout = self.dock.read(cx).layout().clone();
-        self.save_thread_pane_store(&layout, cx);
+        self.save_thread_pane_store(cx);
         cx.notify();
     }
 
@@ -3563,7 +3667,8 @@ impl Threadbear {
 
     /// A file panel becomes the folder `step`'s, `back` behind it: its path
     /// bar, Back or Forward. A tab already open on that folder is brought
-    /// forward instead, browsing it, and the file's tab stays.
+    /// forward instead, browsing it, and the file's tab stays. So does one
+    /// whose bar is asking which side to keep.
     pub(crate) fn file_panel_to_folder_step(
         &mut self,
         file_panel: &str,
@@ -3579,15 +3684,7 @@ impl Threadbear {
         let Some(meta) = self.side.read(cx).file_panels.get(file_panel).cloned() else {
             return;
         };
-        let Some(thread) = self
-            .threads
-            .get(&meta.thread_id)
-            .map(|t| (**t).clone())
-            .or_else(|| self.pane_thread())
-            .map(|t| crate::elsewhere::on_machine(t, meta.runner_id.clone()))
-        else {
-            return;
-        };
+        let thread = self.panel_thread(&meta.thread_id, meta.runner_id.clone());
         let file = PanePreview::new(
             Target::File(meta.path.clone()),
             meta.title.clone(),
@@ -3601,6 +3698,12 @@ impl Threadbear {
                 s.browse_folder_panel(&folder_panel, &folder, picked, &file, cx);
             });
             self.dock.update(cx, |m, cx| m.select(&folder_panel, cx));
+            return;
+        }
+        let asking = (self.side).update(cx, |s, cx| {
+            !s.leave_edit(file_panel, cx) && s.has_conflict(file_panel)
+        });
+        if asking {
             return;
         }
         self.side.update(cx, |s, cx| {
@@ -3649,15 +3752,7 @@ impl Threadbear {
                 meta.current.clone(),
             )
         };
-        let Some(thread) = self
-            .threads
-            .get(&thread_id)
-            .map(|t| (**t).clone())
-            .or_else(|| self.pane_thread())
-            .map(|t| crate::elsewhere::on_machine(t, runner_id))
-        else {
-            return;
-        };
+        let thread = self.panel_thread(&thread_id, runner_id);
         let file_panel = core::file_panel_on(path, thread.runner_id.as_deref());
         if self.dock.read(cx).layout().contains(&file_panel) {
             self.dock.update(cx, |m, cx| m.select(&file_panel, cx));
@@ -3690,8 +3785,7 @@ impl Threadbear {
         });
         self.dock
             .update(cx, |m, cx| m.rename(old_panel, new_panel, cx));
-        let layout = self.dock.read(cx).layout().clone();
-        self.save_thread_pane_store(&layout, cx);
+        self.save_thread_pane_store(cx);
         cx.notify();
     }
 
@@ -3702,24 +3796,30 @@ impl Threadbear {
         }
     }
 
+    /// The thread whose open files are remembered: the one the main panel
+    /// shows. Not the one behind a page, nor the one a project's page borrows
+    /// its panels from, as what's open beside those isn't the thread's.
+    fn thread_for_pane_store(&self) -> Option<ThreadSummary> {
+        let shown = self.open_project().is_none() && self.home_page().is_none();
+        self.open_thread().filter(|_| shown).cloned()
+    }
+
     /// Persists the current thread's un-moved file/folder panels to
-    /// `desktop-pane.json` so they come back after a relaunch.
-    pub(crate) fn save_thread_pane_store(
-        &mut self,
-        layout: &threadbear_dock::DockLayout,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(thread) = self.pane_thread() else {
+    /// `desktop-pane.json` so they come back after a relaunch, the ones Hide
+    /// Panels put away too.
+    pub(crate) fn save_thread_pane_store(&mut self, cx: &mut Context<Self>) {
+        let Some(thread) = self.thread_for_pane_store() else {
             return;
         };
         let dock = self.dock.read(cx);
         let side = self.side.read(cx);
+        let tabs = &self.thread_panels;
+        let hidden = (self.hidden_panes.iter()).filter(|p| tabs.hidden_thread_tabs.contains(*p));
+        let open =
+            (dock.layout().panels().into_iter()).filter(|p| tabs.thread_tabs.contains_key(p));
         let mut panels = Vec::new();
         let mut selected = None;
-        for id in layout.panels() {
-            if !self.thread_panels.thread_tabs.contains_key(&id) || !core::is_preview_panel(&id) {
-                continue;
-            }
+        for id in open.chain(hidden.cloned()) {
             if let Some(meta) = side.file_panels.get(&id) {
                 panels.push(crate::pane_store::Open {
                     path: meta.path.clone(),
@@ -3751,7 +3851,7 @@ impl Threadbear {
     /// Restores the open thread's saved file/folder panels from
     /// `desktop-pane.json` once per launch.
     pub(crate) fn restore_pane_store_panels(&mut self, cx: &mut Context<Self>) {
-        let Some(thread) = self.pane_thread() else {
+        let Some(thread) = self.thread_for_pane_store() else {
             return;
         };
         let saved = self.side.update(cx, |s, _| {

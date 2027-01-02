@@ -267,7 +267,7 @@ impl SidePane {
             if thread2.is_remote() {
                 this.preview_path(&path.clone(), None, &thread2, cx);
             } else {
-                this.open_externally(&path.clone(), cx);
+                this.open_externally(&path, &thread2, cx);
             }
         }))
         .into_any_element()

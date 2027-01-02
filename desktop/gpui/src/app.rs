@@ -542,13 +542,14 @@ impl Threadbear {
         let dock = cx.new(|_| {
             let mut model = DockModel::new(layout);
             let app = app.clone();
-            model.on_change(move |layout: &DockLayout, cx: &mut App| {
-                let layout = layout.clone();
+            model.on_change(move |_: &DockLayout, cx: &mut App| {
                 let app = app.clone();
                 // Deferred: this runs inside whatever changed the layout,
-                // which is often the app itself (a rail button, Reset).
+                // which is often the app itself (a rail button, Reset). The
+                // layout is read then, as the same update may have changed it
+                // again since: one thread's tabs closed and the next's opened.
                 cx.defer(move |cx| {
-                    let _ = app.update(cx, |this, cx| this.dock_layout_changed(layout, cx));
+                    let _ = app.update(cx, |this, cx| this.dock_layout_changed(cx));
                 });
             });
             model
@@ -1582,6 +1583,7 @@ impl Threadbear {
         // Its panel of its own goes with it (`forget`).
         self.close_thread_panel(id, cx);
         self.close_review_pane(id, cx);
+        self.forget_thread_tabs(id, cx);
         self.threads.remove(id);
         self.failed_on_account.remove(id);
         self.remote.recent.forget(id);

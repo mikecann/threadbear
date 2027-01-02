@@ -13,6 +13,7 @@
 //   show_panel as a tab), which close when the main panel moves on unless
 //   they've been dragged out of its group.
 use crate::app::Threadbear;
+use crate::files::PanelRecord;
 use crate::shell::{SidebarMode, MAIN, THREADS};
 use crate::style::{self, px};
 use crate::thread::ThreadPane;
@@ -41,9 +42,8 @@ pub(crate) struct ThreadPanels {
     pub(crate) hidden_thread_tabs: HashSet<String>,
     /// Per-thread dynamic panels closed when switching away, restored on return.
     pub(crate) saved_thread_tabs: HashMap<MainContext, SavedThreadTabs>,
-    /// True while `main_context_maybe_changed` is closing tabs for a thread
-    /// switch so `dock_layout_changed` keeps file/folder state cached for return.
-    pub(crate) switching_context: bool,
+    /// A thread deleted while the main panel shows it (`forget_thread_tabs`).
+    deleted: Option<String>,
     /// PR panel views, by panel id, let go when the panel closes (pr_view.rs).
     pub(crate) pr_views: HashMap<String, Entity<crate::pr_view::PrPanelView>>,
     /// File panel views, by panel id, let go when the panel closes (files.rs).
@@ -57,10 +57,14 @@ pub(crate) struct ThreadPanels {
 }
 
 /// Un-moved per-thread panels remembered when leaving a thread, in tab order.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct SavedThreadTabs {
     pub(crate) panels: Vec<String>,
     pub(crate) selected: Option<String>,
+    /// View > Hide Panels had put them away, so they come back hidden.
+    hidden: bool,
+    /// What each of the file and folder panels was opened as.
+    records: HashMap<String, PanelRecord>,
 }
 
 struct PanelPane {
@@ -641,7 +645,7 @@ impl Threadbear {
         self.mark_thread_panels_seen(cx);
         // Another tab in front of the main panel, rather than a thread on
         // its way to it.
-        if !self.thread_panels.switching_context && !self.dock.read(cx).is_showing(MAIN) {
+        if !self.dock.read(cx).is_showing(MAIN) {
             if let Some(pane) = self.pane.clone() {
                 pane.update(cx, |p, cx| p.drop_seek(cx));
             }
@@ -681,11 +685,15 @@ impl Threadbear {
         self.dock.update(cx, |m, cx| m.open(panel, place, cx));
     }
 
+    /// What the main panel shows. The thread only while it's what shows: a
+    /// project's page or another page is the same one whichever thread is open
+    /// behind it.
     pub(crate) fn current_main_context(&self) -> MainContext {
+        let (project, page) = (self.projects.open.clone(), self.home_page());
         MainContext {
-            thread: self.selected.clone(),
-            project: self.projects.open.clone(),
-            page: self.home_page(),
+            thread: (self.selected.clone()).filter(|_| project.is_none() && page.is_none()),
+            project,
+            page,
         }
     }
 
@@ -707,6 +715,10 @@ impl Threadbear {
         }
         if self.thread_panels.context.is_none() {
             self.thread_panels.context = Some(self.current_main_context());
+        }
+        // Opened again while Hide Panels had it put away.
+        if self.thread_panels.hidden_thread_tabs.remove(panel) {
+            self.hidden_panes.retain(|p| p != panel);
         }
         // Prefer the requested section (e.g. Files when opened from Files),
         // then Highlights, then another open side panel or per-thread tab, so
@@ -750,7 +762,23 @@ impl Threadbear {
     /// Reopens a thread's un-moved PR, file and folder panels when returning.
     pub(crate) fn restore_thread_tabs(&mut self, saved: SavedThreadTabs, cx: &mut Context<Self>) {
         let open_panes = self.open_panes(cx);
-        if saved.selected.is_none() && open_panes.is_empty() {
+        let layout = self.dock.read(cx).layout().clone();
+        self.side.update(cx, |s, _| {
+            for (panel, record) in saved.records {
+                if !layout.contains(&panel) {
+                    s.put_panel_back(panel, record);
+                }
+            }
+        });
+        // With no panes open they stay put away, for Show Panels: ones that
+        // were hidden already, or were behind a section that's since gone. Not
+        // one that's been moved out of the thread's tabs meanwhile.
+        if open_panes.is_empty() && (saved.hidden || saved.selected.is_none()) {
+            let away = (saved.panels.into_iter()).filter(|p| !layout.contains(p));
+            for panel in away {
+                self.hidden_panes.push(panel.clone());
+                self.thread_panels.hidden_thread_tabs.insert(panel);
+            }
             return;
         }
         let prev_selected = open_panes.into_iter().find_map(|p| {
@@ -766,10 +794,8 @@ impl Threadbear {
             }
             if let Some(url) = threadbear_core::pull_requests::panel_url(panel) {
                 self.open_pr_panel(url, None, cx);
-            } else if threadbear_core::highlights::file_panel_path(panel).is_some() {
-                self.reopen_file_panel(panel, cx);
-            } else if threadbear_core::highlights::folder_panel_path(panel).is_some() {
-                self.reopen_folder_panel(panel, cx);
+            } else if threadbear_core::highlights::is_preview_panel(panel) {
+                self.reopen_preview_panel(panel, cx);
             } else if crate::review_window::review_panel_thread(panel).is_some() {
                 self.reopen_review_panel(panel, cx);
             }
@@ -785,63 +811,51 @@ impl Threadbear {
     /// After a dock layout change: a per-thread panel dragged out of its home
     /// group stays open across threads, closed views are dropped, and
     /// user-closed file/folder panels flush edits and update `pane_store`.
+    /// Ones put away by Hide Panels aren't closed, and a thread's went from
+    /// the side pane as the main panel left it (`main_context_maybe_changed`).
     pub(crate) fn thread_tabs_layout_changed(
         &mut self,
         layout: &DockLayout,
         cx: &mut Context<Self>,
     ) {
-        let switching = self.thread_panels.switching_context;
-        let closed_files: Vec<String> = if switching {
-            vec![]
-        } else {
-            self.thread_panels
-                .file_views
-                .keys()
-                .filter(|p| !layout.contains(p))
-                .cloned()
-                .collect()
-        };
-        let closed_folders: Vec<String> = if switching {
-            vec![]
-        } else {
-            self.thread_panels
-                .folder_views
-                .keys()
-                .filter(|p| !layout.contains(p))
-                .cloned()
-                .collect()
-        };
-        let mut preview_changed = !closed_files.is_empty() || !closed_folders.is_empty();
-        self.thread_panels.thread_tabs.retain(|panel, home| {
+        let tabs = &mut self.thread_panels;
+        let closed: Vec<(String, bool)> = (self.side.read(cx).recorded_panels())
+            .filter(|p| !layout.contains(p) && !tabs.hidden_thread_tabs.contains(*p))
+            .map(|p| (p.clone(), tabs.thread_tabs.contains_key(p)))
+            .collect();
+        let mut preview_changed = !closed.is_empty();
+        tabs.thread_tabs.retain(|panel, home| {
             let still_home = layout
                 .group_containing(panel)
                 .is_some_and(|g| g.id == *home);
-            if !still_home && threadbear_core::highlights::is_preview_panel(panel) {
+            if !still_home
+                && threadbear_core::highlights::is_preview_panel(panel)
+                && !tabs.hidden_thread_tabs.contains(panel)
+            {
                 preview_changed = true;
             }
             still_home
         });
-        self.thread_panels
-            .pr_views
-            .retain(|panel, _| layout.contains(panel));
-        self.thread_panels
-            .file_views
-            .retain(|panel, _| layout.contains(panel));
-        self.thread_panels
-            .folder_views
-            .retain(|panel, _| layout.contains(panel));
-        if !closed_files.is_empty() || !closed_folders.is_empty() {
-            self.side.update(cx, |s, cx| {
-                for panel in &closed_files {
-                    s.drop_file_panel(panel, cx);
-                }
-                for panel in &closed_folders {
-                    s.drop_folder_panel(panel);
-                }
-            });
+        tabs.pr_views.retain(|panel, _| layout.contains(panel));
+        tabs.file_views.retain(|panel, _| layout.contains(panel));
+        tabs.folder_views.retain(|panel, _| layout.contains(panel));
+        for (panel, of_thread) in closed {
+            // A file that changed on disk under what was typed stays open, its
+            // bar asking which to keep: closing it would choose for him.
+            let asking = self
+                .side
+                .update(cx, |s, cx| s.close_recorded_panel(&panel, cx));
+            if asking && of_thread {
+                self.dock_thread_tab(&panel, None, cx);
+            } else if asking {
+                // One that was moved stays open across threads.
+                self.dock.update(cx, |m, cx| {
+                    m.open(&panel, DockDrop::window(DockEdge::Right), cx)
+                });
+            }
         }
-        if preview_changed && !switching {
-            self.save_thread_pane_store(layout, cx);
+        if preview_changed {
+            self.save_thread_pane_store(cx);
         }
     }
 
@@ -887,39 +901,40 @@ impl Threadbear {
             .iter()
             .find(|p| self.dock.read(cx).is_showing(p))
             .cloned();
-        if closing_tabs.is_empty() {
+        let hidden_tabs = std::mem::take(&mut self.thread_panels.hidden_thread_tabs);
+        let mut panels = closing_tabs.clone();
+        panels.extend(
+            (self.hidden_panes.iter())
+                .filter(|p| hidden_tabs.contains(*p))
+                .cloned(),
+        );
+        self.hidden_panes.retain(|p| !panels.contains(p));
+        if panels.is_empty() {
             self.thread_panels.saved_thread_tabs.remove(&prev);
         } else {
+            // Each file and folder panel leaves the side pane with its tab,
+            // any unsaved typing written first, and what it was opened as is
+            // kept to put it back.
+            let records = self.side.update(cx, |s, cx| {
+                (panels.iter())
+                    .filter_map(|p| Some((p.clone(), s.take_panel_record(p, cx)?)))
+                    .collect()
+            });
             self.thread_panels.saved_thread_tabs.insert(
                 prev,
                 SavedThreadTabs {
-                    panels: closing_tabs.clone(),
+                    hidden: closing_tabs.is_empty(),
+                    panels,
                     selected: selected_tab,
+                    records,
                 },
             );
         }
-        // Flush any unsaved typing in file panels being hidden for this switch.
-        if closing_tabs
-            .iter()
-            .any(|p| threadbear_core::highlights::file_panel_path(p).is_some())
-        {
-            self.side.update(cx, |s, cx| {
-                for p in &closing_tabs {
-                    if threadbear_core::highlights::file_panel_path(p).is_some() {
-                        s.leave_edit(p, cx);
-                    }
-                }
-            });
-        }
         self.thread_panels.thread_tabs.clear();
-        let hidden_tabs = std::mem::take(&mut self.thread_panels.hidden_thread_tabs);
-        self.hidden_panes
-            .retain(|p| !closing_tabs.contains(p) && !hidden_tabs.contains(p));
         let restore = self.thread_panels.saved_thread_tabs.remove(&now);
 
         let needs_main_select = main.as_ref().is_some_and(|g| g.selected != MAIN);
         if !stale.is_empty() || !closing_tabs.is_empty() || needs_main_select {
-            self.thread_panels.switching_context = true;
             self.dock.update(cx, |m, cx| {
                 for panel in stale.iter().chain(&closing_tabs) {
                     m.close(panel, cx);
@@ -928,13 +943,37 @@ impl Threadbear {
                     m.select(MAIN, cx);
                 }
             });
-            self.thread_panels.switching_context = false;
         }
         if let Some(saved) = restore {
             self.restore_thread_tabs(saved, cx);
         } else {
             self.restore_pane_store_panels(cx);
         }
+        if let Some(id) = self.thread_panels.deleted.take() {
+            self.forget_thread_tabs(&id, cx);
+        }
+    }
+
+    /// A deleted thread's tabs go, and what was typed in their files and
+    /// couldn't be saved, unless the file's open somewhere else too. The one
+    /// the main panel shows keeps them till it moves on.
+    pub(crate) fn forget_thread_tabs(&mut self, id: &str, cx: &mut Context<Self>) {
+        let tabs = &mut self.thread_panels;
+        let its = |c: &MainContext| c.thread.as_deref() == Some(id);
+        if tabs.context.as_ref().is_some_and(its) {
+            tabs.deleted = Some(id.to_owned());
+        }
+        let gone = tabs.saved_thread_tabs.extract_if(|c, _| its(c));
+        let panels: Vec<String> = gone.flat_map(|(_, s)| s.records.into_keys()).collect();
+        let others = &tabs.saved_thread_tabs;
+        self.side.update(cx, |s, cx| {
+            for panel in panels {
+                let kept = others.values().any(|o| o.records.contains_key(&panel));
+                if !kept && !s.file_panels.contains_key(&panel) {
+                    s.let_go_of_file(&panel, cx);
+                }
+            }
+        });
     }
 
     /// The panels for the dump: each thread in a panel of its own, whether
