@@ -53,3 +53,9 @@ process.env.THREADBEAR_CLICKS_ONLY = '0';
 // that started the tests named, nor runs fresh because that run did.
 delete process.env.THREADBEAR_CHECK_PASSES;
 delete process.env.THREADBEAR_CHECK_FRESH;
+
+// Where the check that started the tests runs (`THREADBEAR_CHECK_HOST= tb
+// land`, for here): set, even to nothing, a test's own landing took it as
+// asking to check a failed commit again (Crispaul, 1 Jan 2027).
+delete process.env.THREADBEAR_CHECK_HOST;
+delete process.env.THREADBEAR_CHECK_HOST_ONLY;
