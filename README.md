@@ -74,7 +74,7 @@ It all syncs through your own Convex deployment, so your phone keeps working whe
 
 ### Plugins
 
-A plugin adds panels and buttons to your threads, and your agent can write one for you. Turning one on shows you everything it can do first.
+A plugin adds panels and buttons to your threads. Your agent can write one for you, or you can [add one somebody else has shared](https://threadbear.mikecann.app/plugins). Turning one on shows you everything it can do first.
 
 <p align="center"><img src="docs/readme/plugins.gif" width="880" alt="Panels beside a thread: the Convex dashboard, a plugin's stats panel, then one of its buttons run from above the message box"></p>
 
