@@ -112,7 +112,7 @@ pub(crate) struct NavPlace {
     pub(crate) home: bool,
     /// A project's page was (`projectId`).
     pub(crate) project: Option<String>,
-    /// Which view inside the project was open (Home, Threads, PullRequests, Tasks, Brief).
+    /// Which view inside the project was open (Home, Threads, PullRequests, Tasks, Documents).
     pub(crate) project_subview: crate::projects::ProjectSubView,
     /// Watch Tower vs Cards when `home` is Projects.
     pub(crate) projects_home_mode: crate::projects::ProjectsHomeMode,
@@ -1855,6 +1855,9 @@ impl Threadbear {
                 crate::projects::ProjectSubView::Tasks(None) => {
                     self.tasks.list_filter.remove(pid);
                 }
+                crate::projects::ProjectSubView::Documents => {
+                    self.read_documents(&pid.clone(), cx);
+                }
                 crate::projects::ProjectSubView::Threads
                 | crate::projects::ProjectSubView::Home
                 | crate::projects::ProjectSubView::PullRequests => {}
@@ -1889,6 +1892,9 @@ impl Threadbear {
                 }
                 crate::projects::ProjectSubView::Tasks(None) => {
                     format!("{} · Tasks", project.title)
+                }
+                crate::projects::ProjectSubView::Documents => {
+                    format!("{} · Documents", project.title)
                 }
             });
         }

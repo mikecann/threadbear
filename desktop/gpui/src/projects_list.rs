@@ -251,6 +251,15 @@ impl Threadbear {
                 subview: ProjectSubView::Tasks(Some(list_name)),
             });
         }
+        items.push(Item::ProjectNav {
+            project_id: id,
+            project_title: title,
+            label: "Documents".to_owned(),
+            icon_name: Some("doc.text"),
+            list_ring: None,
+            count: None,
+            subview: ProjectSubView::Documents,
+        });
     }
 
     /// Expands or collapses a project's threads in the Projects sidebar.
@@ -622,6 +631,7 @@ impl Threadbear {
             ProjectSubView::PullRequests => format!("Open {project_title}'s Pull Requests"),
             ProjectSubView::Tasks(Some(list)) => format!("Open {project_title}'s {list} tasks"),
             ProjectSubView::Tasks(None) => format!("Open {project_title}'s Tasks"),
+            ProjectSubView::Documents => format!("Open {project_title}'s Documents"),
             ProjectSubView::Home => format!("Open {project_title}"),
         };
         let mark: AnyElement = if let Some(ring_name) = list_ring {
@@ -657,7 +667,9 @@ impl Threadbear {
                                 .rounded(px(CORNER))
                                 .when(active, |s| s.bg(p.selected))
                                 .when(!active, |s| s.hover(move |s| s.bg(hover))),
-                            ElementId::Name(format!("pnav-{project_id}-{label}").into()),
+                            ElementId::Name(
+                                format!("pnav-{project_id}-{}-{label}", subview.name()).into()
+                            ),
                             tip
                         )
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {

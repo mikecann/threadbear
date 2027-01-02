@@ -90,6 +90,7 @@ pub mod pr_pictures;
 pub mod pr_reply;
 pub mod private_file;
 pub mod project_brief;
+pub mod project_documents;
 pub mod project_tasks;
 pub mod projects;
 pub mod pull_requests;

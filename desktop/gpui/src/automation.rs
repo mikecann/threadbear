@@ -1655,7 +1655,18 @@ fn step(
                 }
             }
             let before = dialogs_up(window);
-            click_at(window, at, button, count, cx);
+            // "nth" 2 is a double-click's second press on its own, for a page
+            // that drew again after the first, and "drawn" false the whole of
+            // one before it could.
+            if let Some(nth) = cmd["nth"].as_u64() {
+                press_at(window, at, button, nth as usize, true, cx);
+            } else if cmd["drawn"].as_bool() == Some(false) {
+                for nth in 1..=count {
+                    press_at(window, at, button, nth, false, cx);
+                }
+            } else {
+                click_at(window, at, button, count, cx);
+            }
             Ok(json!(clicked("click-at ok", &before, window, cx)))
         }
         // The pointer moves to (x, y) with no click, as a person's would
@@ -2572,29 +2583,46 @@ fn click_at(
 ) {
     window.pointer_move(at, None, cx);
     for click_count in 1..=count {
-        let modifiers = window.modifiers();
-        window.dispatch_event(
-            MouseDownEvent {
-                button,
-                position: at,
-                modifiers,
-                click_count,
-                first_mouse: false,
-            }
-            .to_platform_input(),
-            cx,
-        );
+        press_at(window, at, button, click_count, true, cx);
+    }
+}
+
+/// One press and release, the `click_count`th of its run. Without `drawn`
+/// nothing draws after either, as when the app's behind and both come at once.
+fn press_at(
+    window: &mut Window,
+    at: Point<Pixels>,
+    button: MouseButton,
+    click_count: usize,
+    drawn: bool,
+    cx: &mut App,
+) {
+    let modifiers = window.modifiers();
+    window.dispatch_event(
+        MouseDownEvent {
+            button,
+            position: at,
+            modifiers,
+            click_count,
+            first_mouse: false,
+        }
+        .to_platform_input(),
+        cx,
+    );
+    if drawn {
         window.render_frame(cx);
-        window.dispatch_event(
-            MouseUpEvent {
-                button,
-                position: at,
-                modifiers,
-                click_count,
-            }
-            .to_platform_input(),
-            cx,
-        );
+    }
+    window.dispatch_event(
+        MouseUpEvent {
+            button,
+            position: at,
+            modifiers,
+            click_count,
+        }
+        .to_platform_input(),
+        cx,
+    );
+    if drawn {
         window.render_frame(cx);
     }
 }

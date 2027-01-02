@@ -44,6 +44,9 @@ impl Threadbear {
                         .collect();
                 return self.render_project_threads_view(&project, &threads, cx);
             }
+            ProjectSubView::Documents => {
+                return self.render_project_documents_view(&project, cx);
+            }
             ProjectSubView::Home | ProjectSubView::Tasks(_) => {}
         }
         let threads: Vec<ThreadSummary> =
@@ -114,20 +117,7 @@ impl Threadbear {
         }
         let open_count = threads.len().saturating_sub(archived.len());
         let new_id = project.id.clone();
-        let header = h_flex()
-            .w_full()
-            .items_center()
-            .gap(px(10.))
-            .pb(px(10.))
-            .border_b_1()
-            .border_color(style::hairline(cx))
-            .child(project_icon(Some(project), "", 22., cx))
-            .child(
-                div()
-                    .text_size(px(18.))
-                    .font_semibold()
-                    .child(format!("{} · Threads", project.title)),
-            )
+        let header = subview_header(project, "Threads", cx)
             .child(
                 div()
                     .text_size(px(style::size::SMALL))
@@ -1195,7 +1185,7 @@ fn quiet_button(
 }
 
 /// A borderless symbol button (the board's refresh and open, a folder's minus).
-fn icon_button(
+pub(crate) fn icon_button(
     id: impl Into<SharedString>,
     symbol: &str,
     tip: &str,
@@ -1221,6 +1211,25 @@ fn icon_button(
     .on_click(on_click)
     .child(icons::symbol(symbol).with_size(px(12.)))
     .into_any_element()
+}
+
+/// The heading of a view opened from the project's rows in the sidebar: its
+/// icon and "Photo sync · Threads", with room for more after them.
+pub(crate) fn subview_header(project: &Project, view: &str, cx: &App) -> Div {
+    h_flex()
+        .w_full()
+        .items_center()
+        .gap(px(10.))
+        .pb(px(10.))
+        .border_b_1()
+        .border_color(style::hairline(cx))
+        .child(project_icon(Some(project), "", 22., cx))
+        .child(
+            div()
+                .text_size(px(18.))
+                .font_semibold()
+                .child(format!("{} · {view}", project.title)),
+        )
 }
 
 /// A small push button (`.controlSize(.small)`), for Save and Cancel.

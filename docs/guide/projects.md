@@ -39,7 +39,7 @@ at the top (a live Board or List view across every project showing Running,
 Needs you and Waiting items, with a toggle back to the project Cards grid), and
 expanding any project reveals its **Threads**, **Pull Requests** (read from its
 GitHub repos via `gh`, clicking one opens the normal PR tab), its task **Lists**
-(such as Milestone 1 or Ideas). Clicking
+(such as Milestone 1 or Ideas) and its **Documents**. Clicking
 the project row itself opens its page. Every project keeps its own list of tasks and open
 questions. Its Tasks view shows a Linear-style **List** table and **Board**
 columns, list filter pills and search. Each row shows its status circle, kind,
@@ -62,6 +62,14 @@ done or no longer matter, saying why in the task and in its log. They're kept in
 have the same list; on a project's page on the website you can add one in New
 task and tick them off too. (They replaced the Notion task boards projects
 could show until December 2026.)
+
+**Documents** lists the Markdown files in the project's folders, so you can
+read and edit them without opening a thread. It starts in the folder's `docs`
+if it has one. Click a folder to go into it and the up arrow to come back out,
+as far as the project's own folder; with more than one folder in the project,
+pick which at the top. Hidden files and `node_modules` are left out. Click a
+file to open it beside the list, where it switches between Preview and
+Markdown and saves as you type, like any file in the side pane.
 
 A Notion card mentioned in a message shows as a chip with its title; click
 it to open the card.

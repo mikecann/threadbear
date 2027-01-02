@@ -36,6 +36,8 @@ pub(crate) enum ProjectSubView {
     PullRequests,
     /// Full-width Linear Tasks workspace, optionally filtered to a List.
     Tasks(Option<String>),
+    /// The Markdown files in the project's folders.
+    Documents,
 }
 
 impl ProjectSubView {
@@ -45,6 +47,7 @@ impl ProjectSubView {
             Self::Threads => "threads",
             Self::PullRequests => "pullRequests",
             Self::Tasks(_) => "tasks",
+            Self::Documents => "documents",
         }
     }
 }
@@ -87,6 +90,8 @@ pub(crate) struct ProjectsState {
     pub(crate) prs_scroll: ScrollHandle,
     pub(crate) prs_generation: u64,
     pub(crate) threads_scroll: ScrollHandle,
+    /// Where each project's Documents page is, by project id.
+    pub(crate) documents: HashMap<String, crate::project_documents::Documents>,
     /// How many archived threads are shown on a project's Threads view (0 = folded).
     pub(crate) threads_archived_shown: HashMap<String, usize>,
     /// The Projects page's search box, made the first time the page draws
@@ -321,6 +326,7 @@ impl Threadbear {
             ProjectSubView::PullRequests => {
                 self.load_project_prs(id, false, cx);
             }
+            ProjectSubView::Documents => self.read_documents(id, cx),
             ProjectSubView::Threads | ProjectSubView::Home => {}
         }
         self.projects.open = Some(id.to_owned());
@@ -1517,6 +1523,7 @@ impl Threadbear {
                 Some(crate::project_prs::ProjectPrsLoad::Ready { prs, .. }) => json!(prs.iter().map(|p| p.title.clone()).collect::<Vec<_>>()),
                 _ => Value::Null,
             },
+            "documents": self.project_documents_dump(project),
         })
     }
 }

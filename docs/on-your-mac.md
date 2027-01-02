@@ -432,7 +432,10 @@ output cannot renew image work. Rejected oversized output imports no images.
   crashed thread's function names, and nothing else of them
   (`desktop/gpui/src/crash_reporting.rs`); and `~/ThreadbearThreads`, the default
   folder for new threads. A folder you open from a link in the side pane
-  is listed, and watched for changes only while it's showing. A picture
+  is listed, and watched for changes only while it's showing. A project's
+  Documents page lists one folder at a time, when you open it and each time
+  Threadbear comes back to the front, and nothing outside the project's own
+  folders (`desktop/core/src/project_documents.rs`). A picture
   that can't be read is tried again after 2 seconds, then twice as long each
   time up to about a minute, at most six times,
   using the same local-file guard as its first attempt. macOS may

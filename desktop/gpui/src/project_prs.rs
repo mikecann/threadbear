@@ -1,7 +1,7 @@
 //! Per-project Pull Requests list (`github.repoPrs`), opening each PR in
 //! Threadbear's existing PR dock panel (`pr_view.rs`).
 use crate::app::Threadbear;
-use crate::projects::project_icon;
+use crate::project_page::subview_header;
 use crate::spinner::Spinner;
 use crate::style::{self, px};
 use crate::{call, icons, now_ms};
@@ -333,20 +333,7 @@ impl Threadbear {
             }))
         });
 
-        h_flex()
-            .w_full()
-            .items_center()
-            .gap(px(10.))
-            .pb(px(10.))
-            .border_b_1()
-            .border_color(style::hairline(cx))
-            .child(project_icon(Some(project), "", 22., cx))
-            .child(
-                div()
-                    .text_size(px(18.))
-                    .font_semibold()
-                    .child(format!("{} · Pull Requests", project.title)),
-            )
+        subview_header(project, "Pull Requests", cx)
             .child(div().flex_1())
             .child(toggle)
             .child(refresh_btn)

@@ -129,6 +129,7 @@ mod popup_host;
 mod pr_pills;
 mod pr_view;
 mod prefs;
+mod project_documents;
 mod project_page;
 mod project_prs;
 mod project_task_drawer;

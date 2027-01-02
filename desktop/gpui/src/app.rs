@@ -966,6 +966,7 @@ impl Threadbear {
             crate::style::refresh_system_accent(cx);
             crate::style::refresh_system_contrast(cx);
             crate::style::refresh_system_clock();
+            self.refresh_open_documents(cx);
             // A script's explicit motion choice is independent of the test
             // host's setting, including when both happened to start equal.
             if !cfg!(feature = "automation")
