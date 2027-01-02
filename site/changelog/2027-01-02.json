@@ -1,0 +1,11 @@
+{
+  "release": "2027-01-02",
+  "highlights": [],
+  "added": [],
+  "changed": [],
+  "fixed": [
+    "If you send an ordinary message while a review is open, the review closes and the agent now knows. It used to keep saying the review was still open.",
+    "A schedule’s check you approved a long time ago could stop running, as if it had changed, in a folder with lots of approvals.",
+    "On phones and the website, a note from before the agent started work now sits above that work, like it does on the Mac."
+  ]
+}
