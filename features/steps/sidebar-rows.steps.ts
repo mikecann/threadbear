@@ -39,6 +39,10 @@ Then('the row {string} has a blue dot', async function (this: ThreadbearWorld, t
   await this.until(`"${title}" with a dot`, (d) => this.thread(d, title)?.mark === 'dot');
 });
 
+Then('the row {string} has a hollow dot', async function (this: ThreadbearWorld, title: string) {
+  await this.until(`"${title}" with a hollow dot`, (d) => this.thread(d, title)?.mark === 'ring');
+});
+
 Then('the row {string} has a tick', async function (this: ThreadbearWorld, title: string) {
   await this.until(`"${title}" with a tick`, (d) => this.thread(d, title)?.mark === 'tick');
 });

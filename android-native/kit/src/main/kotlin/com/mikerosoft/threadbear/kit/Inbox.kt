@@ -279,13 +279,35 @@ object RowStatus {
     }
 
     /**
-     * The gutter's dot: it wants Mike. With a wait state, whatever the badge
-     * counts (a read thread with open asks too, Mike 23 Nov).
+     * The gutter's dot: it wants Mike. With a wait state, what the badge
+     * counts (a read thread with open asks too, Mike 23 Nov) less one out of
+     * usage, which carries on by itself: no dot, as on the iPhone.
      */
     fun wantsMike(t: PhoneThread): Boolean {
-        t.waitState?.let { return it.counts(t.status) }
+        t.waitState?.let { return it != WaitState.LIMIT && it.counts(t.status) }
         val kind = kind(t)
         return kind == Kind.NEEDS_YOU || (t.needsYou && kind != Kind.WORKING)
+    }
+
+    /**
+     * Read, and still waiting on his answer: the row's hollow dot, where the
+     * full one means it's new. A card that stops a turn midway keeps the full
+     * one, read or not (shared/cases/read-but-asking.json).
+     */
+    fun readButAsking(t: PhoneThread): Boolean {
+        if (t.archivedAt != null) return false
+        val state = t.waitState
+        if (state == null) {
+            // Put away until later, so it isn't asking now: a Cloud thread
+            // hibernated with its runner asleep has no state to say so.
+            if (t.snoozedUntil != null || t.snoozedUntilRestart == true) return false
+            if (t.pendingApproval != null || t.status == ThreadStatus.WAITING) return false
+        }
+        // A review keeps `needsYou` until it's answered, so only what was seen
+        // says it's been read.
+        if (if (state == null) t.reviewWaiting else state == WaitState.REVIEW) return !t.unread
+        val asks = if (state == null) t.waitingOnMike else state == WaitState.NEEDS_YOU
+        return asks && !t.needsYou
     }
 
     /** The row's working line ("1 sub-agent"), while a turn or a job is going and not held up on Mike. */

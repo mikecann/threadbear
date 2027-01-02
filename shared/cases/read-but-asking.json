@@ -1,0 +1,31 @@
+{
+  "about": "Whether a row in the thread list has the hollow dot: read, and still waiting on an answer. A full dot means it's new, so a card that stops a turn midway keeps the full one (Mike, 2 Jan 2027, from Wayne's issue #208). input: the thread's row, status idle and the rest false or absent when left out, unread being newer events than were seen. expect: the hollow dot or not. The copies: desktop/core ThreadSummary::read_but_asking, ios/ThreadbearKit RowStatus.readButAsking, android-native/kit RowStatus.readButAsking and web/src/sections.ts readButAsking.",
+  "platforms": ["desktop", "ios", "android", "web"],
+  "cases": [
+    {"name": "asked, not read yet: the full dot", "input": {"waitState": "needsYou", "needs": "you", "needsYou": true, "unread": true}, "expect": false},
+    {"name": "asked, read, not answered", "input": {"waitState": "needsYou", "needs": "you"}, "expect": true},
+    {"name": "asked, read, then marked as unread", "input": {"waitState": "needsYou", "needs": "you", "needsYou": true}, "expect": false},
+    {"name": "asked and read after a stopped turn", "input": {"waitState": "needsYou", "needs": "you", "status": "stopped"}, "expect": true},
+    {"name": "asked and read after a failed turn (the desktop draws its diamond over it)", "input": {"waitState": "needsYou", "needs": "you", "status": "error"}, "expect": true},
+    {"name": "a design review, not looked at yet", "input": {"waitState": "review", "pendingReviews": 1, "needsYou": true, "unread": true}, "expect": false},
+    {"name": "a design review, read, not answered", "input": {"waitState": "review", "pendingReviews": 1, "needsYou": true}, "expect": true},
+    {"name": "stuck on a card: the full dot, read or not", "input": {"waitState": "card", "status": "waiting", "needsYou": true}, "expect": false},
+    {"name": "every ask ticked, read", "input": {"waitState": "done", "needs": "you", "asks": [{"action": "Pick a title", "ticked": true}]}, "expect": false},
+    {"name": "finished with nothing needed, read", "input": {"waitState": "done", "needs": "nothing"}, "expect": false},
+    {"name": "finished with nothing needed, not read: a tick", "input": {"waitState": "done", "needs": "nothing", "unread": true}, "expect": false},
+    {"name": "working again on what was asked", "input": {"waitState": "working", "status": "running", "needs": "you"}, "expect": false},
+    {"name": "its asks wait for its own job", "input": {"waitState": "job", "needs": "you"}, "expect": false},
+    {"name": "out of usage, which carries on by itself", "input": {"waitState": "limit"}, "expect": false},
+    {"name": "hibernating with something asked", "input": {"waitState": "hibernating", "needs": "you", "snoozedUntil": "2099-01-01T00:00:00Z"}, "expect": false},
+    {"name": "archived with something asked", "input": {"waitState": "archived", "needs": "you", "archivedAt": "2026-12-01T00:00:00Z"}, "expect": false},
+    {"name": "a wait state from a newer runner", "input": {"waitState": "somethingNew", "needs": "you"}, "expect": false},
+    {"name": "no wait state, read, one ask still open", "input": {"needs": "you", "asks": [{"action": "Pick a title", "ticked": true}, {"action": "Pick a picture"}]}, "expect": true},
+    {"name": "no wait state, read, every ask ticked", "input": {"needs": "you", "asks": [{"action": "Pick a title", "ticked": true}]}, "expect": false},
+    {"name": "no wait state, asked, not read yet", "input": {"needs": "you", "needsYou": true, "unread": true}, "expect": false},
+    {"name": "no wait state, a design review, read", "input": {"pendingReviews": 1, "needsYou": true}, "expect": true},
+    {"name": "no wait state, stuck on a card", "input": {"status": "waiting", "needs": "you", "needsYou": true}, "expect": false},
+    {"name": "no wait state, stuck on a card with a design review open too", "input": {"status": "waiting", "pendingReviews": 1, "needsYou": true}, "expect": false},
+    {"name": "no wait state, hibernating with something asked", "input": {"needs": "you", "snoozedUntil": "2099-01-01T00:00:00Z"}, "expect": false},
+    {"name": "no wait state, working", "input": {"status": "running", "needs": "you"}, "expect": false}
+  ]
+}

@@ -2703,6 +2703,7 @@ impl Threadbear {
                                     tip: nested::toggle_tip(open, &group),
                                     open,
                                     needs_you: group.needs_you > 0,
+                                    unread: group.unread,
                                 }
                             }
                             None => Nest::None,
@@ -3989,10 +3990,12 @@ impl Threadbear {
         if let Nest::Starter {
             open: false,
             needs_you: true,
+            unread,
             ..
         } = &nest
         {
-            look.unread = true;
+            look.unread = *unread || (look.unread && !look.done);
+            look.asks = !look.unread;
             look.done = false;
         }
         let nested_row = matches!(nest, Nest::Child { .. });
@@ -4119,6 +4122,7 @@ impl Threadbear {
                 tip,
                 open,
                 needs_you,
+                ..
             } => {
                 // The words in full in the tooltip too, as a narrow list cuts them short.
                 let (starter, tip, open, needs_you) =
@@ -4793,6 +4797,8 @@ impl Threadbear {
                 Some("tick")
             } else if plain.unread {
                 Some("dot")
+            } else if plain.asks {
+                Some("ring")
             } else {
                 None
             };
@@ -4939,12 +4945,14 @@ pub(crate) enum Nest {
     #[default]
     None,
     /// The thread the group hangs from: its count's words and tooltip,
-    /// whether it's open, and whether one of its threads waits on Mike.
+    /// whether it's open, whether one of its threads waits on Mike, and
+    /// whether he has yet to read one that does.
     Starter {
         words: String,
         tip: String,
         open: bool,
         needs_you: bool,
+        unread: bool,
     },
     /// One of its threads, indented: its question or where it's up to.
     Child { line: String, question: bool },
@@ -5194,6 +5202,27 @@ fn render_tile(
                 .flex()
                 .items_center()
                 .child(div().size(px(7.)).rounded_full().bg(p.accent))
+                .into_any_element(),
+        )
+    } else if look.asks {
+        // Read, and still waiting on him: the same dot, hollow.
+        Some(
+            div()
+                .id(SharedString::from(format!("still-needs-you-{}", t.id)))
+                .tip("Read, still waiting on you")
+                .absolute()
+                .left(px(-(LEADING + 7.) / 2. - 1.))
+                .top_0()
+                .bottom_0()
+                .flex()
+                .items_center()
+                .child(
+                    div()
+                        .size(px(7.))
+                        .rounded_full()
+                        .border(px(1.5))
+                        .border_color(p.accent),
+                )
                 .into_any_element(),
         )
     } else {

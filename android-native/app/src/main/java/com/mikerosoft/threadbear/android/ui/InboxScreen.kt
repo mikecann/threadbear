@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.DragInteraction
@@ -72,6 +73,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -105,6 +108,7 @@ import com.mikerosoft.threadbear.kit.TasksButton
 import com.mikerosoft.threadbear.kit.ThreadAsk
 import com.mikerosoft.threadbear.kit.ThreadChange
 import com.mikerosoft.threadbear.kit.ThreadSearch
+import com.mikerosoft.threadbear.kit.WaitState
 import com.mikerosoft.threadbear.kit.changedHeadings
 import com.mikerosoft.threadbear.kit.isInboxZero
 import java.time.Instant
@@ -807,15 +811,18 @@ fun ThreadRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The gutter, as the iPhone's row (and the Mac's ThreadRowLook): a
-        // dot when it needs Mike, a tick when it finished unread with
-        // nothing needed. Not for unread alone: a running thread is always
-        // unread, and its working mark already says so.
-        val done = kind == RowStatus.Kind.TIME && t.unread && !t.needsYou
-        val needs = RowStatus.wantsMike(t)
+        // dot when it needs Mike, a hollow one once he's read it and it still
+        // does, a tick when it finished unread with nothing needed. Not for
+        // unread alone: a running thread is always unread, and its working
+        // mark already says so.
+        val asks = RowStatus.readButAsking(t)
+        val done = kind == RowStatus.Kind.TIME && t.unread && !t.needsYou && !asks && t.waitState != WaitState.LIMIT
+        val needs = !asks && RowStatus.wantsMike(t)
         Box(Modifier.width(14.dp), contentAlignment = Alignment.Center) {
             when {
                 done -> Icon(Line.Check, "Done, unread", Modifier.size(10.dp), tint = signals.accent)
                 needs -> Box(Modifier.size(7.dp).clip(CircleShape).background(signals.accent))
+                asks -> Box(Modifier.size(7.dp).border(1.5.dp, signals.accent, CircleShape).semantics { contentDescription = "Read, still needs you" })
             }
         }
         ProjectTile(t.projects?.firstOrNull()?.let { projects.find(t.runnerId, it.id) }, t.projects?.firstOrNull()?.title ?: t.folderName, 38.dp)
@@ -826,7 +833,7 @@ fun ThreadRow(
                 Text(
                     remember(title, search, hit) { AnnotatedString(title).marking(if (search == null || hit != null) emptyList() else search.titleSpans(title)) },
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (t.needsYou || needs || done) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = if (!asks && (t.needsYou || needs || done)) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 if (t.starredAt != null) {

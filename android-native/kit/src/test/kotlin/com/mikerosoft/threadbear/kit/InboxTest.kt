@@ -178,6 +178,28 @@ class InboxTest {
         }
     }
 
+    /** A row read and not answered has the hollow dot, as in every app (shared/cases/read-but-asking.json). */
+    @Test fun readAndNotAnsweredHasTheHollowDot() {
+        val cases = (parseJson(File("../../shared/cases/read-but-asking.json").readText()) as JsonObject).arr("cases")!!
+        assertTrue(cases.size >= 20)
+        for (c in cases) {
+            val o = c as JsonObject
+            val t = o.obj("input")!!
+            val row = thread("x", 1).copy(
+                status = ThreadStatus.of(t.str("status") ?: "idle"),
+                needsYou = t.bool("needsYou") ?: false,
+                unread = t.bool("unread") ?: false,
+                needs = t.str("needs"),
+                asks = t.arr("asks")?.map { PhoneAsk("x", ticked = (it as JsonObject).bool("ticked")) },
+                pendingReviews = t.num("pendingReviews"),
+                snoozedUntil = t.str("snoozedUntil")?.let { java.time.Instant.parse(it) },
+                archivedAt = t.str("archivedAt")?.let { java.time.Instant.parse(it) },
+                waitState = WaitState.of(t.str("waitState")),
+            )
+            assertEquals(o.bool("expect"), RowStatus.readButAsking(row), o.str("name"))
+        }
+    }
+
     @Test fun anUnknownWaitStateIsDrawnAsDone() {
         assertEquals(WaitState.DONE, WaitState.of("somethingNew"))
         assertNull(WaitState.of(null))

@@ -75,6 +75,46 @@ import Testing
         }
     }
 
+    /// A row read and not answered has the hollow dot, as in every app
+    /// (shared/cases/read-but-asking.json).
+    @Test func readAndNotAnsweredHasTheHollowDot() throws {
+        struct File: Decodable {
+            struct Case: Decodable {
+                struct Ask: Decodable { var action: String; var ticked: Bool? }
+                struct Row: Decodable {
+                    var waitState: String?
+                    var status: String?
+                    var needs: String?
+                    var needsYou: Bool?
+                    var unread: Bool?
+                    var asks: [Ask]?
+                    var pendingReviews: Double?
+                    var snoozedUntil: Date?
+                    var archivedAt: Date?
+                }
+                var name: String
+                var input: Row
+                var expect: Bool
+            }
+            var cases: [Case]
+        }
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let file = try decoder.decode(File.self, from: Data(contentsOf: repo.appendingPathComponent("shared/cases/read-but-asking.json")))
+        #expect(file.cases.count >= 20)
+        for c in file.cases {
+            let status = try #require(ThreadStatus(rawValue: c.input.status ?? "idle"), "\(c.name)")
+            let row = PhoneThread(threadId: "t", title: "t", status: status, needsYou: c.input.needsYou ?? false,
+                                  unread: c.input.unread ?? false, lastActivityAt: .now,
+                                  snoozedUntil: c.input.snoozedUntil, archivedAt: c.input.archivedAt,
+                                  asks: c.input.asks?.map { PhoneAsk(action: $0.action, ticked: $0.ticked) },
+                                  needs: c.input.needs, pendingReviews: c.input.pendingReviews, waitState: c.input.waitState)
+            #expect(RowStatus.readButAsking(row) == c.expect, "\(c.name)")
+        }
+    }
+
     @Test func anUnknownStateIsDrawnAsDone() throws {
         let row = PhoneThread(threadId: "t", title: "t", lastActivityAt: .now, needs: "you", waitState: "somethingNew")
         #expect(row.wait == .done)

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { archived, archiveShown, build, clampWidth, hibernating, insideThreads, isFiltering, isSnoozed, matches, neighbour, NO_FILTER, passes, placeChoices, placeFound, readFolded, readOrder, readSearch, readWidth, SECTIONS, shows, showsWorking, SIDEBAR_DEFAULT, SIDEBAR_MIN, titleSpans, urgency, wakeLine, wakesOf, type ThreadRow } from './sections.ts';
+import { archived, archiveShown, build, clampWidth, hibernating, insideThreads, isFiltering, isSnoozed, matches, neighbour, NO_FILTER, passes, placeChoices, placeFound, readButAsking, readFolded, readOrder, readSearch, readWidth, SECTIONS, shows, showsWorking, SIDEBAR_DEFAULT, SIDEBAR_MIN, titleSpans, urgency, wakeLine, wakesOf, type ThreadRow } from './sections.ts';
 
 const NOW = Date.parse('2026-11-05T10:00:00Z');
 let n = 0;
@@ -391,4 +391,11 @@ test('showsWorking follows Running wait states even when status is idle, and kee
   assert.equal(showsWorking(row({ status: 'waiting', working: 'a job' })), false);
   assert.equal(showsWorking(row({ status: 'idle', working: 'Watching deployment', needs: 'you', asks: [{ ticked: false }], needsYou: false })), false);
   assert.equal(showsWorking(row({ status: 'idle' })), false);
+});
+
+test('a row read and not answered has the hollow dot', () => {
+  const file = new URL('../../shared/cases/read-but-asking.json', import.meta.url);
+  const { cases } = JSON.parse(readFileSync(file, 'utf8')) as { cases: { name: string; input: Partial<ThreadRow>; expect: boolean }[] };
+  assert.ok(cases.length >= 20);
+  for (const c of cases) assert.equal(readButAsking(row({ status: 'idle', needsYou: false, unread: false, ...c.input })), c.expect, c.name);
 });

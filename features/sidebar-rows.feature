@@ -47,6 +47,16 @@ Feature: What a thread's row says in the sidebar
     Then the row "Tidy the imports in the uploader" has no mark
 
   @sidebar.row.marks
+  Scenario: A thread I've read but not answered keeps a hollow dot
+    Given the window is in front
+    And the row "Ship the beta to TestFlight" has a blue dot
+    When I open the thread "Ship the beta to TestFlight"
+    And I open the thread "Rename the Settings tabs"
+    Then the row "Ship the beta to TestFlight" has a hollow dot
+    And the row "Ship the beta to TestFlight" has a plain title
+    And the row "Rename the Settings tabs" has no mark
+
+  @sidebar.row.marks
   Scenario: Opening a thread doesn't move it in the Inbox
     Given the window is in front
     And I note where "Tidy the imports in the uploader" is in the "Inbox" section

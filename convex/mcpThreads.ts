@@ -75,6 +75,7 @@ const threadSummary = v.object({
   status: v.string(),
   // Whose model it runs on: claude, codex or grok. Only Claude acts on what comes from here.
   runs_on: v.string(),
+  // Waiting on an answer from the user, read or not.
   needs_you: v.boolean(),
   unread: v.boolean(),
   folder: v.string(),
@@ -105,6 +106,19 @@ function threadUrl(threadId: string): { url?: string } {
 // What the row says once it's stripped to what a phone is sent, projects included.
 type Shown = Awaited<ReturnType<typeof stripThread>>;
 
+// Whether it waits on the user, as its row's dot has it, full or hollow. The
+// runner's `needsYou` goes once a thread is read, so one read and left unanswered
+// looked finished: asked what was waiting on him, Claude missed half of it.
+const WAITS_ON_USER = new Set(['card', 'review', 'needsYou']);
+function needsUser(t: Shown): boolean {
+  if (t.waitState !== undefined) return WAITS_ON_USER.has(t.waitState);
+  // A row with no wait state (an older runner's, or one changed while its runner slept): the apps' older rule.
+  if (t.needsYou || t.status === 'waiting' || t.pendingApproval) return true;
+  if (t.snoozedUntil || t.snoozedUntilRestart || t.status === 'running' || t.status === 'starting') return false;
+  const asks = t.asks ?? [];
+  return (t.pendingReviews ?? 0) > 0 || (t.needs === 'you' && (asks.length === 0 || asks.some((a) => a.ticked !== true)));
+}
+
 function summaryOf(t: Shown) {
   return {
     id: t.threadId,
@@ -112,7 +126,7 @@ function summaryOf(t: Shown) {
     list: (Object.keys(LISTS) as ListName[]).find((name) => LISTS[name] === t.view) ?? 'inbox',
     status: t.status,
     runs_on: t.provider,
-    needs_you: t.needsYou,
+    needs_you: needsUser(t),
     unread: t.unread,
     folder: t.cwd,
     last_activity_at: t.lastActivityAt,
@@ -184,7 +198,7 @@ const searchable = (t: Shown) => [t.title, t.preview, t.asked ?? '', t.cwd, ...(
 export const threadList = v.object({ threads: v.array(threadSummary), more: v.boolean() });
 
 export const list = internalQuery({
-  args: { ...whoArgs, list: v.optional(listName), query: v.optional(v.string()), limit: v.optional(v.number()) },
+  args: { ...whoArgs, list: v.optional(listName), query: v.optional(v.string()), needs_you: v.optional(v.boolean()), limit: v.optional(v.number()) },
   returns: threadList,
   handler: async (ctx, args) => {
     await requireConnection(ctx, args, READ);
@@ -204,6 +218,7 @@ export const list = internalQuery({
       if (!(await on(doc))) continue;
       const t = await stripThread(doc, owners);
       if (words && !searchable(t).includes(words)) continue;
+      if (args.needs_you !== undefined && needsUser(t) !== args.needs_you) continue;
       if (threads.length >= want) {
         more = true;
         break;

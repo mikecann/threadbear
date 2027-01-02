@@ -123,6 +123,7 @@ export const DRAWN: Record<string, DrawRow> = {
   'status.Failed': { what: 'Failed', ios: 'yes', android: 'yes', web: 'yes', sign: { ios: 'failed', android: 'FAILED' } },
   'status.Stopped': { what: 'Stopped', ios: 'yes', android: 'yes', web: NOT_YET, sign: { ios: 'stopped', android: 'STOPPED' } },
   'look.unread': { what: 'Unread dot', ios: 'yes', android: 'yes', web: 'yes' },
+  'look.asks': { what: 'Hollow dot: read, still waiting on an answer', ios: 'yes', android: 'yes', web: 'yes', sign: { ios: 'readButAsking', android: 'readButAsking', web: 'readButAsking' } },
   'look.emphasised': { what: 'Bold title when it wants the user', ios: 'yes', android: 'yes', web: 'yes', sign: { android: 'SemiBold', web: 'needs' } },
   'look.labelled': { what: 'Status in words (a timer only under Running)', ios: 'yes', android: 'yes', web: NOT_YET, sign: { ios: 'underRunning', android: 'underRunning' } },
   'look.done': { what: 'Done tick', ios: 'yes', android: 'yes', web: NOT_YET },

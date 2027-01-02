@@ -210,6 +210,9 @@ Before the title, in the gap at the left:
 
 - **A blue dot**: the thread has finished and is waiting on you, with a
   reply you haven't read yet. It stays near the top of the inbox.
+- **A hollow blue dot**: you've read it, and it's still waiting on your
+  answer. It stays until you answer, tick off everything it asked, or put the
+  thread away.
 - **A tick**: the thread has finished and said there's nothing needed
   from you. It shows until you open the thread, so you can see at a
   glance what got done while you were away.

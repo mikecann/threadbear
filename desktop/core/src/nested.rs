@@ -72,12 +72,22 @@ pub fn top_starter<'a>(
 /// Waits on Mike: the Inbox's reasons, less a thread that's just idle there
 /// (`section_of`'s first Inbox clause), and not while it hibernates.
 pub fn needs_mike(t: &ThreadSummary, now_ms: i64) -> bool {
-    !t.is_archived()
-        && !t.snoozed(now_ms)
-        && (t.review_waiting()
-            || t.status == "waiting"
-            || t.waiting_on_mike()
-            || (t.needs_you && !t.working_in_background()))
+    if t.is_archived() || t.snoozed(now_ms) {
+        return false;
+    }
+    match t.wait_state() {
+        // One working again on a queued reply still has the last turn's asks.
+        Some(s) => {
+            matches!(s, "card" | "review" | "needsYou")
+                || (t.needs_you && matches!(s, "done" | "limit"))
+        }
+        None => {
+            t.review_waiting()
+                || t.status == "waiting"
+                || t.waiting_on_mike()
+                || (t.needs_you && !t.working_in_background())
+        }
+    }
 }
 
 /// Working: a turn under way or background work, not hibernating, or
@@ -103,6 +113,9 @@ pub struct Group {
     pub finished: Vec<String>,
     /// How many of `children` wait on Mike, and how many are working.
     pub needs_you: usize,
+    /// One of those hasn't been read: the folded head's full dot, else its
+    /// hollow one.
+    pub unread: bool,
     pub working: usize,
     /// The heading the group goes under: its most urgent member's.
     pub section: &'static str,
@@ -180,6 +193,9 @@ impl Nesting {
             live.sort_by_cached_key(|t| (rank(t), Reverse(t.activity_ms()), t.id.clone()));
             done.sort_by_cached_key(|t| (Reverse(t.archived_ms()), t.id.clone()));
             let needs_you = live.iter().filter(|t| needs_mike(t, now_ms)).count();
+            let unread = live
+                .iter()
+                .any(|t| needs_mike(t, now_ms) && !t.read_but_asking());
             let working_count = live.iter().filter(|t| working(t, now_ms)).count();
             let own = section_of(starter, now_ms, wakes);
             let section = if own == "starred" {
@@ -212,6 +228,7 @@ impl Nesting {
                     children: live.iter().map(|t| t.id.clone()).collect(),
                     finished: done.iter().map(|t| t.id.clone()).collect(),
                     needs_you,
+                    unread,
                     working: working_count,
                     section,
                     urgency,
@@ -732,6 +749,39 @@ mod tests {
         // He opens a quiet one: it stays open while quiet.
         let opened = toggled(None, &quiet);
         assert_eq!(group_open(Some(opened), &quiet), (true, true));
+    }
+
+    #[test]
+    fn a_folded_group_is_new_until_every_question_in_it_is_read() {
+        let read = json!({ "needs": "you", "waitState": "needsYou" });
+        let new = json!({ "needs": "you", "needsYou": true, "waitState": "needsYou" });
+        let group = |a: &Value, b: &Value| {
+            let all = [
+                thread("boss", json!({})),
+                child("a", "boss", a.clone()),
+                child("b", "boss", b.clone()),
+            ];
+            build(&all).group("boss").cloned().unwrap()
+        };
+        let some = group(&read, &new);
+        assert_eq!((some.needs_you, some.unread), (2, true));
+        let none = group(&read, &read);
+        assert_eq!((none.needs_you, none.unread), (2, false));
+    }
+
+    /// A reply queued to it sets it going again before the turn that asked is
+    /// cleared away.
+    #[test]
+    fn a_child_working_on_his_answer_no_longer_waits_on_him() {
+        let all = [
+            thread("boss", json!({})),
+            child(
+                "a",
+                "boss",
+                json!({ "needs": "you", "waitState": "working" }),
+            ),
+        ];
+        assert_eq!(build(&all).group("boss").unwrap().needs_you, 0);
     }
 
     #[test]

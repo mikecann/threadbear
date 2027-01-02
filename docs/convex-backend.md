@@ -564,10 +564,11 @@ starts at `mcpThreads:admit`, which checks the switch, the sign-in, that the
 connection is still there and its scope, and counts the call. Each function
 checks all of that again but the count.
 
-- `list_threads({ list?, query?, limit? })`: `inbox` (the default) or
-  `hibernating`, newest first, at most 50, reading at most 600 rows of the
+- `list_threads({ list?, query?, needs_you?, limit? })`: `inbox` (the default)
+  or `hibernating`, newest first, at most 50, reading at most 600 rows of the
   list. `query` matches a thread's title, preview, last request, folder and
-  projects.
+  projects. `needs_you` keeps the ones waiting on the user's answer, or the
+  rest; that's by the wait state, so one read and not answered still counts.
 - `read_thread({ thread_id, limit?, before_seq? })`: the thread, the open
   asks on its card as `questions`, and its newest user and assistant messages
   through `messagePage` in `phone.ts`, so never tool rows. At most 50 messages

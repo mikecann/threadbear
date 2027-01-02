@@ -15,7 +15,7 @@ import { messagePath } from './route-path';
 import { lineNear, wordSpans } from './open-at';
 import { ago } from './format';
 import { MenuChoice, Pop } from './menu';
-import { wakeLine, ARCHIVE_FIRST, ARCHIVE_STEP, archived, archiveShown, build, clampWidth, hibernating, insideThreads, isFiltering, neighbour, NO_FILTER, placeChoices, placeFound, placesOf, readFolded, readOrder, readSearch, readWidth, shows, showsWorking, SIDEBAR_DEFAULT, titleSpans, wakesOf, type Filter, type InboxOrder, type Search, type SectionKey } from './sections';
+import { wakeLine, ARCHIVE_FIRST, ARCHIVE_STEP, archived, archiveShown, build, clampWidth, hibernating, insideThreads, isFiltering, neighbour, NO_FILTER, placeChoices, placeFound, placesOf, readButAsking, readFolded, readOrder, readSearch, readWidth, shows, showsWorking, SIDEBAR_DEFAULT, titleSpans, wakesOf, type Filter, type InboxOrder, type Search, type SectionKey } from './sections';
 import { InboxTaskRows, ThreadTaskTag, useInboxTaskCount } from './inbox-tasks-view';
 import * as Icon from './icons';
 
@@ -417,11 +417,12 @@ function InsideRows({ rows, hits, query, search, selected, focusList }: { rows: 
 
 // `marks`: the search to mark in its title, when that's what it was found by.
 function RowLink({ row: r, path, marks, selected, focusList, when, children }: { row: Row; path: string; marks?: Search; selected?: string; focusList: () => void; when: ReactNode; children: ReactNode }) {
+  const asks = readButAsking(r);
   return (
     <li>
       <a
         href={path}
-        className={`row ${r.threadId === selected ? 'on' : ''} ${r.unread ? 'unread' : ''} ${r.needsYou ? 'needs' : ''}`}
+        className={`row ${r.threadId === selected ? 'on' : ''} ${r.unread ? 'unread' : ''} ${r.needsYou && !asks ? 'needs' : ''}`}
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey) return;
           e.preventDefault();
@@ -431,7 +432,7 @@ function RowLink({ row: r, path, marks, selected, focusList, when, children }: {
         }}
       >
         <span className="row-top">
-          {r.needsYou ? <span className="mark needs" title="Needs you" /> : r.unread ? <span className="mark unread" title="Unread" /> : null}
+          {asks ? <span className="mark asks" title="Read, still waiting on you" /> : r.needsYou ? <span className="mark needs" title="Needs you" /> : r.unread ? <span className="mark unread" title="Unread" /> : null}
           <span className="title">{r.title ? <Marked text={r.title} spans={marks ? titleSpans(r.title, marks) : []} /> : 'Untitled'}</span>
           {r.share?.access === 'link' ? (
             <span className="shared" title="Shared by link">

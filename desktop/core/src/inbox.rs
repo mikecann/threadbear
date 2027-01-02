@@ -706,6 +706,31 @@ impl ThreadSummary {
         };
         wants && !self.is_archived() && !self.snoozed(now_ms)
     }
+    /// Read, and still waiting on his answer: the row's hollow dot, where the
+    /// full one means it's new. A card that stops a turn midway keeps the full
+    /// one, read or not. The cases every app runs are in
+    /// `shared/cases/read-but-asking.json`.
+    pub fn read_but_asking(&self) -> bool {
+        let (asks, review) = match self.wait_state() {
+            Some(state) => (matches!(state, "needsYou" | "review"), state == "review"),
+            None => {
+                // Put away until later, so it isn't asking now: a Cloud thread
+                // hibernated with its runner asleep has no state to say so.
+                let asleep =
+                    self.snoozed_until.is_some() || self.snoozed_until_restart == Some(true);
+                let review = self.review_waiting();
+                (!asleep && (review || self.waiting_on_mike()), review)
+            }
+        };
+        // A review keeps `needs_you` until it's answered, so only what was
+        // seen says it's been read.
+        let new = if review {
+            self.unread()
+        } else {
+            self.needs_you
+        };
+        asks && !new && !self.is_archived()
+    }
     /// The line under a row's title: its projects, or its folder (`ProjectMark.place`).
     pub fn place(&self) -> String {
         match self.projects.as_deref() {
@@ -1960,6 +1985,28 @@ mod tests {
                 case["counted"].as_bool().unwrap(),
                 "{name}"
             );
+        }
+    }
+
+    /// A row read and not answered has the hollow dot, as in every app.
+    #[test]
+    fn read_and_not_answered_has_the_hollow_dot() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../shared/cases/read-but-asking.json"
+        );
+        let file: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for case in file["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let mut t = thread(1, case["input"].clone());
+            if case["input"]["unread"].as_bool() == Some(true) {
+                t.last_seq = t.last_seen_seq + 1;
+            }
+            let expect = case["expect"].as_bool().unwrap();
+            assert_eq!(t.read_but_asking(), expect, "{name}");
+            let look = crate::sidebar::RowLook::of(&t, Some("inbox"));
+            assert_eq!(look.asks, expect, "{name}");
+            assert!(!(look.asks && (look.unread || look.emphasised)), "{name}");
         }
     }
 

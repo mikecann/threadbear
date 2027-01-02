@@ -184,6 +184,7 @@ pasted (`Desktop only for now.` for all three) is left out of this table.
 | What | Kind | iPhone | Android | Website |
 |---|---|---|---|---|
 | Unread dot | `look.unread` | Yes | Yes | Yes |
+| Hollow dot: read, still waiting on an answer | `look.asks` | Yes | Yes | Yes |
 | Bold title when it wants the user | `look.emphasised` | Yes | Yes | Yes |
 | Status in words (a timer only under Running) | `look.labelled` | Yes | Yes | No: Not drawn yet. |
 | Done tick | `look.done` | Yes | Yes | No: Not drawn yet. |

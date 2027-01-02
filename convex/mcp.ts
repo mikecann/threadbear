@@ -100,10 +100,11 @@ export const mcp: McpServer = new McpServer(components.mcp, {
   tools: {
     list_threads: tool({
       description:
-        "List the user's Threadbear threads, most recently active first. `list` picks which: inbox (the default: threads in use) or hibernating (snoozed until later). `query` keeps only threads whose title, last reply, last request, folder or projects contain those words. Returns each thread's id, title, status (running, starting, idle, waiting, error or stopped), what it runs on, whether it needs the user, and its folder. `more` is true when there may be further matches: narrow the query or raise `limit` (at most 50).",
+        "List the user's Threadbear threads, most recently active first. `list` picks which: inbox (the default: threads in use) or hibernating (snoozed until later). `query` keeps only threads whose title, last reply, last request, folder or projects contain those words. `needs_you: true` keeps only threads waiting on an answer from the user, read or not: use it for \"what's waiting on me?\". Returns each thread's id, title, status (running, starting, idle, waiting, error or stopped), what it runs on, whether it needs the user, and its folder. `more` is true when there may be further matches: narrow the query or raise `limit` (at most 50).",
       args: {
         list: v.optional(v.union(v.literal('inbox'), v.literal('hibernating'))),
         query: v.optional(v.string()),
+        needs_you: v.optional(v.boolean()),
         limit: v.optional(v.number()),
       },
       returns: threadList,

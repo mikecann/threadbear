@@ -91,6 +91,31 @@ async function setup() {
 
 const ids = (r: Json) => (r.threads as Json[]).map((t) => t.id);
 
+test("list_threads says which threads wait on the user, read or not, and can give only those", async () => {
+  const s = await setup();
+  await s.upsert(
+    s.thread('read', 'Pick a colour', 5, { waitState: 'needsYou', needs: 'you' }),
+    s.thread('review', 'Three layouts', 6, { waitState: 'review', needsYou: true, pendingReviews: 1 }),
+    s.thread('done', 'Tidy the imports', 7, { waitState: 'done', needs: 'nothing' }),
+    s.thread('busy', 'Chase the crash', 8, { waitState: 'working', status: 'running', needsYou: true }),
+  );
+  const all = (await s.tool('list_threads', {})).threads as Json[];
+  assert.deepEqual(all.filter((t) => t.needs_you).map((t) => t.id), ['review', 'read', 'newer']);
+  assert.deepEqual(ids(await s.tool('list_threads', { needs_you: true })), ['review', 'read', 'newer']);
+  assert.deepEqual(ids(await s.tool('list_threads', { needs_you: false })), ['busy', 'done', 'older']);
+});
+
+test('list_threads works out what waits on the user for a row with no wait state', async () => {
+  const s = await setup();
+  await s.upsert(
+    s.thread('open', 'Pick a colour', 5, { needs: 'you', asks: [{ action: 'Pick one' }] }),
+    s.thread('ticked', 'Picked already', 6, { needs: 'you', asks: [{ action: 'Pick one', ticked: true }] }),
+    s.thread('review', 'Three layouts', 7, { pendingReviews: 1 }),
+    s.thread('busy', 'Chase the crash', 8, { needs: 'you', status: 'running' }),
+  );
+  assert.deepEqual(ids(await s.tool('list_threads', { needs_you: true })), ['review', 'open', 'newer']);
+});
+
 test('list_threads gives the inbox newest first, only the fields an agent needs, and can search', async () => {
   const s = await setup();
   const inbox = await call(s.ctx, mcpThreads.list, s.who);

@@ -154,6 +154,22 @@ function legacySection(r: ThreadRow, now: number, wakes: Map<string, number>): '
 // Legacy: whether it counts in the Needs you filter, before the live check.
 const legacyCounts = (r: ThreadRow) => legacyUrgency(r) === 0 || r.needsYou || legacyWaitingOnMike(r);
 
+// Read, and still waiting on his answer: the row's hollow dot, where the full
+// one means it's new. A card that stops a turn midway keeps the full one, read
+// or not (shared/cases/read-but-asking.json).
+export function readButAsking(r: ThreadRow): boolean {
+  if (r.archivedAt) return false;
+  const state = waitStateOf(r);
+  // Put away until later, so it isn't asking now: a Cloud thread hibernated
+  // with its runner asleep has no state to say so.
+  if (state === undefined && (r.snoozedUntil || r.snoozedUntilRestart || needsAnswer(r))) return false;
+  // A review keeps `needsYou` until it's answered, so only what was seen says
+  // it's been read.
+  if (state === undefined ? reviewWaiting(r) : state === 'review') return !r.unread;
+  const asks = state === undefined ? legacyWaitingOnMike(r) : state === 'needsYou';
+  return asks && !r.needsYou;
+}
+
 // ------------------------------------------------------------ headings
 
 // The sub line of a hibernating row that waits for more than a time:

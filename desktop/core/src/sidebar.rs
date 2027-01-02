@@ -33,6 +33,9 @@ pub struct RowLook {
     pub status: RowStatus,
     /// The dot in the gutter: waiting on Mike.
     pub unread: bool,
+    /// The dot's outline: read, and still waiting on his answer (Wayne's idea,
+    /// issue #208; Mike picked the look on 2 Jan 2027).
+    pub asks: bool,
     /// Semibold title.
     pub emphasised: bool,
     /// The status in words; a working row under Running shows just its timer.
@@ -47,6 +50,7 @@ impl RowLook {
     pub const PLAIN: RowLook = RowLook {
         status: RowStatus::Time,
         unread: false,
+        asks: false,
         emphasised: false,
         labelled: true,
         done: false,
@@ -75,15 +79,20 @@ impl RowLook {
             && t.said_done()
             && t.unread()
             && !t.waiting_on_work();
-        let unread = status == RowStatus::NeedsYou
-            || (t.needs_you && status != RowStatus::Working && status != RowStatus::Background)
-            || done;
-        let emphasised = t.needs_you || status == RowStatus::NeedsYou || done;
+        let asks = t.read_but_asking();
+        let unread = !asks
+            && (status == RowStatus::NeedsYou
+                || (t.needs_you
+                    && status != RowStatus::Working
+                    && status != RowStatus::Background)
+                || done);
+        let emphasised = !asks && (t.needs_you || status == RowStatus::NeedsYou || done);
         let labelled = !(status == RowStatus::Working && section == Some("running"));
         let woke = status == RowStatus::Time && t.woke.is_some();
         RowLook {
             status,
             unread,
+            asks,
             emphasised,
             labelled,
             done,

@@ -425,6 +425,25 @@ public enum RowStatus {
         return state == .card || state == .review || state == .needsYou
     }
 
+    /// Read, and still waiting on his answer: the row's hollow dot, where the
+    /// full one means it's new. A card that stops a turn midway keeps the full
+    /// one, read or not (shared/cases/read-but-asking.json).
+    public static func readButAsking(_ thread: PhoneThread) -> Bool {
+        guard thread.archivedAt == nil else { return false }
+        if thread.wait == nil {
+            // Put away until later, so it isn't asking now: a Cloud thread
+            // hibernated with its runner asleep has no state to say so.
+            if thread.snoozedUntil != nil || thread.snoozedUntilRestart == true { return false }
+            if thread.pendingApproval != nil || thread.status == .waiting { return false }
+        }
+        let review = thread.wait.map { $0 == .review } ?? thread.reviewWaiting
+        // A review keeps `needsYou` until it's answered, so only what was seen
+        // says it's been read.
+        if review { return !thread.unread }
+        let asks = thread.wait.map { $0 == .needsYou } ?? thread.waitingOnMike
+        return asks && !thread.needsYou
+    }
+
     /// Whether the row shows its working line ("Running npm test"): while
     /// it's working or a job's going, not while it waits on Mike.
     public static func showsWorkingLine(_ thread: PhoneThread) -> Bool {

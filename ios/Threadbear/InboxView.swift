@@ -1034,6 +1034,13 @@ struct ThreadRow: View {
                             .offset(x: -17)
                             .accessibilityLabel("Needs you")
                             .transition(Juice.popIn)
+                    } else if asks {
+                        // Read, and still waiting on him: the same dot, hollow.
+                        Circle()
+                            .strokeBorder(Color.accentColor, lineWidth: 1.5)
+                            .frame(width: 7, height: 7)
+                            .offset(x: -17)
+                            .accessibilityLabel("Read, still needs you")
                     }
                 }
             VStack(alignment: .leading, spacing: 3) {
@@ -1070,12 +1077,14 @@ struct ThreadRow: View {
 
     /// The Mac's ThreadRowLook, as far as the phone's row knows: unread
     /// with nothing waiting on Mike is "done" (a tick); needing him, a dot.
-    private var done: Bool { RowStatus.kind(thread, now: model.now) == .time && thread.unread && !RowStatus.wantsYou(thread) }
+    private var done: Bool { RowStatus.kind(thread, now: model.now) == .time && thread.unread && !asks && !RowStatus.wantsYou(thread) }
+    private var asks: Bool { RowStatus.readButAsking(thread) }
     private var unread: Bool {
+        if asks { return false }
         let kind = RowStatus.kind(thread, now: model.now)
         return kind == .needsYou || (RowStatus.wantsYou(thread) && kind != .working) || done
     }
-    private var emphasised: Bool { RowStatus.wantsYou(thread) || RowStatus.kind(thread, now: model.now) == .needsYou || done }
+    private var emphasised: Bool { !asks && (RowStatus.wantsYou(thread) || RowStatus.kind(thread, now: model.now) == .needsYou || done) }
 
     /// Its name, with what's searched for marked.
     private func title(of thread: PhoneThread) -> Text {

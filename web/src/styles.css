@@ -489,6 +489,7 @@ button.fold:hover > svg:last-child, button.fold:focus-visible > svg:last-child {
 .row .mark { position: absolute; left: 6px; top: 11px; width: 7px; height: 7px; border-radius: 50%; }
 .row .mark.unread { background: var(--accent); }
 .row .mark.needs { background: var(--orange); }
+.row .mark.asks { box-sizing: border-box; border: 1.5px solid var(--orange); }
 .row .shared { width: 12px; height: 12px; color: var(--faint); flex: none; }
 /* The task a thread in the Inbox stands for, before its place. */
 .row .task-tag { display: inline-flex; gap: 4px; margin-right: 6px; padding: 0 4px; border-radius: 4px; background: var(--hover); font-size: 11px; font-variant-numeric: tabular-nums; }

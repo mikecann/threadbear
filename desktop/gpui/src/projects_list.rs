@@ -343,6 +343,7 @@ impl Threadbear {
                 tip: nested::toggle_tip(open, g),
                 open,
                 needs_you: g.needs_you > 0,
+                unread: g.unread,
             };
             items.push(Item::Row {
                 thread: shown(t),
