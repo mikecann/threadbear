@@ -683,11 +683,11 @@ const blob = (text: string) => crypto.createHash('sha1').update(`blob ${Buffer.b
  * The list as GitHub has it, with what's merged and what's built, and pull
  * request 7 to it. What's sent to it is done, as GitHub would, unless `t` says not.
  */
-function pull(o: { file?: unknown; also?: FakeCommit['files']; merged?: Record<string, unknown>; /** What main had when it was started, if it's had more since. */ start?: Record<string, unknown>; built?: string; pr?: object; github?: FakeGitHub } = {}) {
+function pull(o: { file?: unknown; also?: FakeCommit['files']; merged?: Record<string, unknown>; /** What main had when it was started, if it's had more since. */ start?: Record<string, unknown>; built?: string; pr?: object; github?: FakeGitHub; /** Nothing has ever been on it. */ empty?: boolean } = {}) {
   const gh = o.github ?? github();
   const words = (body: unknown) => (typeof body === 'string' ? body : JSON.stringify(body));
   const text = (files: Record<string, unknown>) => Object.fromEntries(Object.entries(files).map(([at, body]) => [at, words(body)]));
-  const onMain = (files?: Record<string, unknown>): FakeCommit['files'] => text({ 'plugins/mikecann/storybook.json': {}, ...files });
+  const onMain = (files?: Record<string, unknown>): FakeCommit['files'] => text({ 'blocked.json': { blocked: [] }, ...(o.empty ? {} : { 'plugins/mikecann/storybook.json': {} }), ...files });
   const START = '0'.repeat(40);
   const from = onMain(o.start ?? o.merged);
   const file = o.file ?? listing();
@@ -709,6 +709,8 @@ function pull(o: { file?: unknown; also?: FakeCommit['files']; merged?: Record<s
     refuse: {} as Record<string, string>,
     /** What it keeps, in place of what it was given. */
     swap: undefined as string | undefined,
+    /** How many times it still says main is where it was, once that has changed. */
+    behind: 0,
     /** What main has at the listing's place. */
     there: () => commits[main]!.files[AT],
     /** Somebody else puts something on main. */
@@ -732,7 +734,7 @@ function pull(o: { file?: unknown; also?: FakeCommit['files']; merged?: Record<s
     const [method, at] = [args[4]!, args[5]!];
     if (method !== 'GET') return change(method, at, JSON.parse(input!) as Record<string, unknown>);
     if (at === `repos/${LIST}/pulls/7`) return yes(pr);
-    if (at === `repos/${LIST}/git/ref/heads/main`) return yes({ object: { sha: main } });
+    if (at === `repos/${LIST}/git/ref/heads/main`) return yes({ object: { sha: main !== MAIN && t.behind-- > 0 ? MAIN : main } });
     // gh goes on to where a repo has moved to, and says nothing of it.
     const { status, body } = await gh.ask(`https://api.github.com/${t.renamed ? at.replace(...t.renamed) : at}`, 1e7);
     return status === 200 ? { ok: true, out: body.toString('utf8'), err: '' } : no(`No (HTTP ${status})`);
@@ -857,6 +859,18 @@ test('a newer version says what it changes of what main has now, and goes in onl
   assert.match(shown.out, /Takes ann-labs\/page-weight off the list.*It no longer works/);
   assert.equal((await off.accept(await off.asked())).code, 0);
   assert.deepEqual(off.wrote, [['PUT', CONTENTS, { message: `Take ann-labs/page-weight off (#7)${CREDIT}`, content: base64(gone), branch: 'main', sha: blob(was) }], CLOSED]);
+});
+
+test("the first there ever is goes in like any other, though there's no folder for it yet, nor straight after", async () => {
+  const t = pull({ empty: true });
+  const shown = await t.accept();
+  assert.equal(shown.code, 0, shown.out);
+  assert.match(shown.out, /new on the list/);
+  t.behind = 2;
+  const done = await t.accept(await t.asked());
+  assert.equal(done.code, 0, done.out);
+  assert.deepEqual(t.wrote.map(([method]) => method), ['PUT', 'PATCH']);
+  assert.equal(t.there(), JSON.stringify(listing()));
 });
 
 test('what main has changed to since it was shown is never written over', async () => {

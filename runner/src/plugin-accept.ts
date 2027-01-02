@@ -6,7 +6,7 @@
 // that, and has GitHub merge nothing. It runs the list's check itself, on the
 // file at one commit, and puts that very file on main.
 import { TooBig } from './plugin-downloads.ts';
-import { fileOn, FOLDER, itemOn, treeOn, type Ask, type Item } from './plugin-github.ts';
+import { fileOn, FOLDER, treeOn, type Ask, type Item } from './plugin-github.ts';
 import { addsLines, changeOf, checkChange, partsOf, reachLines, readListingFile, type Change, type Checked } from './plugin-list.ts';
 import { LIST_REPO, listingUrl, OWNER_RE, type Listing } from './plugin-listing.ts';
 import { api, theList, type Gh } from './plugin-submit.ts';
@@ -104,7 +104,8 @@ export async function acceptPull(number: string, yes: string | undefined, { ask:
   const r = await api(gh, 'PUT', `repos/${LIST_REPO}/contents/${file.path}`, { message: `${message} (#${number})${creditOf(change.author)}`, content: Buffer.from(file.text).toString('base64'), branch: 'main', ...(was ? { sha: was.sha } : {}) });
   if ('why' in r) return no(`GitHub didn't take it, or didn't say that it did: ${r.why}. Run it again without --yes to see how it is now.`);
   print(`It's on main: ${LIST_URL}/commit/${String((r.said.commit as { sha?: unknown } | undefined)?.sha)}`);
-  for (let looks = 1; (await itemOn(ask, LIST_REPO, await mainNow(), file.path))?.sha !== its?.sha; looks++) {
+  const thereNow = async () => (await beside(ask, await mainNow(), file.path)).find((i) => i.path === file.path)?.sha;
+  for (let looks = 1; (await thereNow()) !== its?.sha; looks++) {
     if (looks === LOOKS) return no(`But what main has there isn't the file you were shown. Look at it before anything else: ${LIST_URL}/blob/main/${file.path}`);
     await wait(LOOK_WAIT_MS);
   }
@@ -161,7 +162,9 @@ function shownOf({ listing: p, repo }: Checked, had: Listing | undefined, onMain
 
 // What a commit of the list has of one owner's, whatever the capitals: to git each way of writing it is another.
 async function beside(ask: Ask, commit: string, listing: string): Promise<Item[]> {
-  const folders = (await treeOn(ask, LIST_REPO, `${commit}:plugins`)).filter((i) => i.mode === FOLDER && i.path.toLowerCase() === listing.split('/')[1]);
+  // From the top down, as until the first one's on it the list has no folder for them.
+  const plugins = (await treeOn(ask, LIST_REPO, commit)).find((i) => i.mode === FOLDER && i.path === 'plugins');
+  const folders = (plugins ? await treeOn(ask, LIST_REPO, plugins.sha) : []).filter((i) => i.mode === FOLDER && i.path.toLowerCase() === listing.split('/')[1]);
   return (await Promise.all(folders.map(async (d) => (await treeOn(ask, LIST_REPO, d.sha)).map((i) => ({ ...i, path: `plugins/${d.path}/${i.path}` }))))).flat();
 }
 
