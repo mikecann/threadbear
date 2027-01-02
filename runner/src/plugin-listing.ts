@@ -30,7 +30,7 @@ const MAX_WORDS = 32 * 1024;
 
 const SHA_RE = /^[0-9a-f]{64}$/;
 export const COMMIT_RE = /^[0-9a-f]{40}$/;
-const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+export const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO_RE = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
 const NAME_RE = /^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/;
 /** A version as one is written, as it's shown beside the owner's name: no room in it for "Official". */

@@ -32,7 +32,7 @@ const ICON_RE = /^[a-z0-9][a-z0-9.]{0,79}$/;
 // The page's own icon is its tile, beside the name on the sheet you approve and in
 // the list, where a tick, a shield or a padlock would look like Threadbear vouching
 // for it, and its own marks (`task.done`, `bear.plus`) like it came from Threadbear.
-const VOUCHES = /^(?:rosette|medal|lock|exclamationmark|xmark|hand\.raised|questionmark|task|bear|pawprint|threadbear)(?:\.|$)|(?:^|\.)(?:checkmark|shield|seal)(?:\.|$)/i;
+export const VOUCHES = /^(?:rosette|medal|lock|exclamationmark|xmark|hand\.raised|questionmark|task|bear|pawprint|threadbear)(?:\.|$)|(?:^|\.)(?:checkmark|shield|seal)(?:\.|$)/i;
 
 type PageSample = { panel: string; title: string; icon?: string; badge?: number; summary?: string; items: PanelItem[] };
 type PagePicture = { path: string; width: number; height: number; text: string };

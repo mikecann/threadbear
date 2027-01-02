@@ -2073,7 +2073,8 @@ looks whether a `~/` path they name is there, and keeps none of it. It asks `api
 which account it's signed in to. Only with `--yes` does it write anything: through `gh`, as you, it makes a public copy of the list's
 repo in your GitHub account or brings the one you have up to date, puts one file on a new branch there and opens a pull request.
 `node runner/scripts/plugin-list.ts accept` is for that list's owner alone: it reads a pull request there through `gh`, and only with
-`--yes` and its commit merges it.
+`--yes`, and what it said to say after that, does it write anything: through `gh`, as you, it puts that one file on the list's `main`
+branch and closes the pull request.
 
 For a new stable Codex release, Threadbear checks the launcher and platform
 package against signed provenance from the npm registry. It verifies the

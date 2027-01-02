@@ -360,19 +360,21 @@ copies of other people's code.
 - **Checks:** the listing is well formed, the commit is on the repo's main branch (one that's
   only in a fork of it isn't), and the repo's owner is who sent it. Who may speak for an
   organisation isn't public, so that's for the person who lets it in. Nothing looks at what it does.
-- **A person merges each one, for now** (2 Jan 2027). Listing was to be automatic when
+- **A person lets each one in, for now** (2 Jan 2027). Listing was to be automatic when
   the checks pass, as merging by hand can look like approval, and whether it will be is Mike's to
   decide. A person is the safer start (Gemini): it keeps spam off the website while there are
   few. The check treats the pull request only as text, never runs anything from it, and
   takes one listing file and nothing else. It runs as `main` has it, as a pull request could
   change the workflow that checks it (Codex and Gemini).
 - **They do it from our side,** with `plugin-list.ts accept`, not GitHub's button: a pull request can
-  put a green tick of its own there, so nothing goes by GitHub's (Codex and Gemini, 2 Jan 2027). That
-  leaves the check on GitHub as a help to whoever sent it. As a person sees every one, whatever harms
+  put a green tick of its own there, so nothing goes by GitHub's (Codex and Gemini, 2 Jan 2027). Nor
+  does GitHub merge it: it can be pointed at another branch after it was looked at, and two changes
+  to one file can come to a third (Codex). `accept` puts the file it showed on `main`, and closes the
+  pull request. That leaves the check on GitHub as a help to whoever sent it. As a person sees every one, whatever harms
   nobody is a warning to them, never a refusal.
 - **What's built is on a branch of its own** (2 Jan 2027), `built`, and `main` has only what people
-  write. `main` can then be closed to everything but pull requests with no key for the build to get
-  past that, which would be one more thing to lose. The block list stays on `main`, so a build that
+  write. Nobody but its owner can then write to `main`, and the build has no key to it, which would be
+  one more thing to lose. The block list stays on `main`, so a build that
   fails never holds a block up.
 - **Each entry stands alone.** An older Threadbear skips an entry it can't read and
   shows the rest.
@@ -595,7 +597,7 @@ run, on 22 Dec 2026:
   enforced. That was true of its design, and it meant approving every update.
 - **One `read` for rows, badge, summary and showing**, not a call for each.
 - **Toggles later**, as nothing of Mike's uses them.
-- **A person merges directory listings**, until Mike decides otherwise. The council didn't say who merges.
+- **A person lets directory listings in**, until Mike decides otherwise. The council didn't say who does.
 - **A changed plugin keeps its approved version running.**
 
 ## Still to prove

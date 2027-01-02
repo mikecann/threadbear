@@ -6,9 +6,9 @@
 import crypto from 'node:crypto';
 import { readAtMost, TooBig } from './plugin-downloads.ts';
 import { filesProblem, MAX_FILES, notLimited, readListing, repoParts, type ListedFile, type Listing } from './plugin-listing.ts';
-import { manifestIgnored } from './plugin-manifest.ts';
+import { ignoredFields } from './plugin-manifest.ts';
 import { readPluginPage } from './plugin-page.ts';
-import { commandsOf, namesRepoFile, parsePluginUi, PLUGIN_NAMESPACE, shownLine, uiProblems } from './plugin-ui.ts';
+import { commandsOf, namesRepoFile, parsePluginUi, PLUGIN_NAMESPACE, shownLine, shownOrCut, uiProblems } from './plugin-ui.ts';
 
 const API = 'https://api.github.com';
 const RAW = 'https://raw.githubusercontent.com';
@@ -19,6 +19,7 @@ const AT_ONCE = 6;
 const FILES_MS = 5 * 60_000;
 /** The most of a file the runner reads from a plugin's folder (readPluginFile), its pictures among them. */
 const PLUGIN_FILE_MAX = 1024 * 1024;
+const IGNORED_SHOWN = 10;
 
 /** One question to GitHub, answered with at most `most` bytes, and given up on when `signal` says. The only way anything here reaches it. */
 export type Ask = (url: string, most: number, signal?: AbortSignal) => Promise<{ status: number; body: Buffer }>;
@@ -102,7 +103,7 @@ export async function repoOn(ask: Ask, repo: string): Promise<Repo> {
 }
 
 /** An entry in one of git's folders, as git has it. */
-type Item = { path: string; mode: string; sha: string; size: number };
+export type Item = { path: string; mode: string; sha: string; size: number };
 
 /** What's in one of a repo's folders, by git's id for it, or in all those in it too. */
 export async function treeOn(ask: Ask, repo: string, sha: string, deep = false): Promise<Item[]> {
@@ -115,7 +116,7 @@ export async function treeOn(ask: Ask, repo: string, sha: string, deep = false):
   });
 }
 
-const FOLDER = '040000';
+export const FOLDER = '040000';
 const isFile = (mode: string) => mode === '100644' || mode === '100755';
 
 // The top folder of a commit.
@@ -224,7 +225,10 @@ export async function pluginOn(ask: Ask, repo: Repo, place: Pick<Place, 'path' |
   };
   const ui = parsePluginUi(section, readFile);
   const problems = [...(ui.problem ? [ui.problem] : []), ...uiProblems(ui)];
-  const notes = manifestIgnored(manifest);
+  // In one line, as there can be hundreds, and the count first, as names can be long.
+  const ignored = ignoredFields(manifest);
+  const more = ignored.length - IGNORED_SHOWN;
+  const notes = ignored.length ? [`Nothing reads ${ignored.length === 1 ? 'this field' : `these ${ignored.length} fields`} in its plugin.json: ${ignored.slice(0, IGNORED_SHOWN).map((k) => JSON.stringify(shownOrCut(k, 40))).join(', ')}${more > 0 ? ` and ${more} more` : ''}.`] : [];
   for (const words of commandsOf(ui)) {
     const own = namesRepoFile(words, path);
     if (own) problems.push(`A command runs ${own}, one of the plugin's own files, which isn't supported yet.`);

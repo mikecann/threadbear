@@ -4,7 +4,8 @@
 // say it was. Words have other meanings ("trusted certificates"), so these are only
 // pointed out to whoever lets one in.
 import { LIST_REPO, type Listing } from './plugin-listing.ts';
-import { shownLine } from './plugin-ui.ts';
+import { VOUCHES } from './plugin-page.ts';
+import { shownOrCut } from './plugin-ui.ts';
 
 const TICKS = /[\u2705\u2611\u2713\u2714\u{1f5f8}\u{1f5f9}\u{1f6e1}\u{1f3c5}\u{1f396}\u{1f510}\u{1f512}\u{1f43b}\u{1f43e}]/u;
 
@@ -36,19 +37,26 @@ function nearly(a: string, b: string): boolean {
 /** What the person who lets a listing in should read first, in words for both them and whoever sent it. */
 export function vouching(p: Pick<Listing, 'by' | 'name' | 'title' | 'description' | 'page' | 'ui'>): string[] {
   const out: string[] = [];
-  const said: [string, string | undefined, boolean][] = [
-    ['Its title', p.title, true],
-    ['Its name', p.name, true],
-    ['Its description', p.description, false],
-    ['What its page says', p.page?.about, false],
-    ...p.ui.contributions.map((c): [string, string, boolean] => ['A title in it', c.title, false]),
+  const say = (what: string, odd: string[], how: string) => {
+    // One line for all there are of a kind, or a hundred of them hide the rest.
+    if (odd.length) out.push(`${what}, \u201c${shownOrCut(odd[0]!, 80)}\u201d, could ${how}.${odd.length > 1 ? ` So could ${odd.length - 1} more.` : ''}`);
+  };
+  const said: [string, (string | undefined)[], boolean][] = [
+    ['Its title', [p.title], true],
+    ['Its name', [p.name], true],
+    ['Its description', [p.description], false],
+    ['What its page says', [p.page?.about], false],
+    ['A title in it', p.ui.contributions.map((c) => c.title), false],
   ];
-  for (const [what, words, name] of said) {
-    if (!words) continue;
-    const seen = glance(words);
-    const odd = SAYS.test(seen) || BY_US.test(seen) || TICKS.test(words) || (name && seen.replace(/[^\p{L}\p{N}]/gu, '').includes(OURS));
-    if (odd) out.push(`${what} could read as Threadbear vouching for it, or having made it: \u201c${shownLine(words, 80) ?? ''}\u201d.`);
+  for (const [what, all, name] of said) {
+    say(what, all.filter((words) => words !== undefined).filter((words) => {
+      const seen = glance(words);
+      return SAYS.test(seen) || BY_US.test(seen) || TICKS.test(words) || (name && seen.replace(/[^\p{L}\p{N}]/gu, '').includes(OURS));
+    }), 'read as Threadbear vouching for it, or having made it');
   }
+  // Its page's own is refused. In a panel a tick may only say that something's done.
+  const icons = [...p.ui.contributions, ...(p.page?.use ?? []), ...(p.page?.sample ?? []), ...(p.page?.sample ?? []).flatMap((s) => s.items)].flatMap((x) => x.icon ?? []);
+  say('An icon in it', [...new Set(icons)].filter((icon) => VOUCHES.test(icon)), 'look like Threadbear vouching for it, or like one of its own marks');
   if (p.by.toLowerCase() !== MAKER.toLowerCase()) {
     const seen = glance(p.by);
     const plain = seen.replaceAll('-', '');

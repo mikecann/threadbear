@@ -9,10 +9,12 @@
 //     Whether a pull request can go in, for whoever sent it. 0: yes, and what the
 //     person who lets it in should look at. 1: there's something to put right. 3:
 //     GitHub couldn't be asked.
-//   node runner/scripts/plugin-list.ts accept <the pull request's number> [--yes <the commit it showed>]
+//   node runner/scripts/plugin-list.ts accept <the pull request's number> [--yes <what it said to say>]
 //     For the list's owner, on their own computer, with gh signed in. The same
-//     check, and all there is to decide on. Only --yes merges it, and only if
-//     that's still its commit. 0: shown, or merged. 1: it can't be. 3: GitHub couldn't be asked.
+//     check, and all there is to decide on. Only --yes does anything: it puts that
+//     file on main, if nothing has changed since it was shown, and closes the pull
+//     request. 0: shown, or done. 1: it can't go in. 3: GitHub couldn't be asked, or
+//     wouldn't close it.
 //   node runner/scripts/plugin-list.ts build <the list's folder> <the built folder> [look]
 //     Writes index.json and site.json in the built folder, and nothing in the
 //     list's. 0: done. 1: it couldn't, and wrote neither. 2: done, and something
@@ -22,12 +24,13 @@
 // GITHUB_TOKEN, if it's set, is only for asking GitHub more often.
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { atomicWriteFileSync } from '../src/fsutil.ts';
 import { acceptPull } from '../src/plugin-accept.ts';
 import { askGitHub } from '../src/plugin-github.ts';
 import { buildList, changeOf, checkChange, MADE, readListFolder } from '../src/plugin-list.ts';
 import { runGh } from '../src/plugin-submit.ts';
-import { shownLine } from '../src/plugin-ui.ts';
+import { shownOrCut } from '../src/plugin-ui.ts';
 
 // Where it can be seen on the pull request itself, without opening the log. Much
 // of a line can be a stranger's words, so it's cleaned and cut as the app does
@@ -35,7 +38,7 @@ import { shownLine } from '../src/plugin-ui.ts';
 const LINE_MAX = 500;
 const inActions = process.env.GITHUB_ACTIONS === 'true';
 const say = (how: 'error' | 'warning', line: string) => {
-  const plain = (shownLine(line, LINE_MAX) ?? '').replaceAll('##[', '## [');
+  const plain = shownOrCut(line, LINE_MAX).replaceAll('##[', '## [');
   console.log(inActions ? `::${how}::${plain.replaceAll('%', '%25')}` : `- ${plain}`);
 };
 
@@ -63,16 +66,16 @@ async function build(dir: string, built: string, look: boolean): Promise<number>
   return made.left.length ? 2 : 0;
 }
 
-function jobOf([what, one, two, three]: (string | undefined)[]): (() => Promise<number>) | undefined {
+function jobOf([what, one, two, three, ...more]: (string | undefined)[]): (() => Promise<number>) | undefined {
   if (what === 'check' && one && two && three) return () => check(one, two, three);
   if (what === 'build' && one && two && (!three || three === 'look')) return () => build(one, two, three === 'look');
-  if (what === 'accept' && /^[1-9]\d{0,8}$/.test(one ?? '') && (!two || two === '--yes')) return () => acceptPull(one!, two && (three ?? ''), { ask: askGitHub(), gh: runGh, say: console.log });
+  if (what === 'accept' && /^[1-9]\d{0,8}$/.test(one ?? '') && (!two || two === '--yes')) return () => acceptPull(one!, two && [three, ...more].join(' '), { ask: askGitHub(), gh: runGh, say: console.log, wait: sleep });
   return undefined;
 }
 
 const job = jobOf(process.argv.slice(2));
 if (!job) {
-  console.error("plugin-list.ts check <the list's folder> <the built folder> <the event's file>, plugin-list.ts build <the list's folder> <the built folder> [look], or plugin-list.ts accept <the pull request's number> [--yes <the commit it showed>]");
+  console.error("plugin-list.ts check <the list's folder> <the built folder> <the event's file>, plugin-list.ts build <the list's folder> <the built folder> [look], or plugin-list.ts accept <the pull request's number> [--yes <what it said to say>]");
   process.exitCode = 1;
 } else {
   process.exitCode = await job().catch((e: unknown) => {

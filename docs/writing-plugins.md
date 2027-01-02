@@ -447,9 +447,11 @@ to that.
 - It needs a `description`, and nothing left under To fix in `tb plugin check`. A `version` shows only
   if it's a plain one, such as `1.2.0` or `1.2.0-beta.1`.
 - Its tile, the page's own `icon`, can't be a tick, a shield, a padlock or one of Threadbear's own, as
-  in a list it would look like Threadbear vouching for it. Panels and rows can have any of them.
+  in a list it would look like Threadbear vouching for it. Panels and rows can have any of them, and
+  whoever lets it in is told.
 - A person looks at each one before it goes in. They're told if it's an organisation's repo or a fork,
-  and of words such as "official" or "verified", or Threadbear's name in its name or title.
+  and of words such as "official" or "verified", or Threadbear's name in its name or title. Once it's
+  in, its pull request is closed, not merged: a commit that links to it and credits you put it there.
 - It looks for what shouldn't be public: home folders, computer and disk names, account ids, keys,
   and email addresses but the one `plugin.json` gives for its author. It knows the shapes it knows,
   and can't see what a picture shows, so look through them too. `--anyway` is for when they've seen what it found and it's meant to be there.

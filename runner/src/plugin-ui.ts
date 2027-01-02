@@ -162,6 +162,13 @@ export function shownLine(v: unknown, max: number): string | undefined {
   return s ? cutWhole(s, max) : undefined;
 }
 
+const CUT_HERE = '… (cut here)';
+/** The same, for somebody who decides by it: cut, it says so. */
+export function shownOrCut(words: string, max: number): string {
+  const all = shownLine(words, Infinity) ?? '';
+  return all.length <= max ? all : `${cutWhole(all, max - CUT_HERE.length).trimEnd()}${CUT_HERE}`;
+}
+
 /** What a panel's script is called: it's how the runner knows which of a plugin's files to keep as they're hashed. */
 export const SCRIPT_RE = /\.m?js$/;
 

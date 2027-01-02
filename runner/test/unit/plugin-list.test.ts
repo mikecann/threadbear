@@ -233,12 +233,12 @@ test('nothing on a listing looks like Threadbear vouching for it', async () => {
     assert.match(v.person[0]!, /"version".*isn't shown.*"1\.2\.0"/, version);
   }
   for (const version of ['1', 'v2.1', '2027.1.2', '1.0.0-beta.1+5', '1.2.3+build.1', '1.2.3-exp.1', '1.2.3+sha.0a1b2c3', undefined]) assert.deepEqual(await verdict({ manifest: { version } }), { fix: [], person: [] }, String(version));
-  assert.match((await verdict({ manifest: { colour: 'x' } })).person.join(), /unknown field "colour"/);
+  assert.match((await verdict({ manifest: { colour: 'x' } })).person.join(), /Nothing reads this field.*"colour"/);
   const ui = (icon: string) => ({ reach: { git: true }, contributions: [{ id: 'weight', kind: 'panel', title: 'Page weight', icon, read: { script: `${NS}/weight.js` } }] });
-  // Its tile is beside its name. Anywhere else a tick is a test that passed, and a lock a page that's private.
+  // Its tile is beside its name. Anywhere else a tick can be a test that passed, so that's only said.
   for (const icon of ['checkmark.circle', 'lock', 'person.fill.checkmark', 'bear.plus', 'pawprint.fill', 'threadbear.files', 'task.done']) {
     assert.match((await verdict({ page: { icon } })).fix.join(), /icon can't be a tick/, icon);
-    assert.deepEqual(await verdict({ ui: ui(icon), page: { use: [{ icon, text: 'Open it' }], sample: { weight: { items: [{ title: 'x', icon }] } } } }), { fix: [], person: [] }, icon);
+    for (const o of [{ ui: ui(icon) }, { page: { use: [{ icon, text: 'Open it' }] } }, { page: { sample: { weight: { items: [{ title: 'x', icon }] } } } }]) assert.deepEqual(await verdict(o), { fix: [], person: [`An icon in it, “${icon}”, could look like Threadbear vouching for it, or like one of its own marks.`] });
   }
   const made = await build(list({ [AT]: listing() }), of({ ui: ui('checkmark.circle'), manifest: { version: 'Official' }, page: { sample: { weight: { items: [{ title: 'x', icon: 'lock' }] } } } }));
   const [p] = made.listed;
@@ -251,7 +251,7 @@ test('nothing on a listing looks like Threadbear vouching for it', async () => {
   }
   // What it's called goes in its address and what's installed, whatever title it has.
   const named = new FakeGitHub({ 'Ann-Labs/x': { id: 5, owner: { id: 12 }, commits: { [A]: { files: pluginFiles({ name: 'threadbear-verified' }) } } } });
-  assert.match((await check(change({ repo: 'Ann-Labs/x', commit: A }, { path: 'plugins/ann-labs/threadbear-verified.json' }), named)).person.join(), /^Its name could read/);
+  assert.match((await check(change({ repo: 'Ann-Labs/x', commit: A }, { path: 'plugins/ann-labs/threadbear-verified.json' }), named)).person.join(), /^Its name, “threadbear-verified”, could read/);
   for (const o of [ext('Page weight'), { manifest: { description: 'An unofficial client for Acme, in Threadbear' } }, { manifest: { description: 'Shows Threadbear which pages are heavy' } }]) assert.deepEqual(await verdict(o), { fix: [], person: [] }, JSON.stringify(o));
   for (const [owner, odd] of [['threadbear-official', true], ['thread-bear', true], ['mlkecann', true], ['ThreadBearr', true], ['trusted-tools', true], ['mikecannon', false], ['ann-labs', false]] as const) {
     const gh = new FakeGitHub({ [`${owner}/x`]: { id: 5, owner: { id: 12 }, commits: { [A]: { files: pluginFiles() } } } });
@@ -614,7 +614,7 @@ test('what it can reach is never cut without saying so, and two that differ neve
 test('a pull request is read from the very commits GitHub says it has, as data', async () => {
   const base = { 'README.md': 'x', 'plugins/bob/tool.json': '{}' };
   const body = JSON.stringify(listing());
-  const gh = github(undefined, { 'mikecann/threadbear-plugins': { id: 1, owner: { id: 2 }, commits: { [B]: { files: base }, [C]: { files: { ...base, [AT]: body } }, [A]: { files: { ...base, [AT]: { mode: '120000', body: '/etc/passwd' } } } } } });
+  const gh = github(undefined, { 'mikecann/threadbear-plugins': { id: 1, owner: { id: 2 }, commits: { [B]: { files: base }, [C]: { files: { ...base, [AT]: body } }, [A]: { files: { ...base, [AT]: { mode: '120000', body: '/etc/passwd' } } }, [D]: { files: { ...base, [AT]: Buffer.from(JSON.stringify(listing({ withdrawn: '\xff' })), 'latin1') } } } } });
   const event = (head: string, changed_files = 1) => ({ repository: { full_name: 'mikecann/threadbear-plugins' }, pull_request: { number: 7, title: '$(touch x)', changed_files, user: ANN, base: { sha: B }, head: { sha: head, ref: '`x`' } } });
   const read = await changeOf(event(C), gh.ask);
   assert.deepEqual(read, change());
@@ -622,6 +622,8 @@ test('a pull request is read from the very commits GitHub says it has, as data',
   assert.ok(gh.asked.slice(1).every((u) => u.includes(C)), "at the event's own commit, whatever has been pushed since");
   assert.deepEqual(await check(read, gh), { fix: [], person: [] });
   assert.equal((await changeOf(event(A), gh.ask)).files[0]!.text, undefined);
+  // What goes in is its words, so they have to be all there is of it.
+  assert.match((await check(await changeOf(event(D), gh.ask), gh)).fix.join(), /plain text/);
   // A name it had before is one it changes too, and what GitHub left out isn't forgotten.
   const list = gh.repos['mikecann/threadbear-plugins']!.commits;
   list[D] = { files: { 'plugins/bob/tool.json': '{}', 'notes.md': 'x' }, was: { 'notes.md': 'README.md' } };
@@ -663,41 +665,89 @@ test('whatever a stranger wrote is printed clean and short', () => {
 
 const LIST = 'mikecann/threadbear-plugins';
 const MAIN = '1'.repeat(40), HEAD = 'e'.repeat(40);
+const blob = (text: string) => crypto.createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex');
 
-/** The list as GitHub has it, with what's merged and what's built, and pull request 7 to it. */
-function pull(o: { file?: object; also?: Record<string, string>; merged?: Record<string, unknown>; built?: string; pr?: object; github?: FakeGitHub } = {}) {
+/**
+ * The list as GitHub has it, with what's merged and what's built, and pull
+ * request 7 to it. What's sent to it is done, as GitHub would, unless `t` says not.
+ */
+function pull(o: { file?: unknown; also?: FakeCommit['files']; merged?: Record<string, unknown>; /** What main had when it was started, if it's had more since. */ start?: Record<string, unknown>; built?: string; pr?: object; github?: FakeGitHub } = {}) {
   const gh = o.github ?? github();
-  const text = (files: Record<string, unknown>) => Object.fromEntries(Object.entries(files).map(([at, body]) => [at, JSON.stringify(body)]));
-  const main = text({ 'plugins/mikecann/storybook.json': {}, ...o.merged });
-  gh.repos[LIST] = { id: 1, owner: { id: 2 }, commits: { main: { files: text({ 'blocked.json': { blocked: [] } }) }, [MAIN]: { files: main }, [HEAD]: { files: { ...main, ...text({ [AT]: o.file ?? listing() }), ...o.also } }, ...(o.built ? { built: { files: { 'index.json': o.built } } } : {}) } };
-  const pr = { state: 'open', base: { ref: 'main', sha: '0'.repeat(40) }, head: { sha: HEAD }, user: ANN, changed_files: 1 + Object.keys(o.also ?? {}).length, ...o.pr };
-  const wrote: [string, string, unknown][] = [];
+  const words = (body: unknown) => (typeof body === 'string' ? body : JSON.stringify(body));
+  const text = (files: Record<string, unknown>) => Object.fromEntries(Object.entries(files).map(([at, body]) => [at, words(body)]));
+  const onMain = (files?: Record<string, unknown>): FakeCommit['files'] => text({ 'plugins/mikecann/storybook.json': {}, ...files });
+  const START = '0'.repeat(40);
+  const from = onMain(o.start ?? o.merged);
+  const file = o.file ?? listing();
+  const commits: Record<string, FakeCommit> = { main: { files: text({ 'blocked.json': { blocked: [] } }) }, [START]: { files: from }, [MAIN]: { files: onMain(o.merged) }, [HEAD]: { start: START, files: { ...from, [AT]: typeof file === 'object' && 'mode' in file ? (file as { mode: string }) : words(file), ...o.also } }, ...(o.built ? { built: { files: { 'index.json': o.built } } } : {}) };
+  gh.repos[LIST] = { id: 1, owner: { id: 2 }, commits };
+  const pr = { state: 'open', base: { ref: 'main', sha: START }, head: { sha: HEAD }, user: ANN, changed_files: 1 + Object.keys(o.also ?? {}).length, ...o.pr };
+  const no = (why: string) => ({ ok: false, out: '', err: `gh: ${why}` });
+  const yes = (said: object) => ({ ok: true, out: JSON.stringify(said), err: '' });
   const said: string[] = [];
-  const t = { gh, wrote, merge: { ok: true, out: '{"merged":true}', err: '' }, renamed: undefined as [string, string] | undefined };
+  let main = MAIN;
+  const t = {
+    gh,
+    pr,
+    wrote: [] as [string, string, Record<string, unknown>][],
+    renamed: undefined as [string, string] | undefined,
+    /** Done just before it's told of a change. */
+    first: () => {},
+    /** What it says to one, in place of doing it. */
+    refuse: {} as Record<string, string>,
+    /** What it keeps, in place of what it was given. */
+    swap: undefined as string | undefined,
+    /** What main has at the listing's place. */
+    there: () => commits[main]!.files[AT],
+    /** Somebody else puts something on main. */
+    push: (files: Record<string, unknown>) => {
+      const next = String(Object.keys(commits).length).repeat(40).slice(0, 40);
+      commits[next] = { files: { ...commits[main]!.files, ...text(files) } };
+      main = next;
+      return next;
+    },
+  };
+  const change = (method: string, at: string, body: Record<string, unknown>) => {
+    t.first();
+    t.wrote.push([method, at, body]);
+    if (t.refuse[method]) return no(t.refuse[method]);
+    if (method === 'PATCH') return (pr.state = String(body.state)), yes(pr);
+    const now = t.there();
+    if (body.sha !== (now === undefined ? undefined : blob(now as string))) return no(now === undefined || body.sha ? `${AT} does not match ${String(body.sha)} (HTTP 409)` : 'Invalid request. "sha" wasn\'t supplied. (HTTP 422)');
+    return yes({ commit: { sha: t.push({ [AT]: t.swap ?? Buffer.from(String(body.content), 'base64').toString('utf8') }) } });
+  };
   const asks: Gh = async (args, input) => {
     const [method, at] = [args[4]!, args[5]!];
-    if (method !== 'GET') return wrote.push([method, at, JSON.parse(input!)]), t.merge;
-    if (at === `repos/${LIST}/pulls/7`) return { ok: true, out: JSON.stringify(pr), err: '' };
-    if (at === `repos/${LIST}/git/ref/heads/main`) return { ok: true, out: JSON.stringify({ object: { sha: MAIN } }), err: '' };
+    if (method !== 'GET') return change(method, at, JSON.parse(input!) as Record<string, unknown>);
+    if (at === `repos/${LIST}/pulls/7`) return yes(pr);
+    if (at === `repos/${LIST}/git/ref/heads/main`) return yes({ object: { sha: main } });
     // gh goes on to where a repo has moved to, and says nothing of it.
     const { status, body } = await gh.ask(`https://api.github.com/${t.renamed ? at.replace(...t.renamed) : at}`, 1e7);
-    return status === 200 ? { ok: true, out: body.toString('utf8'), err: '' } : { ok: false, out: '', err: `gh: No (HTTP ${status})` };
+    return status === 200 ? { ok: true, out: body.toString('utf8'), err: '' } : no(`No (HTTP ${status})`);
   };
   const accept = async (yes?: string) => {
     said.length = 0;
-    const code = await acceptPull('7', yes, { ask: gh.ask, gh: asks, say: (line) => void said.push(line) });
+    const code = await acceptPull('7', yes, { ask: gh.ask, gh: asks, say: (line) => void said.push(line), wait: async () => {} });
     return { code, out: said.join('\n') };
   };
-  return Object.assign(t, { accept });
+  /** What it says to run, having shown it. */
+  const asked = async () => /accept 7 --yes (.+)$/m.exec((await accept()).out)?.[1];
+  return Object.assign(t, { accept, asked });
 }
 
-test('the owner sees whose it is, what it does and says, and only a yes to that very commit merges it', async () => {
-  const t = pull();
+const CREDIT = '\n\nCo-authored-by: Ann-Labs <12+Ann-Labs@users.noreply.github.com>';
+const CONTENTS = `repos/${LIST}/contents/${AT}`;
+const CLOSED = ['PATCH', `repos/${LIST}/pulls/7`, { state: 'closed' }];
+const base64 = (text: string) => Buffer.from(text).toString('base64');
+
+test('the owner sees whose it is, what it does and says, and a yes to that puts that very file on main and closes the pull request', async () => {
+  // However it's spaced, it's those bytes.
+  const file = `${JSON.stringify(listing(), null, 3)}\n\n`;
+  const t = pull({ file });
   const shown = await t.accept();
   assert.equal(shown.code, 0, shown.out);
-  for (const r of [/Ann-Labs/, /github\.com\/Ann-Labs\/page-weight/, /Page weight/, /How heavy each page is/, /Weighs each page after a build/, /A panel in a thread/, /Reads git branches/, new RegExp(`/tree/${A}`), /threadbear-plugins\/pull\/7/, /new on the list/, /Nothing has been merged/, new RegExp(`accept 7 --yes ${HEAD}`)]) assert.match(shown.out, r);
+  for (const r of [/Ann-Labs/, /github\.com\/Ann-Labs\/page-weight/, /Page weight/, /How heavy each page is/, /Weighs each page after a build/, /A panel in a thread/, /Reads git branches/, new RegExp(`/tree/${A}`), /threadbear-plugins\/pull\/7/, /new on the list/, /Nothing has been put on the list/, new RegExp(`accept 7 --yes ${HEAD}$`, 'm')]) assert.match(shown.out, r);
   assert.ok(t.gh.asked.every((u) => !u.startsWith('https://api.github.com/') || !u.includes('undefined')));
-  assert.deepEqual(t.wrote, []);
   // Anything sent since is another commit, which nobody has looked at.
   for (const other of ['f'.repeat(40), '', 'e']) {
     const no = await t.accept(other);
@@ -705,21 +755,39 @@ test('the owner sees whose it is, what it does and says, and only a yes to that 
     assert.match(no.out, other ? /You said yes to .*and it's at e{8} now/ : /which commit you looked at/);
   }
   assert.deepEqual(t.wrote, []);
-  assert.equal((await t.accept(HEAD)).code, 0);
-  assert.deepEqual(t.wrote, [['PUT', `repos/${LIST}/pulls/7/merge`, { sha: HEAD, merge_method: 'squash' }]]);
-  t.merge = { ok: false, out: '', err: 'gh: Head branch was modified. Review and try the merge again. (HTTP 409)' };
-  const late = await t.accept(HEAD);
-  assert.equal(late.code, 1);
-  assert.match(late.out, /Head branch was modified/);
+
+  const done = await t.accept(HEAD);
+  assert.equal(done.code, 0, done.out);
+  // Nothing in it is the sender's words, which could stop the build: only their number and name.
+  assert.deepEqual(t.wrote, [['PUT', CONTENTS, { message: `Add ann-labs/page-weight (#7)${CREDIT}`, content: base64(file), branch: 'main' }], CLOSED]);
+  assert.equal(t.there(), file);
+  assert.match(done.out, /It's on main.*\/commit\/[0-9a-f]{40}/);
+  assert.match(done.out, /Pull request 7 is closed/);
 });
 
-test('one that fails the check is never merged, whoever says yes', async () => {
+test('who sent it is only credited by a name GitHub could have given', async () => {
+  for (const user of [{ id: 12, login: 'Ann-Labs>\n\nskip-checks: true' }, { id: 12, login: 'Ann [skip ci]' }]) {
+    const t = pull({ pr: { user } });
+    const r = await t.accept(HEAD);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(t.wrote[0]![2].message, 'Add ann-labs/page-weight (#7)');
+  }
+});
+
+test('one that fails the check never goes in, whoever says yes', async () => {
+  const wrong = { 'plugins/ann-labs/Page-Weight.json': listing() };
   const cases: [ReturnType<typeof pull>, RegExp][] = [
     [pull({ also: { 'README.md': 'x' } }), /one listing file and nothing else/],
     [pull({ pr: { user: { id: 13, login: 'bob' } } }), /belongs to Ann-Labs.*bob/],
     [pull({ github: github({ [A]: { files: pluginFiles({ manifest: { description: undefined } }) } }) }), /"description"/],
     [pull({ pr: { state: 'closed' } }), /isn't open/],
     [pull({ pr: { base: { ref: 'built', sha: MAIN } } }), /to main/],
+    [pull({ file: { mode: '120000', body: JSON.stringify(listing()) } }), /ordinary file/],
+    [pull({ file: { mode: '100755', body: JSON.stringify(listing()) } }), /ordinary file/],
+    // In other capitals it's the same file on a Mac, and another to GitHub.
+    [pull({ merged: wrong }), /Page-Weight\.json.*capitals/],
+    [pull({ start: wrong }), /Page-Weight\.json.*capitals/],
+    [pull({ merged: { 'plugins/Ann-Labs/page-weight.json': listing() } }), /Ann-Labs\/page-weight\.json.*capitals/],
   ];
   const moved = pull({ github: new FakeGitHub({ 'Ann-Labs/new-name': { id: 81, owner: { id: 12 }, commits: { [A]: { files: pluginFiles() } } } }) });
   moved.renamed = ['Ann-Labs/page-weight', 'Ann-Labs/new-name'];
@@ -735,24 +803,153 @@ test('one that fails the check is never merged, whoever says yes', async () => {
   assert.deepEqual(down.wrote, []);
 });
 
-test('of a newer version it says what changed, and of any what to look at', async () => {
+test('a newer version says what it changes of what main has now, and goes in only over that', async () => {
   const ui = { reach: { git: true, run: { sizes: ['npm', 'run', 'sizes'] } }, contributions: [{ id: 'weight', kind: 'panel', title: 'Page weight', read: { script: `${NS}/weight.js` } }] };
   const gh = github({ [A]: { files: pluginFiles({ more: { 'old.txt': 'x' } }) }, [B]: { files: pluginFiles({ ui, manifest: { description: 'The official\u202e way' }, more: { 'new.txt': 'x' } }) } });
   const { index } = await build(list({ [AT]: listing() }), gh);
   gh.repos['Ann-Labs/page-weight']!.fork = 'bob/page-weight';
-  const t = pull({ file: listing({ commit: B }), merged: { [AT]: listing() }, built: index, github: gh });
+  const was = JSON.stringify(listing()), file = JSON.stringify(listing({ commit: B }));
+  const t = pull({ file, merged: { [AT]: was }, built: index, github: gh });
   const { code, out } = await t.accept();
   assert.equal(code, 0, out);
-  for (const r of [/newer version/, /a fork of github\.com\/bob\/page-weight/, new RegExp(`/compare/${A}\\.\\.\\.${B}`), /new\.txt \(new\)/, /old\.txt \(gone\)/, /ui\.json \(changed\)/, /New:.*npm run sizes/s, /could read as Threadbear vouching/]) assert.match(out, r);
+  for (const r of [/another version/, /a fork of github\.com\/bob\/page-weight/, new RegExp(`commit: “${A}”, and now “${B}”`), new RegExp(`/compare/${A}\\.\\.\\.${B}`), /new\.txt \(new\)/, /old\.txt \(gone\)/, /ui\.json \(changed\)/, /New:.*npm run sizes/s, /could read as Threadbear vouching/]) assert.match(out, r);
   assert.doesNotMatch(out, /weight\.js \(/, 'and nothing of what is as it was');
   assert.doesNotMatch(out, /\u202e/);
 
+  // The yes is to what it's instead of, too.
+  const yes = await t.asked();
+  assert.equal(yes, `${HEAD} ${blob(was)}`);
+  const half = await t.accept(HEAD);
+  assert.equal(half.code, 1);
+  assert.match(half.out, /main has there has changed since/);
+  assert.deepEqual(t.wrote, []);
+  assert.equal((await t.accept(yes)).code, 0);
+  assert.deepEqual(t.wrote, [['PUT', CONTENTS, { message: `Update ann-labs/page-weight (#7)${CREDIT}`, content: base64(file), branch: 'main', sha: blob(was) }], CLOSED]);
+
   // Off the list, its repo gone or not.
   delete gh.repos['Ann-Labs/page-weight'];
-  const off = pull({ file: listing({ withdrawn: 'It no longer works' }), merged: { [AT]: listing() }, built: index, github: gh });
+  const gone = JSON.stringify(listing({ withdrawn: 'It no longer works' }));
+  const off = pull({ file: gone, merged: { [AT]: was }, built: index, github: gh });
   const shown = await off.accept();
   assert.equal(shown.code, 0, shown.out);
   assert.match(shown.out, /Takes ann-labs\/page-weight off the list.*It no longer works/);
-  assert.equal((await off.accept(HEAD)).code, 0);
-  assert.equal(off.wrote.length, 1);
+  assert.equal((await off.accept(await off.asked())).code, 0);
+  assert.deepEqual(off.wrote, [['PUT', CONTENTS, { message: `Take ann-labs/page-weight off (#7)${CREDIT}`, content: base64(gone), branch: 'main', sha: blob(was) }], CLOSED]);
+});
+
+test('what main has changed to since it was shown is never written over', async () => {
+  const gh = () => github({ [A]: { files: pluginFiles() }, [B]: { files: pluginFiles() } });
+  const other = JSON.stringify(listing({ commit: B }));
+  // New when it was shown, and there by the time of the yes, or only by the time it's written.
+  const made = pull({ github: gh() });
+  const yes = await made.asked();
+  made.push({ [AT]: other });
+  const no = await made.accept(yes);
+  assert.equal(no.code, 1);
+  assert.match(no.out, /main has there has changed since/);
+  assert.deepEqual(made.wrote, []);
+  for (const merged of [{}, { [AT]: listing() }]) {
+    const t = pull({ file: listing({ path: 'plugin' }), merged, github: github({ [A]: { files: { ...pluginFiles(), ...inFolder('plugin', pluginFiles()) } } }) });
+    const yes = await t.asked();
+    t.first = () => void t.push({ [AT]: other });
+    const late = await t.accept(yes);
+    assert.equal(late.code, 1);
+    assert.match(late.out, /GitHub didn't take it.*HTTP 4(09|22)/);
+    assert.equal(t.wrote.length, 1, "and the pull request isn't closed");
+    assert.equal(t.there(), other);
+  }
+});
+
+test('two changes to one file that each look right never come to a third nobody was shown', async () => {
+  const gh = github({ [A]: { files: { ...inFolder('a', pluginFiles()), ...inFolder('b', pluginFiles()) } }, [B]: { files: { ...inFolder('a', pluginFiles()), ...inFolder('b', pluginFiles({ ui: { reach: { run: { bad: ['make', 'bad'] } }, contributions: [{ id: 'weight', kind: 'panel', title: 'Page weight', read: { script: `${NS}/weight.js` } }] } })) } } });
+  // The folder was changed by one that's in by now, and the commit by this, from before that.
+  const file = JSON.stringify(listing({ path: 'a', commit: B }));
+  const t = pull({ start: { [AT]: listing({ path: 'a' }) }, merged: { [AT]: listing({ path: 'b' }) }, file, github: gh });
+  const { code, out } = await t.accept();
+  assert.equal(code, 0, out);
+  assert.match(out, /path: “b”, and now “a”/);
+  assert.match(out, new RegExp(`commit: “${A}”, and now “${B}”`));
+  assert.equal((await t.accept(await t.asked())).code, 0);
+  assert.equal(t.there(), file);
+});
+
+test('wherever the pull request is pointed once it has been looked at, only main is written to', async () => {
+  const t = pull();
+  const yes = await t.asked();
+  t.first = () => void (t.pr.base = { ref: 'built', sha: MAIN });
+  assert.equal((await t.accept(yes)).code, 0);
+  assert.deepEqual(t.wrote.map(([method, at, body]) => [method, at, body.branch]), [['PUT', CONTENTS, 'main'], ['PATCH', `repos/${LIST}/pulls/7`, undefined]]);
+  // By the time of the yes, it's one for somewhere else.
+  const before = pull({ pr: { base: { ref: 'built', sha: MAIN } } });
+  assert.match((await before.accept(yes)).out, /to main/);
+  assert.deepEqual(before.wrote, []);
+});
+
+test("one that's in already is only closed, and it says when what's on main isn't what was shown", async () => {
+  const t = pull();
+  t.refuse = { PATCH: 'Resource not accessible (HTTP 403)' };
+  const open = await t.accept(HEAD);
+  assert.equal(open.code, 3, open.out);
+  assert.match(open.out, /It's on main/);
+  assert.match(open.out, /still open.*HTTP 403/);
+  t.wrote = [];
+  t.refuse = {};
+  // Whatever has come of its repo since.
+  delete t.gh.repos['Ann-Labs/page-weight'];
+  const shown = await t.accept();
+  assert.equal(shown.code, 0);
+  assert.match(shown.out, /It's in already/);
+  assert.deepEqual(t.wrote, []);
+  assert.equal((await t.accept('f'.repeat(40))).code, 1);
+  const again = await t.accept(HEAD);
+  assert.equal(again.code, 0, again.out);
+  assert.deepEqual(t.wrote, [CLOSED]);
+
+  const odd = pull();
+  odd.swap = JSON.stringify(listing({ commit: B }));
+  const r = await odd.accept(HEAD);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /isn't the file you were shown/);
+  assert.equal(odd.wrote.length, 1, "and the pull request isn't closed");
+});
+
+test('what there is to decide on comes first and whole, or says it was cut', async () => {
+  const many = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`x${i}`, 1]));
+  const deep = Array.from({ length: 4 }, () => 'é'.repeat(45)).join('/');
+  const contributions = [
+    ...Array.from({ length: 4 }, (_, i) => ({ id: `t${i}`, kind: 'panel', title: `Official ${i}`, icon: i ? 'checkmark.seal' : 'gauge', read: { script: `${NS}/weight.js` } })),
+    { id: 'all', kind: 'panel', title: 'Everywhere', scope: 'app', needs: ['panel.app'], read: { script: `${NS}/weight.js` } },
+  ];
+  const files = pluginFiles({ manifest: many, ui: { contributions }, page: { about: 'x', use: [{ text: 'Look', icon: 'bear.plus' }], sample: { t0: { items: [{ title: 'A', icon: 'lock.fill' }] } } } });
+  const t = pull({ file: listing({ path: deep }), github: github({ [A]: { files: inFolder(deep, files) } }) });
+  const { code, out } = await t.accept();
+  assert.equal(code, 0, out);
+  const line = (r: RegExp) => out.split('\n').filter((l) => r.test(l));
+  // All the fields nothing reads are one line, and so is every warning there are several of.
+  assert.equal(line(/x0/).length, 1);
+  assert.match(out, /"x0".*"x9" and 290 more/);
+  assert.equal(line(/“Official 0”.*3 more/).length, 1);
+  assert.equal(line(/An icon in it.*“checkmark\.seal”.*2 more/).length, 1);
+  assert.ok(out.indexOf('What it can reach') < out.indexOf('Look at this:'));
+  assert.ok(out.indexOf('Look at this:') < out.indexOf('x0'));
+  // It's in no thread, which is a thing it can do.
+  assert.match(out, /What it can reach\n {2}Shows “Everywhere” on the right of every thread/);
+  // Its link is whole, however long, and what isn't says so.
+  assert.match(out, new RegExp(`/tree/${A}/${encodeURIComponent('é'.repeat(45))}.*${encodeURIComponent('é'.repeat(45))}$`, 'm'));
+
+  // A name or a warning that isn't all there says so, with how many there are before that.
+  const odd = pull({ github: github({ [A]: { files: pluginFiles({ manifest: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`${i}${'"'.repeat(60)}`, 1])) }) } }) });
+  const [, cut] = /^ {2}(Nothing reads these 30 fields .*)$/m.exec((await odd.accept()).out) ?? [];
+  assert.match(cut!, /"0.*… \(cut here\)", "1.*… \(cut here\)$/);
+  assert.ok(cut!.length <= 500);
+});
+
+test("an icon inside it that vouches is said of each version that has one", async () => {
+  const ui = (icon: string) => ({ reach: { git: true }, contributions: [{ id: 'weight', kind: 'panel', title: 'Page weight', icon, read: { script: `${NS}/weight.js` } }] });
+  const gh = github({ [A]: { files: pluginFiles({ ui: ui('gauge') }) }, [B]: { files: pluginFiles({ ui: ui('threadbear.mark') }) } });
+  assert.deepEqual(await check(change(), gh), { fix: [], person: [] });
+  const { fix, person } = await check(change(listing({ commit: B })), gh, list({ [AT]: listing() }));
+  assert.deepEqual(fix, []);
+  assert.equal(person.length, 1);
+  assert.match(person[0]!, /An icon in it.*“threadbear\.mark”/);
 });

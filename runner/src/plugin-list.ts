@@ -33,8 +33,8 @@ function isObject(v: unknown): v is Record<string, unknown> {
 }
 
 // What a listing's file says, or what's wrong with it.
-function readListingFile(text: string | undefined): ListingFile | string {
-  if (text === undefined || text.length > LISTING_MAX) return `It isn't a file of at most ${LISTING_MAX / 1024} KB.`;
+export function readListingFile(text: string | undefined): ListingFile | string {
+  if (text === undefined || text.length > LISTING_MAX) return `It isn't a file of plain text (UTF-8) of at most ${LISTING_MAX / 1024} KB.`;
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -131,8 +131,10 @@ export async function changeOf(event: unknown, ask: Ask): Promise<Change> {
   for (const f of changed) {
     // Any more than one is refused by name alone, and so is a name that's no listing's.
     const item = changed.length === 1 && f.from === undefined && f.status !== 'removed' && LISTING_AT.test(f.path) ? await itemOn(ask, repo, to, f.path) : undefined;
-    const small = item?.mode === '100644' && item.size <= LISTING_MAX;
-    files.push({ ...f, ...(item ? { mode: item.mode } : {}), ...(small ? { text: (await fileOn(ask, repo, to, f.path, item)).toString('utf8') } : {}) });
+    const bytes = item?.mode === '100644' && item.size <= LISTING_MAX ? await fileOn(ask, repo, to, f.path, item) : undefined;
+    const text = bytes?.toString('utf8');
+    // Only words that are the very bytes, as those are what goes in.
+    files.push({ ...f, ...(item ? { mode: item.mode } : {}), ...(text !== undefined && Buffer.from(text).equals(bytes!) ? { text } : {}) });
   }
   return { author: { id: author.id as number, login: shownLine(author.login, 40) ?? '?' }, of: pr.changed_files as number, files };
 }
@@ -465,11 +467,11 @@ function addsLine(c: PluginContribution): string | undefined {
 
 /**
  * What the app lists before you turn one on (reachOf): every one of those, but
- * the two that only say where it shows, which `adds` has. Two that aren't the
- * same there never look it here, and one that's cut says so.
+ * without `places` not the two that only say where it shows, which `adds` has.
+ * Two that aren't the same there never look it here, and one that's cut says so.
  */
-export function reachLines(all: readonly PluginReach[]): string[] {
-  const shown = new Map(all.filter((r) => r.kind !== 'section' && r.kind !== 'appPanel').map((r) => [`${r.text}\n${r.code ?? ''}`, r]));
+export function reachLines(all: readonly PluginReach[], places = false): string[] {
+  const shown = new Map(all.filter((r) => places || (r.kind !== 'section' && r.kind !== 'appPanel')).map((r) => [`${r.text}\n${r.code ?? ''}`, r]));
   const times = new Map<string, number>();
   const short = (r: PluginReach) => shortLine(r) ?? wholeLine(r);
   for (const r of shown.values()) times.set(short(r), (times.get(short(r)) ?? 0) + 1);
@@ -504,7 +506,7 @@ function shortLine(r: PluginReach): string | undefined {
 // The app's own words, which there come after "It can": "Show links to", "Talk to this site by itself, and send it".
 function wholeLine(r: PluginReach): string {
   const text = r.text
-    .replace(/^(Run|Read|See|Show|Talk|Send|Open|Ask|Start)\b/, '$1s')
+    .replace(/^(Add|Run|Read|See|Show|Talk|Send|Open|Ask|Start)\b/, '$1s')
     .replace(/^Reads and change\b/, 'Reads and changes')
     // Not in a name of its author's, which is in quotes.
     .replace(/“[^”]*”|, and (send|tell|leave)\b/g, (all: string, verb?: string) => (verb ? `, and ${verb}s` : all));

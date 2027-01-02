@@ -31,7 +31,8 @@ export function manifestProblem(manifest: Record<string, unknown>): string | und
 
 /** What's ignored in it: fields it can't have (§5.2), and extensions that aren't any (§8.1). */
 export function manifestIgnored(manifest: Record<string, unknown>): string[] {
-  const out = Object.keys(manifest).filter((k) => !KEYS.has(k)).map((k) => `plugin.json: ignored unknown field "${k}"`);
-  if (manifest.extensions !== undefined && !isPlainObject(manifest.extensions)) out.push('plugin.json: ignored non-object extensions field');
-  return out;
+  return ignoredFields(manifest).map((k) => (k === 'extensions' ? 'plugin.json: ignored non-object extensions field' : `plugin.json: ignored unknown field "${k}"`));
 }
+
+/** The names of those. */
+export const ignoredFields = (manifest: Record<string, unknown>): string[] => Object.keys(manifest).filter((k) => !KEYS.has(k) || (k === 'extensions' && !isPlainObject(manifest[k])));

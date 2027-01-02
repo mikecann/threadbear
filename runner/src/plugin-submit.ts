@@ -221,7 +221,7 @@ export async function theList(ask: Ask, how?: { every: boolean }): Promise<{ the
 
 type Account = { id: number; login: string };
 
-type Method = 'GET' | 'POST' | 'PUT';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
 
 /** One question or change to GitHub, as whoever gh is signed in as: what it said, or its number for why not (0 for none) and the words. */
 export async function api(gh: Gh, method: Method, at: string, body?: object): Promise<{ said: Record<string, unknown> } | { status: number; why: string }> {
@@ -301,7 +301,7 @@ async function send({ gh, wait }: SubmitDeps, login: string, place: Place, p: Li
   }
   await must('take the listing', 'PUT', `repos/${to}/${file}`, { message: pull.title, content: Buffer.from(text).toString('base64'), branch, ...('said' in was ? { sha: was.said.sha } : {}) });
   const made = await must('open the pull request', 'POST', `repos/${LIST_REPO}/pulls`, { ...pull, head: `${login}:${branch}`, base: 'main' });
-  return `Sent: ${String(made.html_url)}\nIts checks say there if anything needs putting right.`;
+  return `Sent: ${String(made.html_url)}\nIts checks say there if anything needs putting right. Once your plugin is on the list, this pull request is closed, not merged.`;
 }
 
 // However it's spaced: somebody could have sent the same by hand.

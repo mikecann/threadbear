@@ -9,7 +9,7 @@ const gitBlob = (b: Buffer) => sha1(Buffer.concat([Buffer.from(`blob ${b.length}
 
 /** A file's own bytes, or an entry of another mode: a program, a link, another repo. */
 type FakeFile = string | Buffer | { mode: string; body?: string };
-export type FakeCommit = { files: Record<string, FakeFile>; /** Only in a fork, or on another branch. */ off?: boolean; /** What a file was called before: new name, old name. */ was?: Record<string, string> };
+export type FakeCommit = { files: Record<string, FakeFile>; /** Only in a fork, or on another branch. */ off?: boolean; /** What a file was called before: new name, old name. */ was?: Record<string, string>; /** The commit its branch started at, which is what GitHub compares it with, wherever main is now. */ start?: string };
 export type FakeRepo = { id: number; owner: { id: number; type?: 'User' | 'Organization' }; main?: string; private?: boolean; /** What it's a fork of. */ fork?: string; commits: Record<string, FakeCommit> };
 
 export class FakeGitHub {
@@ -76,9 +76,9 @@ export class FakeGitHub {
   // From a commit to main, or a pull request's: every file that isn't the same in both.
   private compare(repo: FakeRepo, which: string, main: string): unknown {
     const [from, to] = which.split('...');
-    const a = repo.commits[from!];
-    if (to === main) return a && { status: a.off ? 'diverged' : 'ahead' };
     const b = repo.commits[to!];
+    const a = repo.commits[b?.start ?? from!];
+    if (to === main) return a && { status: a.off ? 'diverged' : 'ahead' };
     if (!a || !b) return undefined;
     const was = b.was ?? {};
     const names = [...new Set([...Object.keys(a.files), ...Object.keys(b.files)])].filter((n) => a.files[n] !== b.files[n] && !Object.values(was).includes(n));

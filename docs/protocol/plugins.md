@@ -872,7 +872,7 @@ name in its `plugin.json`. It says where the plugin is and nothing else, and any
 
 `main` has only what people write: those files, `blocked.json`, the README and the workflows. What's
 made from them, `index.json` and `site.json`, is on a branch called `built`, which only the build
-writes. So `main` can refuse everything but a pull request, and the build needs no key to get past that.
+writes. So `main` takes a direct write from the list's owner alone, and the build needs no key to it.
 
 **A pull request** is checked by `main`'s own copy of the check (`pull_request_target`), whatever
 the pull request does to it, in a run that can only read. It checks out `main` and none of the pull
@@ -896,26 +896,36 @@ as text. It's only a help to whoever sent it: nothing goes in by it. It says one
   - Its owner has 20 others on the list that aren't withdrawn, or there's no room for it.
 - *Good* (0), with what the person who lets it in will be told: the repo is an organisation's, as who
   may speak for one isn't public; it's a fork, and of what; it or its owner is blocked; its name,
-  title or words could read as Threadbear vouching for it; its `version` isn't plain, so isn't shown;
-  or its `plugin.json` has a field nothing reads.
+  title or words could read as Threadbear vouching for it, or an icon inside it could look like that;
+  its `version` isn't plain, so isn't shown; or its `plugin.json` has fields nothing reads. However
+  many there are of a kind, it's one line with a count.
 
 With 3, GitHub couldn't be asked. Its owner can add `withdrawn` even once the repo is gone, or before
 it's built. Deleting the file is refused, as then nobody who has the plugin would be told.
 
 **A listing goes in by `accept`**, which the list's owner runs on their own computer from Threadbear's
-code, and never by GitHub's button (`runner/src/plugin-accept.ts`):
+code. It puts the file on `main` itself, and GitHub merges nothing (`runner/src/plugin-accept.ts`):
 
 ```sh
-node runner/scripts/plugin-list.ts accept <number>                  # shows it, and merges nothing
-node runner/scripts/plugin-list.ts accept <number> --yes <commit>   # merges that commit, if it's still the one
+node runner/scripts/plugin-list.ts accept <number>                         # shows it, and does nothing
+node runner/scripts/plugin-list.ts accept <number> --yes <what it said>    # puts that very file on main, and closes the pull request
 ```
 
-A tick on GitHub can be a pull request's own doing, so this goes by none of it. It asks GitHub for the
-pull request through `gh`, runs the same check at its newest commit, and prints what there is to decide
-on: whose it is, the repo and what that's a fork of, what it says, adds and can reach, what has changed
-since the version listed, links, and the warnings above. It gives the line that lets it in, with the
-commit in it. That line looks again, and merges only if nothing's to put right and it's the same
-commit. GitHub is given the commit too, so one sent in between isn't merged.
+A tick on GitHub can be a pull request's own doing, what it's to can be changed after it was looked
+at, and two that each change a line of one file can merge into a third nobody saw. So this goes by
+none of that. It asks GitHub for the pull request through `gh`, runs the same check on the file at its
+newest commit, and prints what there is to decide on: whose it is, the repo and what that's a fork
+of, what it says, adds and can reach, what has changed since the version listed, what it changes in
+the file `main` has now, links, and last the warnings above. What's cut says so. A file that's there
+in other capitals too, on `main` or in the pull request, is refused, as are a link and a program.
+
+It gives the line that lets it in, which has the commit in it, and git's id for the file it's instead
+of if there is one. That line looks again, and does nothing unless both are still so. Then it writes
+those bytes to `main` with GitHub's contents API, which refuses if the file there isn't the one named,
+looks at what `main` has, and says so if it isn't them. The commit says what it is and the pull
+request's number, so it links to that, and credits who sent it by their number and name on GitHub.
+Nothing else in it is theirs. Then the pull request is closed, not merged. Run on one that's in
+already, it only closes it. A withdrawal goes in the same way.
 
 **The build** runs on each push to `main` and once a day, one at a time, and writes `index.json` and
 `site.json` to `built` with its run's own token, on top of what's there and never over it. It starts
