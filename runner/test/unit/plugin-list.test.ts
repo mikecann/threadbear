@@ -553,6 +553,7 @@ test('the website gets a few words of each, newest first, without the blocked an
   const shared = { reach: { run: { a: ['npm', 'run', 'stats'] }, git: true, links: ['github.com'], fetch: ['api.example.com'], thread: ['title'] } };
   const all = [
     { id: 's', kind: 'panel', title: 'Stories', url: 'http://localhost:{port}', server: { run: ['npx', 'storybook', '-p', '{port}'] }, needs: ['panel.server'] },
+    { id: 'f', kind: 'panel', title: 'Findings', url: 'http://localhost:{port}', server: { run: ['npx', 'findings', '{port}'], shared: true }, needs: ['panel.server', 'panel.server.shared'] },
     { id: 'p', kind: 'panel', title: 'Other', read: { script: `${NS}/weight.js` } }, { id: 'a', kind: 'panel', scope: 'app', title: 'Always', read: { script: `${NS}/weight.js` }, run: { x: ['gh', 'api', 'user'] }, needs: ['panel.app'] },
     { id: 'b', kind: 'button', title: 'Ship', run: ['make', 'ship'] }, { id: 'c', kind: 'afterTurn', title: 'Lint', run: ['npm', 'run', 'lint'] }, { id: 'l', kind: 'section', title: 'Reviews', read: { script: `${NS}/weight.js` }, run: { x: ['gh', 'search', 'prs'] }, needs: ['threadSection'] },
   ];
@@ -575,7 +576,7 @@ test('the website gets a few words of each, newest first, without the blocked an
   assert.ok(tool.find.length > 1400 && tool.find.length <= 1500, String(tool.find.length));
   assert.deepEqual([tool.icon, tool.color], [undefined, undefined]);
   assert.deepEqual(tool.adds, ['A panel in a thread', "A panel that's always there", 'A button above the message box', 'A check after each turn', 'A section in the thread list']);
-  for (const line of ['Runs npm run stats in the project, by itself', 'Runs npx storybook -p {port} in the project, when you press Start', 'Shows the page it serves, http://localhost:{port}', 'Runs make ship in the project, when you press its button', 'Runs “Lint” by itself every time an agent finishes, and sends the agent back to work if it fails: npm run lint', 'Runs by itself every minute while Threadbear is open, in no project, gh search prs', 'Shows links to github.com', "Sees the thread's title"]) assert.ok(tool.reach.includes(line), `${line}\n${tool.reach.join('\n')}`);
+  for (const line of ['Runs npm run stats in the project, by itself', 'Runs npx storybook -p {port} in the project, when you press Start', 'Runs npx findings {port} once for every thread, in no project, when you press Start', 'Shows the page it serves, http://localhost:{port}', 'Runs make ship in the project, when you press its button', 'Runs “Lint” by itself every time an agent finishes, and sends the agent back to work if it fails: npm run lint', 'Runs by itself every minute while Threadbear is open, in no project, gh search prs', 'Shows links to github.com', "Sees the thread's title"]) assert.ok(tool.reach.includes(line), `${line}\n${tool.reach.join('\n')}`);
   assert.equal(new Set(tool.reach).size, tool.reach.length);
   put(dir, { 'blocked.json': { blocked: [{ files: listed.find((p) => p.name === 'tool')!.key, why: 'x' }] } });
   const after = await build(dir, gh, T0 + 2 * DAY);

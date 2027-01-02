@@ -607,7 +607,7 @@ A Limited plugin is approved by what it can **reach**, not by its version. `reac
 is a list, each `{ key, kind, text, code? }`: the app shows `text`, then `code` (a
 command, a message, a page or a host, whole and as written), and `key`
 identifies it. Kinds: `run` (each command, by its words), `serve` (each panel's server, by its
-id, title and words), `serveAll` (the same, for a shared one), `ask` (where that server is asked for its count, by the panel's id and title, the address, its words and whether it's shared), `turn` (each `afterTurn`, by its id,
+id, title and words), `serveAll` (the same, for a shared one), `ask` (where that server is asked for its count, by the panel's id and title, the address, whether it's shared and its words), `turn` (each `afterTurn`, by its id,
 title, `edited`, `tell` and words, as the agent is told its title), `section`, `sectionRun` and
 `sectionFetch` ("A section in the thread list"), `appPanel`, `appRun` and `appFetch` ("A panel in no
 thread"), `git`, `thread` (each

@@ -294,7 +294,9 @@ export const patchesPart = {
     for (const st of this.threads.values()) {
       if (st.rt.deleted || !st.rt.patches) continue;
       const t = this.pluginThread(st);
-      if ([t, ...this.borrowedPanels(st).map(({ cwd }) => ({ ...t, cwd, folders: [] }))].some((x) => this.pluginPanels?.hasServerIn(x, top))) this.rereadPatches(st);
+      const { panels, actions } = st.rt.patches.set;
+      const has = this.pluginPanels?.hasServerIn(t, top, [...panels, ...actions].map((x) => x.id)) || this.borrowedPanels(st).some(({ cwd }) => this.pluginPanels?.hasServerIn({ ...t, cwd, folders: [] }, top));
+      if (has) this.rereadPatches(st);
     }
   },
 

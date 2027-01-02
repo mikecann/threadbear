@@ -495,6 +495,7 @@ function shortLine(r: PluginReach): string | undefined {
   switch (r.kind) {
     case 'run': return `Runs ${r.code} in the project, by itself`;
     case 'serve': return `Runs ${r.code} in the project, when you press Start`;
+    case 'serveAll': return `Runs ${r.code} once for every thread, in no project, when you press Start`;
     case 'press': return `Runs ${r.code} in the project, when you press its button`;
     default: return undefined;
   }

@@ -23,6 +23,7 @@ import { PluginAppPanels, pluginAppPanelMethods, type AppPanel } from '../../src
 import { NotSignedIn } from '../../src/plugin-fetch.ts';
 import type { PluginSignIns } from '../../src/plugin-sign-ins.ts';
 import { PluginServers } from '../../src/plugin-servers.ts';
+import { borrowedPanelId } from '../../src/runner/buttons.ts';
 import { allowedLink, PluginPanels, readAnswer } from '../../src/plugin-panels.ts';
 import { Projects } from '../../src/projects.ts';
 import { groupAlive } from '../../src/proc.ts';
@@ -2426,16 +2427,33 @@ test("a thread whose branch no longer has a shared server's panel is told as it 
   ctx.after(() => servers.sweep(() => false));
   h.runner.pluginPanels = new PluginPanels({ plugins: t.s, engine, servers, log: quiet(), changed: (cwd, id) => h.runner.rereadPluginPanels(cwd, id), now: () => t.clock.now });
   const { thread } = h.runner.create({ text: 'hi', accountId: 'claude-3', cwd: project, permissionMode: 'ask' });
+  const { thread: other } = h.runner.create({ text: 'hi', accountId: 'claude-3', cwd: repo(path.join(t.root, 'other')), permissionMode: 'ask' });
   const st = h.runner.mustGet(thread.id);
-  h.runner.patchSet(st);
+  for (const x of [st, h.runner.mustGet(other.id)]) h.runner.patchSet(x);
   await h.runner.patchesIdle();
   await h.runner.runAction(thread.id, 'plugin.stats.book:start');
   await until(() => st.rt.patches?.set.panels.length === 1);
+  // Nothing still reading, which would see it gone by itself.
+  await h.runner.patchesIdle();
   fs.rmSync(mark);
-  const seen: string[] = [];
-  h.runner.rereadPatches = (x) => void seen.push(x.rec.id);
+  const seen = new Set<string>();
+  const reread = h.runner.rereadPatches;
+  h.runner.rereadPatches = (x) => {
+    seen.add(x.rec.id);
+    reread.call(h.runner, x);
+  };
   await servers.stop(servers.running()[0]!);
-  assert.ok(seen.includes(thread.id));
+  assert.deepEqual([...seen], [thread.id], "and one that never had it isn't read again");
+  await until(() => st.rt.patches?.set.panels.length === 0);
+  // One showing its Start, and one a button gave its panel to, as its folder had it then.
+  const told = (shown: object) => {
+    Object.assign(st.rt.patches!.set, { panels: [], actions: [], ...shown });
+    seen.clear();
+    h.runner.rereadPluginServer(servers.nowhere);
+    return seen.has(thread.id);
+  };
+  const ids = ['plugin.stats.book:start', borrowedPanelId(project, 'plugin.stats.book'), 'plugin.stats.bookshelf:start'];
+  assert.deepEqual([told({ actions: [{ id: ids[0] }] }), told({ panels: [{ id: ids[1] }] }), told({ actions: [{ id: ids[2] }] })], [true, true, false]);
 });
 
 test("a shared server isn't started in a folder with something in it, nor by a name that leads to the plugin's own file", { skip: process.platform === 'win32' }, async (ctx) => {
@@ -2471,6 +2489,23 @@ test("a shared server isn't started in a folder with something in it, nor by a n
   fs.chmodSync(empty, 0o700);
   fs.rmSync(path.join(empty, 'package.json'));
   assert.equal((await start()).ok, true);
+});
+
+test("a shared server isn't started from the copy of its plugin in the thread's own worktree", { skip: process.platform === 'win32' }, async (ctx) => {
+  const t = setup('ui-server-everyone-worktree');
+  const [main, side] = [repo(path.join(t.root, 'main')), path.join(t.root, 'side')];
+  execFileSync('git', ['-C', main, 'worktree', 'add', '-q', side], { stdio: 'pipe' });
+  const [dir, copy] = [main, side].map((top) => path.join(top, 'tools', 'stats'));
+  write(path.join(copy!, 'mine.js'), "require('node:http').createServer((_, res) => res.end('hi')).listen(Number(process.argv[2]), '127.0.0.1');");
+  plugin(dir!, { contributions: [{ id: 'book', kind: 'panel', title: 'Book', url: 'http://localhost:{port}', server: { run: [process.execPath, path.join(copy!, 'mine.js'), '{port}'], shared: true }, needs: ['panel.server', 'panel.server.shared'] }] });
+  t.s.add(dir!);
+  t.s.trust('stats', true, t.digest());
+  const servers = new PluginServers({ home: path.join(t.root, 'data'), log: quiet(), changed: () => {} });
+  ctx.after(() => servers.sweep(() => false));
+  const panels = new PluginPanels({ plugins: t.s, engine, servers, log: quiet(), changed: () => {}, now: () => t.clock.now });
+  const r = await panels.press({ id: 'one', cwd: side, title: 'T', projects: [], live: true, full: () => false }, 'plugin.stats.book:start')!();
+  assert.match(r.text, /plugin's own files/);
+  assert.deepEqual(servers.running(), []);
 });
 
 test("a yes to a server in the project you pressed Start in isn't one to it for every thread", () => {

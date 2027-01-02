@@ -45,14 +45,15 @@ export function startAlone(name: string, at: string, opts: { home?: string; path
 export function runWords(words: string[], opts: HostOptions): Promise<string> {
   if (process.platform === 'win32') return Promise.reject(new Error("a plugin can't run commands on Windows yet"));
   const at = realpath(opts.cwd);
-  const alone = opts.alone && startAlone(words[0]!, at, { home: opts.home, path: opts.alone.path });
   const bound = () => {
     const env = trustBoundEnv(() => ({}), { home: opts.home ?? os.homedir(), top: repoTop(at) });
     return { ...env, ...liveCommandEnv(env) };
   };
-  const env = alone?.env ?? bound();
   return new Promise((resolve, reject) => {
     if (opts.signal?.aborted) return reject(new Error('stopped'));
+    // Not before that, as it asks git for your settings.
+    const alone = opts.alone && startAlone(words[0]!, at, { home: opts.home, path: opts.alone.path });
+    const env = alone?.env ?? bound();
     const name = words[0]!;
     // What was looked at is what's started, by the name it has in the command:
     // one program can be several, going by that (what mise puts on PATH).

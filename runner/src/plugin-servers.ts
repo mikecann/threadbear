@@ -175,7 +175,12 @@ export class PluginServers {
     await this.live(start)?.ending;
     const already = this.live(start);
     if (start.off) {
-      if (already) await this.end(already);
+      // One another runner left half started too, or the next sweep would take it on once it's up.
+      const left = already ?? half;
+      if (left) {
+        this.servers.set(keyOf(left), left);
+        await this.end(left);
+      }
       return outcome(true, 'Stopped before it was up.');
     }
     if (already?.up) return outcome(true, `It's already on port ${already.port}.`);

@@ -491,7 +491,7 @@ export class PluginPanels {
       const swapped = this.noteSwap(found.plugin, found.c, found.cwd, this.deps.servers!.port(of, found.c.run!) !== undefined);
       if (this.now() - swapped < JUST_SWAPPED_MS) return { ok: true, text: 'A second click of the press before it, so it did nothing.', truncated: false, durationMs: 0 };
       // Asked again just before it runs, with its port in the words, and where it runs.
-      const may = (said: string[]) => this.deps.plugins.stillOn(found.plugin.id, found.plugin.digest, found.cwd) && !this.ownFile(found.plugin, said, of.cwd);
+      const may = (said: string[]) => this.deps.plugins.stillOn(found.plugin.id, found.plugin.digest, found.cwd) && !this.serversOwnFile(found.plugin, found.c, said, found.cwd);
       if (!found.stops) return this.deps.servers!.start(of, found.c.run!, may);
       const at = Date.now();
       await this.deps.servers!.stop(of);
@@ -506,10 +506,10 @@ export class PluginPanels {
     return false;
   }
 
-  /** Whether a thread may show a server that runs here: one of its checkouts', or a shared one, which any may have had till its branch changed. */
-  hasServerIn(t: InThread, top: string): boolean {
-    if (top === this.deps.servers?.nowhere) return true;
-    return this.places(t).some((at) => repoTop(realpath(at)) === top);
+  /** Whether a thread may show a server that runs here: one of its checkouts', or a shared one. `shown`: the panels and buttons it has up, as its branch may not have the shared one's any more. */
+  hasServerIn(t: InThread, top: string, shown: readonly string[] = []): boolean {
+    if (top !== this.deps.servers?.nowhere) return this.places(t).some((at) => repoTop(realpath(at)) === top);
+    return this.here(t).some(({ c }) => c.shared) || this.deps.plugins.activeUi().some((p) => p.ui.contributions.some((c) => c.shared && shown.some((id) => isOf(id, itemId(p, c)))));
   }
 
   /** Whether a plugin that's on still starts this server, with these words, for a checkout or for everyone as it was. */
@@ -545,7 +545,7 @@ export class PluginPanels {
     const server = this.findServer(t, action.id);
     if (server) {
       const { plugin, c, cwd, stops } = server;
-      if ((action.folder ?? t.cwd) !== cwd || serverLine(c.run!) !== action.command || (!stops && this.ownFile(plugin, c.run!, this.serverOf(plugin, c, cwd).cwd))) return false;
+      if ((action.folder ?? t.cwd) !== cwd || serverLine(c.run!) !== action.command || (!stops && this.serversOwnFile(plugin, c, c.run!, cwd))) return false;
       // Whether it's up doesn't matter: starting one that is, or stopping one that isn't, does nothing.
       return this.now() - this.noteButton(plugin, c, { ...t, cwd }) >= JUST_CHANGED_MS;
     }
@@ -759,10 +759,14 @@ export class PluginPanels {
     return going;
   }
 
+  // A shared server's words can name the copy of the plugin in the thread's own checkout, which isn't where it runs.
+  private serversOwnFile(p: ActivePluginUi, c: PluginContribution, words: string[], cwd: string): string | undefined {
+    return this.ownFile(p, words, this.serverOf(p, c, cwd).cwd, repoTop(realpath(cwd)));
+  }
+
   // From here too, not only from where the plugin was added: a worktree has
   // the plugin's folder at a path of its own.
-  private ownFile(p: ActivePluginUi, words: string[], cwd: string): string | undefined {
-    const top = repoTop(realpath(cwd));
+  private ownFile(p: ActivePluginUi, words: string[], cwd: string, top = repoTop(realpath(cwd))): string | undefined {
     const from = repoTop(realpath(p.dir));
     const rel = path.relative(from, realpath(p.dir));
     // One that's a whole repo is the top of that repo's worktrees, and nothing to another project.
@@ -770,6 +774,9 @@ export class PluginPanels {
     return namesOwnFile(words, cwd, [p.dir, ...p.kept, ...(there ? [path.join(top, rel)] : [])]);
   }
 }
+
+// A panel's own id, its Start's or Stop's, or the one it has in a thread a button gave it to (borrowedPanelId).
+const isOf = (id: string, item: string) => id === item || id.startsWith(`${item}:`) || id.startsWith(`${item}@`);
 
 // As the disk spells it, links and capitals followed: nothing if it isn't there.
 function trueName(file: string): string | undefined {

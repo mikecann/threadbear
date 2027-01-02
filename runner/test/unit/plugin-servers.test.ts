@@ -393,6 +393,19 @@ test('a shared one left half started is waited for, whatever is in its folder no
   assert.equal(groupAlive(id), false);
 });
 
+test("a Stop while a Start is still looking ends the one left half started too", { skip }, async () => {
+  const t = setup('servers-half-stopped', { upWithinMs: 60_000 });
+  const a = t.checkout('a', SILENT);
+  void t.servers.start(a, WORDS);
+  await until(() => t.kept().length === 1 && fs.existsSync(path.join(a.cwd, 'pid')));
+  const id = t.pid(a);
+  const next = t.make();
+  const going = next.start(a, WORDS);
+  await next.stop(a);
+  assert.match((await going).text, /Stopped before it was up/);
+  assert.deepEqual([groupAlive(id), next.running(), t.kept()], [false, [], []]);
+});
+
 test("one left half started that may not run any more is ended, not left to nobody", { skip }, async () => {
   const t = setup('servers-half-refused', { upWithinMs: 60_000 });
   const a = t.checkout('a', SILENT);
