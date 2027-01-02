@@ -868,7 +868,8 @@ name in its `plugin.json`. It says where the plugin is and nothing else, and any
 { "repo": "northwind-labs/page-weight", "path": "plugin", "commit": "<40 hex>", "withdrawn": "why" }
 ```
 
-`path` is left out for the top of the repo, and `withdrawn` unless it's being taken off.
+`path` is left out for the top of the repo, and `withdrawn` unless it's being taken off. Each is there once, in plain
+letters and not `\u` codes, as the file goes on the list just as it is, and what it's read as is what's looked at.
 
 `main` has only what people write: those files, `blocked.json`, the README and the workflows. What's
 made from them, `index.json` and `site.json`, is on a branch called `built`, which only the build

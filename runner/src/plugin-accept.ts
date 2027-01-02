@@ -50,7 +50,9 @@ export async function acceptPull(number: string, yes: string | undefined, { ask:
   if (base?.ref !== 'main') return no(`Pull request ${number} isn't to main, where the listings are.`);
   const main = await mainNow();
   const change = await changeOf({ repository: { full_name: LIST_REPO }, pull_request: { ...pr, base: { sha: main } } }, ask);
-  print(`Pull request ${number}, from ${change.author.login}, at ${at.slice(0, 8)}: ${LIST_URL}/pull/${number}/files`);
+  print(`Pull request ${number}, from ${change.author.login}, at ${at.slice(0, 8)}: ${LIST_URL}/pull/${number}`);
+  // At that commit, as the pull request's own page shows whatever was sent last.
+  if (change.files[0]?.text !== undefined) print(`Its file, just as it would go in: ${LIST_URL}/blob/${at}/${change.files[0].path}`);
 
   const close = async () => {
     const r = await api(gh, 'PATCH', `repos/${LIST_REPO}/pulls/${number}`, { state: 'closed' });

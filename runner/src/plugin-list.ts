@@ -32,6 +32,8 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+const bare = (json: string) => json.replace(/\s+/g, '');
+
 // What a listing's file says, or what's wrong with it.
 export function readListingFile(text: string | undefined): ListingFile | string {
   if (text === undefined || text.length > LISTING_MAX) return `It isn't a file of plain text (UTF-8) of at most ${LISTING_MAX / 1024} KB.`;
@@ -44,6 +46,8 @@ export function readListingFile(text: string | undefined): ListingFile | string 
   if (!isObject(raw)) return 'It isn\'t a JSON object, like { "repo": "owner/name", "commit": "…" }.';
   const odd = Object.keys(raw).find((k) => !['repo', 'path', 'commit', 'withdrawn'].includes(k));
   if (odd !== undefined) return `Take out ${JSON.stringify(shownLine(odd, 40) ?? '')}: everything but where the plugin is comes from the plugin itself.`;
+  // What's read of it is all that's shown before it goes in, just as it is: the first of two by one name is read by nobody.
+  if (bare(JSON.stringify(raw)) !== bare(text)) return 'Say each thing once, and as plain words: something is in it twice, or is written with \\ codes.';
   const { repo, commit } = raw;
   const parts = repoParts(repo);
   if (!parts) return '"repo" is the plugin\'s repo on GitHub, like "owner/name".';
@@ -51,7 +55,7 @@ export function readListingFile(text: string | undefined): ListingFile | string 
   const bad = raw.path === undefined ? undefined : pathProblem(raw.path);
   if (bad) return `"path" is the plugin's folder in the repo, like "tools/my-plugin", and is left out for the top of it. ${sentence(bad)}`;
   const withdrawn = shownLine(raw.withdrawn, 200);
-  if (raw.withdrawn !== undefined && !withdrawn) return '"withdrawn" says why in a few words.';
+  if (raw.withdrawn !== undefined && (!withdrawn || bare(withdrawn) !== bare(raw.withdrawn as string))) return '"withdrawn" says why in a few words: 200 letters at most, and none that can\'t be seen.';
   return { repo: parts.join('/'), path: (raw.path as string | undefined) ?? '', commit, ...(withdrawn ? { withdrawn } : {}) };
 }
 
@@ -466,14 +470,15 @@ function addsLine(c: PluginContribution): string | undefined {
 }
 
 /**
- * What the app lists before you turn one on (reachOf): every one of those, but
- * without `places` not the two that only say where it shows, which `adds` has.
+ * What the app lists before you turn one on (reachOf), in fewer words for the
+ * website, and there without the two that only say where it shows, which `adds`
+ * has. `whole`: every one, in the app's own words, which name the button.
  * Two that aren't the same there never look it here, and one that's cut says so.
  */
-export function reachLines(all: readonly PluginReach[], places = false): string[] {
-  const shown = new Map(all.filter((r) => places || (r.kind !== 'section' && r.kind !== 'appPanel')).map((r) => [`${r.text}\n${r.code ?? ''}`, r]));
+export function reachLines(all: readonly PluginReach[], whole = false): string[] {
+  const shown = new Map(all.filter((r) => whole || (r.kind !== 'section' && r.kind !== 'appPanel')).map((r) => [`${r.text}\n${r.code ?? ''}`, r]));
   const times = new Map<string, number>();
-  const short = (r: PluginReach) => shortLine(r) ?? wholeLine(r);
+  const short = (r: PluginReach) => (whole ? undefined : shortLine(r)) ?? wholeLine(r);
   for (const r of shown.values()) times.set(short(r), (times.get(short(r)) ?? 0) + 1);
   const out = new Set<string>();
   for (const r of shown.values()) {

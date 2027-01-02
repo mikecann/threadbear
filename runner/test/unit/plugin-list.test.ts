@@ -316,6 +316,18 @@ test("another repo or owner by the same name is refused, and what's blocked is s
   assert.match((await check(again, gh, dir)).person.join(), /blocked.*All of them did/);
 });
 
+test("a listing's file says each thing once, where it can be seen, as all of it goes on the list", async () => {
+  const gh = github();
+  const text = JSON.stringify(listing(), null, 2);
+  const said = async (file: string) => (await check(change(file), gh)).fix.join();
+  assert.equal(await said(text), '');
+  for (const odd of [text.replace('{', '{ "repo": "rude words",'), text.replace('"repo"', '"r\\u0065po"')]) {
+    assert.deepEqual(JSON.parse(odd), listing(), 'read, it is the same one');
+    assert.match(await said(odd), /each thing once/);
+  }
+  for (const withdrawn of ['x'.repeat(201), 'It broke\u200b']) assert.match(await said(JSON.stringify(listing({ withdrawn }))), /200 letters at most/);
+});
+
 test("taking one off is its owner's to do, even once the repo is gone, and people who have it are told", async () => {
   const gh = github();
   const dir = list({ [AT]: listing() });
@@ -747,6 +759,7 @@ test('the owner sees whose it is, what it does and says, and a yes to that puts 
   const shown = await t.accept();
   assert.equal(shown.code, 0, shown.out);
   for (const r of [/Ann-Labs/, /github\.com\/Ann-Labs\/page-weight/, /Page weight/, /How heavy each page is/, /Weighs each page after a build/, /A panel in a thread/, /Reads git branches/, new RegExp(`/tree/${A}`), /threadbear-plugins\/pull\/7/, /new on the list/, /Nothing has been put on the list/, new RegExp(`accept 7 --yes ${HEAD}$`, 'm')]) assert.match(shown.out, r);
+  assert.ok(shown.out.includes(`/blob/${HEAD}/${AT}`), "its file at that commit, not the pull request's newest");
   assert.ok(t.gh.asked.every((u) => !u.startsWith('https://api.github.com/') || !u.includes('undefined')));
   // Anything sent since is another commit, which nobody has looked at.
   for (const other of ['f'.repeat(40), '', 'e']) {
@@ -801,6 +814,15 @@ test('one that fails the check never goes in, whoever says yes', async () => {
   down.gh.trouble = 503;
   await assert.rejects(down.accept(HEAD), /GitHub answered 503/);
   assert.deepEqual(down.wrote, []);
+});
+
+test('which button runs what is said, and that two have swapped', async () => {
+  const ui = (preview: string, publish: string) => ({ contributions: [['Preview', preview], ['Publish', publish]].map(([title, does]) => ({ id: title!.toLowerCase(), kind: 'button', title, run: ['make', does] })) });
+  const gh = github({ [A]: { files: pluginFiles({ ui: ui('look', 'ship') }) }, [B]: { files: pluginFiles({ ui: ui('ship', 'look') }) } });
+  const { index } = await build(list({ [AT]: listing() }), gh);
+  const { code, out } = await pull({ file: JSON.stringify(listing({ commit: B })), merged: { [AT]: JSON.stringify(listing()) }, built: index, github: gh }).accept();
+  assert.equal(code, 0, out);
+  assert.match(out, /New: what it couldn't reach before\n {2}Runs, when you press “Preview”, make ship\n {2}Runs, when you press “Publish”, make look\n/);
 });
 
 test('a newer version says what it changes of what main has now, and goes in only over that', async () => {
