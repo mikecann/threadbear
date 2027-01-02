@@ -14,14 +14,13 @@ import { parseGithubRepoUrl } from './github-pr.ts';
 import { repoTop } from './module-scan.ts';
 import { askGitHub, CantList, sentence, type Ask, type Place } from './plugin-github.ts';
 import { checkListing, listingAt, listingText, readEntries, type ListFolder } from './plugin-list.ts';
-import { INDEX_MAX_BYTES, LIST_REPO, listingUrl, MAX_BYTES, MAX_FILES, readBlocked, type Listing } from './plugin-listing.ts';
+import { LIST_FILES, LIST_REPO, listingUrl, MAX_BYTES, MAX_FILES, readBlocked, type Listing } from './plugin-listing.ts';
 import { privateThings, type Me } from './plugin-private.ts';
 import { trueName } from './plugin-suggestions.ts';
 import { shownLine } from './plugin-ui.ts';
 import { shellWord } from './plugin-words.ts';
 import { untrustedGitRunSync, type UntrustedGitOptions } from './safe-git.ts';
 
-const BLOCKED_MAX = 1024 * 1024;
 const GH_TIMEOUT_MS = 30_000;
 const SHOWN_MAX = 20;
 /** How often a fork that was only just made is asked for, and how long between. */
@@ -205,16 +204,17 @@ function committed(git: (what: string, args: string[], opts?: UntrustedGitOption
   });
 }
 
-// What the list has now, if there's a list.
+// What the list has now, if there's a list: one that's just been made has
+// nothing built from it yet, and can still be sent to.
 async function theList(ask: Ask): Promise<{ there: boolean; list: ListFolder }> {
-  const file = async (name: string, most: number) => {
-    const { status, body } = await ask(`https://raw.githubusercontent.com/${LIST_REPO}/main/${name}`, most);
+  const file = async ({ at, most }: { at: string; most: number }) => {
+    const { status, body } = await ask(`https://raw.githubusercontent.com/${at}`, most);
     if (status !== 200 && status !== 404) throw new Error(`GitHub answered ${status} for the list. Try again in a few minutes`);
     return status === 200 ? body.toString('utf8') : undefined;
   };
-  const index = await file('index.json', INDEX_MAX_BYTES);
-  const blocked = index === undefined ? undefined : await file('blocked.json', BLOCKED_MAX);
-  return { there: index !== undefined, list: { files: [], had: index === undefined ? new Map() : readEntries(index), blocked: blocked === undefined ? new Map() : readBlocked(blocked) } };
+  const blocked = await file(LIST_FILES.blocked);
+  const index = blocked === undefined ? undefined : await file(LIST_FILES.index);
+  return { there: blocked !== undefined, list: { files: [], had: index === undefined ? new Map() : readEntries(index), blocked: blocked === undefined ? new Map() : readBlocked(blocked) } };
 }
 
 // ---- Sending it ----

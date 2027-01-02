@@ -21,7 +21,7 @@ const AS_IT_IS = "plugins/<owner>/<name>.json, in small letters: the repo's owne
 /** Where a listing says its plugin is. `withdrawn`, why, takes it off the list and tells the people who have it. */
 type ListingFile = Place & { withdrawn?: string };
 
-/** What's made here from the listings, and never by a pull request: when each was listed, and whose it was, is kept only there. */
+/** What's made here from the listings, on a branch of its own, and never by a pull request: when each was listed, and whose it was, is kept only there. */
 export const MADE = ['index.json', 'site.json'];
 
 /** The file that lists a plugin, as `tb plugin submit` writes it. */
@@ -57,18 +57,28 @@ function readListingFile(text: string | undefined): ListingFile | string {
 
 /** An entry as the list has it: the very words, and what they're read as. */
 type Had = { raw: Record<string, unknown>; listing: Listing };
-/** The list's repo as it's checked out: its listings, what was last made of them, and who or what is blocked. */
+/** The list: its listings, what was last made of them, and who or what is blocked. */
 export type ListFolder = { files: { path: string; text?: string }[]; had: Map<string, Had>; blocked: Blocked };
 
-/** Reads the list's folder. Throws for an index.json or blocked.json that can't be read: making a list without them would lose when each was listed, or show a blocked one. */
-export function readListFolder(dir: string): ListFolder {
+/**
+ * Reads the list from its main branch, checked out, and from a folder with what was last built.
+ * No such folder is a first build. Throws for an index.json or blocked.json that can't be read:
+ * making a list without them would lose when each was listed, or show a blocked one.
+ */
+export function readListFolder(dir: string, built: string): ListFolder {
   const at = (name: string) => path.join(dir, name);
-  const reading = <T>(name: string, read: (text: string) => T): T => {
+  const reading = <T>(where: string, name: string, branch: string, read: (text: string) => T): T => {
     try {
-      return read(fs.readFileSync(at(name), 'utf8'));
+      return read(fs.readFileSync(path.join(where, name), 'utf8'));
     } catch (e) {
-      throw new Error(`${name} can't be read (${(e as Error).message}). Put back the last one that could`);
+      throw new Error(`${name} on the ${branch} branch can't be read (${(e as Error).message}). Put back the last one that could`);
     }
+  };
+  const entries = (text: string) => {
+    const had = readEntries(text);
+    // Some in it and none that can be read is no empty list.
+    if (!had.size && (JSON.parse(text) as { plugins: unknown[] }).plugins.length) throw new Error('nothing in it can be read as a plugin');
+    return had;
   };
   const files: ListFolder['files'] = [];
   const walk = (rel: string) => {
@@ -80,7 +90,7 @@ export function readListFolder(dir: string): ListFolder {
     }
   };
   if (fs.existsSync(at('plugins'))) walk('plugins');
-  return { files, had: fs.existsSync(at('index.json')) ? reading('index.json', readEntries) : new Map(), blocked: reading('blocked.json', readBlocked) };
+  return { files, had: fs.existsSync(built) ? reading(built, 'index.json', 'built', entries) : new Map(), blocked: reading(dir, 'blocked.json', 'main', readBlocked) };
 }
 
 /** What an index.json has in it, by id. */

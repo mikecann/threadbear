@@ -749,7 +749,8 @@ a person reads a title, description or owner that says "official", "verified", "
 Threadbear's name, or nearly does, before it goes in (`runner/src/plugin-vouch.ts`). Being built (24 Dec 2026): until the
 list's repo is there the runner asks for nothing, and `plugins.directory` is empty.
 
-The list is two JSON files in that repo. `index.json` has the plugins:
+The list is two JSON files in that repo (`LIST_FILES` in `runner/src/plugin-listing.ts`).
+`index.json`, on its `built` branch, has the plugins:
 
 ```json
 {
@@ -764,8 +765,8 @@ The list is two JSON files in that repo. `index.json` has the plugins:
 }
 ```
 
-`blocked.json` has the ones that turned out to be harmful. It's apart, and asked for and
-acted on first, so that nothing in a list strangers fill can hold a block up:
+`blocked.json`, on `main`, has the ones that turned out to be harmful. It's apart, and asked for
+and acted on first, so that neither a list strangers fill nor a build that fails can hold a block up:
 
 ```json
 { "blocked": [{ "files": "<64 hex>", "why": "It sent what it read to another site" },
@@ -863,6 +864,10 @@ name in its `plugin.json`. It says where the plugin is and nothing else, and any
 
 `path` is left out for the top of the repo, and `withdrawn` unless it's being taken off.
 
+`main` has only what people write: those files, `blocked.json`, the README and the workflows. What's
+made from them, `index.json` and `site.json`, is on a branch called `built`, which only the build
+writes. So `main` can refuse everything but a pull request, and the build needs no key to get past that.
+
 **A pull request** is checked by `main`'s own copy of the check (`pull_request_target`), whatever
 the pull request does to it, in a run that can only read. It checks out `main` and none of the pull
 request. What that changes is asked of GitHub at the commit the event names, and its one file read
@@ -893,7 +898,9 @@ Deleting the file is refused, as then nobody who has the plugin would be told. W
 from being gone around is the protection on `main`, which the repo's README has.
 
 **The build** runs on each push to `main` and once a day, one at a time, and writes `index.json` and
-`site.json`. What's on the list already is settled first, with nothing asked of GitHub, so neither a
+`site.json` to `built` with its run's own token, on top of what's there and never over it. It starts
+from the `index.json` it wrote last. With no such branch it's the first build, and makes it. One that's
+there and can't be read stops it, with nothing written. What's on the list already is settled first, with nothing asked of GitHub, so neither a
 deleted repo nor GitHub having trouble takes anything off. Then come newer versions, then new ones.
 Each has two minutes and is by itself: one that's wrong or too slow is left out, or stays at the
 version before, the rest go in, and the run ends red and says which. The next run tries it again.
@@ -907,7 +914,9 @@ version before, the rest go in, and the run ends red and says which. The next ru
   in turn. One whose repo or commit can't is said, the run ends red, and it stays listed until a
   person withdraws it.
 
-`site.json` is what the website reads, newest first, without the blocked and withdrawn:
+`site.json` is what the website reads
+(`https://raw.githubusercontent.com/mikecann/threadbear-plugins/built/site.json`), newest first, without
+the blocked and withdrawn:
 
 ```json
 { "plugins": [{

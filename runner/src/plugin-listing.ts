@@ -13,6 +13,11 @@ export const LIST_REPO = 'mikecann/threadbear-plugins';
 /** The longest index.json that's read, and the most plugins in it. The list's own build keeps to them. */
 export const INDEX_MAX_BYTES = 8 * 1024 * 1024;
 export const MAX_ENTRIES = 5000;
+/** The list's two files, on raw.githubusercontent.com, and the most that's read of each. What's blocked is on the branch people write, and the plugins on the one the build writes, so a build that fails never holds a block up. */
+export const LIST_FILES = {
+  blocked: { at: `${LIST_REPO}/main/blocked.json`, most: 1024 * 1024 },
+  index: { at: `${LIST_REPO}/built/index.json`, most: INDEX_MAX_BYTES },
+};
 /** One person's can't push everybody else's out of sight. */
 export const MAX_AN_OWNER = 20;
 export const MAX_FILES = 200;

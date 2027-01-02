@@ -259,7 +259,7 @@ test('what nothing uses is deleted: an old version at once, one only looked at a
 });
 
 const DAY = 24 * 60 * 60_000;
-const INDEX = `${BASE}/mikecann/threadbear-plugins/main/index.json`;
+const INDEX = `${BASE}/mikecann/threadbear-plugins/built/index.json`;
 const BLOCKED = `${BASE}/mikecann/threadbear-plugins/main/blocked.json`;
 
 /** A runner's plugins and the directory, over a GitHub that's whatever `put` last said. */

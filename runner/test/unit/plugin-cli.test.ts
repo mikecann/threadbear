@@ -189,7 +189,7 @@ function shared(o: { folder?: string; files?: Record<string, string | Buffer>; o
   const git = (...a: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { encoding: 'utf8', stdio: 'pipe' }).trim();
   git('init', '-q', '-b', 'main');
   git('remote', 'add', 'origin', o.origin ?? 'git@github.com:ann-labs/page-weight.git');
-  const github = new FakeGitHub({ 'Ann-Labs/page-weight': { id: 81, owner: { id: 12 }, commits: {} }, [LIST]: { id: 1, owner: { id: 2 }, commits: { main: { files: { 'index.json': '{"plugins":[]}' } } } } });
+  const github = new FakeGitHub({ 'Ann-Labs/page-weight': { id: 81, owner: { id: 12 }, commits: {} }, [LIST]: { id: 1, owner: { id: 2 }, commits: { main: { files: { 'blocked.json': '{"blocked":[]}' } }, built: { files: { 'index.json': '{"plugins":[]}' } } } } });
   const write = (files: Record<string, string | Buffer>) => {
     for (const [at, body] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(dir, at)), { recursive: true });
@@ -239,7 +239,7 @@ test('submit says exactly what will be seen and sent, and sends nothing', submit
   fs.mkdirSync(path.join(list, 'plugins/ann-labs'), { recursive: true });
   fs.writeFileSync(path.join(list, 'blocked.json'), '{"blocked":[]}');
   fs.writeFileSync(path.join(list, 'plugins/ann-labs/page-weight.json'), text);
-  assert.equal(readIndex((await buildList(readListFolder(list), s.github.ask, 0)).index).length, 1);
+  assert.equal(readIndex((await buildList(readListFolder(list, path.join(list, 'built')), s.github.ask, 0)).index).length, 1);
 });
 
 test("submit stops, with the next step, for one that isn't public, on GitHub or all pushed", submitTest, async () => {
@@ -436,13 +436,17 @@ test("with --yes again it finds the one that's open, and with no list yet, or th
   fs.mkdirSync(path.join(list, 'plugins/ann-labs'), { recursive: true });
   fs.writeFileSync(path.join(list, 'blocked.json'), '{"blocked":[]}');
   fs.writeFileSync(path.join(list, 'plugins/ann-labs/page-weight.json'), JSON.stringify({ repo: 'Ann-Labs/page-weight', commit: s.commit }));
-  s.github.repos[LIST]!.commits.main!.files['index.json'] = (await buildList(readListFolder(list), s.github.ask, 0)).index;
+  s.github.repos[LIST]!.commits.built!.files['index.json'] = (await buildList(readListFolder(list, path.join(list, 'built')), s.github.ask, 0)).index;
   const same = await run(['submit', s.dir], { yes: true }, s.deps);
   assert.deepEqual([same.code, s.wrote()], [1, []]);
   assert.match(same.out + same.err, /on the list already/);
   s.write({ 'new.txt': 'x' });
   s.push();
   assert.match((await run(['submit', s.dir], {}, s.deps)).out, /newer version/);
+
+  // A list nothing has been built from yet is still one to send to.
+  delete s.github.repos[LIST]!.commits.built;
+  assert.match((await run(['submit', s.dir], {}, s.deps)).out, /opens a pull request/);
 
   delete s.github.repos[LIST];
   const none = await run(['submit', s.dir], {}, s.deps);

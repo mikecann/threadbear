@@ -367,6 +367,10 @@ copies of other people's code.
   takes one listing file and nothing else. It runs as `main` has it, as a pull request could
   change the workflow that checks it (Codex and Gemini). Anything unusual, a changed owner or a
   fork included, waits for a person either way.
+- **What's built is on a branch of its own** (2 Jan 2027), `built`, and `main` has only what people
+  write. `main` can then be closed to everything but pull requests with no key for the build to get
+  past that, which would be one more thing to lose. The block list stays on `main`, so a build that
+  fails never holds a block up.
 - **Each entry stands alone.** An older Threadbear skips an entry it can't read and
   shows the rest.
 - **Taking one down:** `withdrawn` stops new installs and tells people who have
@@ -469,7 +473,7 @@ about four months, some by outside authors, so a directory grows slowly.
      directory"). Only Limited ones, and none with `replaces`.
    - Built, 2 Jan 2027: what checks and builds the list, its repo's own files, and
      `tb plugin submit` (docs/protocol/plugins.md, "The list's repo"). Left: making that repo
-     public, with the protection its README has for `main`, pointing `directoryBase` at it, Share in the app, a Report
+     public, with its first build and the rules for `main` as its README says, pointing `directoryBase` at it, Share in the app, a Report
      link, then Full access ones with a switch each for updates.
    - For the directory, from a second opinion on this plan (Gemini, 24 Dec 2026):
      one digest of the files that works out the same on GitHub and on any

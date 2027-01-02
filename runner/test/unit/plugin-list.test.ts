@@ -25,12 +25,15 @@ function github(commits: Record<string, FakeCommit> = { [A]: { files: pluginFile
   return new FakeGitHub({ 'Ann-Labs/page-weight': { id: 81, owner: { id: 12 }, commits }, ...more });
 }
 
-/** The list's repo, checked out. */
+/** The list's repo, checked out, with nothing built from it yet. */
 function list(files: Record<string, unknown> = {}): string {
-  const dir = tmpDir();
+  const dir = path.join(tmpDir(), 'list');
   put(dir, { 'blocked.json': { blocked: [] }, ...files });
   return dir;
 }
+/** Where what was last built is, beside it. */
+const builtOf = (dir: string) => path.join(path.dirname(dir), 'built');
+const read = (dir: string) => readListFolder(dir, builtOf(dir));
 function put(dir: string, files: Record<string, unknown>): void {
   for (const [at, body] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, at)), { recursive: true });
@@ -39,13 +42,13 @@ function put(dir: string, files: Record<string, unknown>): void {
 }
 const listing = (over: object = {}) => ({ repo: 'Ann-Labs/page-weight', commit: A, ...over });
 const change = (body: unknown = listing(), over: Partial<Change['files'][number]> = {}, author = ANN): Change => ({ author, of: 1, files: [{ path: AT, status: 'added', mode: '100644', text: typeof body === 'string' ? body : JSON.stringify(body), ...over }] });
-const check = (c: Change, gh = github(), dir = list()) => checkChange(c, readListFolder(dir), gh.ask);
+const check = (c: Change, gh = github(), dir = list()) => checkChange(c, read(dir), gh.ask);
 const several = (...files: Change['files']): Change => ({ author: ANN, of: files.length, files });
 
 /** Builds the list there, as its run does, and keeps what it made. */
 async function build(dir: string, gh: FakeGitHub, now = T0, how: Parameters<typeof buildList>[3] = {}) {
-  const made = await buildList(readListFolder(dir), gh.ask, now, how);
-  put(dir, { 'index.json': made.index, 'site.json': made.site });
+  const made = await buildList(read(dir), gh.ask, now, how);
+  put(builtOf(dir), { 'index.json': made.index, 'site.json': made.site });
   return { ...made, listed: readIndex(made.index), site: (JSON.parse(made.site) as { plugins: SiteEntry[] }).plugins };
 }
 
@@ -344,7 +347,8 @@ function crowd(bytes: number): { index: string; files: Record<string, unknown> }
 test('a full list keeps all it has, takes one off, and leaves out only the new one', async () => {
   const gh = github();
   const full = crowd(INDEX_MAX_BYTES - 512 * 1024);
-  const dir = list({ 'index.json': full.index, ...full.files });
+  const dir = list(full.files);
+  put(builtOf(dir), { 'index.json': full.index });
   const before = readIndex(full.index).length;
   assert.ok(full.index.length < INDEX_MAX_BYTES / 1.5, 'it is the bytes that fill it, not the letters');
   const no = await check(change(), gh, dir);
@@ -458,8 +462,24 @@ test("a file that isn't what its commit has is never listed, and GitHub having t
   }
 });
 
-test('an index or a list of blocked ones that cannot be read stops the build', () => {
-  for (const files of [{ 'index.json': '{' }, { 'index.json': '[]' }, { 'blocked.json': 'x' }]) assert.throws(() => readListFolder(list(files)), /json/);
+test('what was built before is read from its own branch, and one that cannot be read stops the build', async () => {
+  const gh = github();
+  const dir = list({ [AT]: listing() });
+  // No branch yet is a first build. What's on main by that name is nobody's.
+  put(dir, { 'index.json': { plugins: 'not ours' } });
+  assert.equal(read(dir).had.size, 0);
+  await build(dir, gh);
+  assert.deepEqual([...read(dir).had.keys()], ['ann-labs/page-weight']);
+  // A branch that's there always has one, so none at all is no first build either.
+  for (const was of [undefined, '', '{', '[]', '{}', { plugins: [{ id: 'ann-labs/page-weight' }] }]) {
+    fs.rmSync(path.join(builtOf(dir), 'index.json'), { force: true });
+    if (was !== undefined) put(builtOf(dir), { 'index.json': was });
+    assert.throws(() => read(dir), /index\.json.*built/, JSON.stringify(was));
+  }
+  // Nothing listed is fine: it's what the first build of an empty list makes.
+  put(builtOf(dir), { 'index.json': { plugins: [] } });
+  assert.equal(read(dir).had.size, 0);
+  for (const files of [{ 'blocked.json': 'x' }, { 'blocked.json': '{}' }]) assert.throws(() => read(list(files)), /blocked\.json/);
 });
 
 test('the website gets a few words of each, newest first, without the blocked and withdrawn', async () => {
