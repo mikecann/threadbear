@@ -1206,7 +1206,7 @@ async function main(): Promise<void> {
   // A CLI frozen on something only a person can answer says so in its thread.
   const frozenClis = new FrozenClis({ host: runner, clock: realClock, log, machine: cfg.sync.name ?? defaultRunnerName() });
   // A program a thread started that uses more memory than this Mac has is stopped.
-  const runawayMemory = new RunawayMemory({ on: () => experimentOn(cfg.home, 'runawayMemory'), host: runner, clis: () => registry.authorizationEntries(), clock: realClock, log });
+  const runawayMemory = new RunawayMemory({ host: runner, clis: () => registry.authorizationEntries(), clock: realClock, log });
   // Keeps the Mac out of idle sleep while threads work, unless Settings
   // turns it off (read each sweep, so the switch needs no restart).
   // A build of main, or its backend's deploy, counts as work: left alone overnight, a Mac slept through

@@ -27,11 +27,11 @@
   says so after a minute or two and goes in Needs you. Five minutes later
   Threadbear stops the turn, and your next message carries on from there.
 - **"Your system has run out of application memory".** A program an agent
-  started, usually a test, can grow without end. The experiment "Stop programs
-  that use up a Mac's memory" (Settings > Advanced > Experiments, off by default)
-  force quits one that uses more memory than your Mac has, leaves everything else
-  running, and tells the thread what it stopped. It can miss one whose own parent
-  has ended.
+  started, usually a test, can grow without end. Threadbear force quits one that
+  uses more memory than your Mac has, leaves everything else running, and tells the
+  thread what it stopped, how much it used and the usual cause. Your own programs and
+  the agent itself are never stopped, but a program you asked an agent to start can
+  be, and what it hadn't saved is lost. It can miss one whose own parent has ended.
 - **A thread called "... needs someone at its screen".** Threadbear starts one
   when a macOS dialog has been waiting on a Mac for 5 minutes, or when a Mac
   without the Threadbear app doesn't have Full Disk Access yet. Open Screen

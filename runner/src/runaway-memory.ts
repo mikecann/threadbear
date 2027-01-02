@@ -5,7 +5,7 @@ import type { Logger } from './log.ts';
 import { placeOf, type PlaceFields } from './place.ts';
 
 // Programs that run away with a Mac's memory (docs/protocol/updates.md,
-// "Runaway memory"): the runawayMemory experiment.
+// "Runaway memory").
 
 const SWEEP_MS = 15_000;
 // top takes a second of CPU, so only a program with this much in RAM is
@@ -28,7 +28,6 @@ type Host = {
 };
 
 type Deps = {
-  on(): boolean;
   host: Host;
   clis(): { pid: number; threadId?: string }[];
   clock: Clock;
@@ -109,8 +108,8 @@ export class RunawayMemory {
   }
 
   private roots(): { pid: number; threadId: string }[] {
-    const { on, host, clis } = this.deps;
-    if (this.stopped || !on()) return [];
+    const { host, clis } = this.deps;
+    if (this.stopped) return [];
     return clis().flatMap(({ pid, threadId }) => {
       const thread = threadId ? host.threads.get(threadId) : undefined;
       // A hibernated thread's CLI is closing, and a message would wake it.

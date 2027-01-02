@@ -1009,8 +1009,6 @@ the folder prompts altogether, which a Mac nobody sits at needs.
 
 ### Runaway memory
 
-An experiment (`runawayMemory`), off by default.
-
 A program a thread starts can ask for more memory than the Mac has. macOS
 squeezes it, so nothing looks wrong until the squeezed memory reaches its own
 limit (about 409 GB on a 48 GB Mac), when macOS says the system has run out of
@@ -1020,20 +1018,20 @@ to 396 GB. The one caught in the act was a failed `assert.equal` on a page
 element: Node's description of the difference takes memory by the square of its
 length, outside the heap limit that would have stopped it.
 
-So on a Mac with the experiment on, every 15 seconds the runner
+So on a Mac, every 15 seconds the runner
 (runaway-memory.ts) lists what runs under its threads' CLIs. A program with 1 GB
 or more in RAM is measured with macOS's `top`, which counts squeezed and swapped
 memory too. One using more than the Mac's whole memory is ended (SIGKILL), only
 that process, and its thread gets a message with its name (not its arguments,
 which can hold a secret), how much it used and the usual cause. Measuring takes
-seconds, so it's ended only if the experiment is still on and it's still the same
+seconds, so it's ended only if it's still the same
 program (by start time), still with 1 GB or more in RAM, under the CLI of a thread
 that's neither archived nor hibernating. While a card waits on the user, the
 message goes after the turn. The CLI itself is never ended, unless a wrapper script
 that stays running starts it (`claudePath`), as then the wrapper is the one the
 runner knows. Not found: a program whose own parent has exited, and one
-macOS has squeezed below 1 GB in RAM. The switch is read at each look, so it
-needs no restart.
+macOS has squeezed below 1 GB in RAM. It was an experiment (`runawayMemory`) from 28 December
+2026, and has been on everywhere, with no switch, since 2 January 2027.
 
 ### A dialog on a Mac's screen
 

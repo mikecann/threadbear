@@ -38,8 +38,7 @@ function setUp() {
   const { thread } = h.runner.create({ text: 'Run the tests', accountId: 'claude-3' });
   h.adapter.last.init();
   const clis = [{ pid: 100, threadId: thread.id }];
-  const experiment = { on: true };
-  const check = new RunawayMemory({ on: () => experiment.on, host: h.runner, clis: () => clis, clock: h.clock, log: nullLogger, limit: 48 * GB, probe });
+  const check = new RunawayMemory({ host: h.runner, clis: () => clis, clock: h.clock, log: nullLogger, limit: 48 * GB, probe });
   // A thread's CLI, its shell and the test under it, as on 25 Dec 2026.
   probe.procs = [
     { pid: 100, ppid: 1, rss: 0.25 * GB, started: 'Mon', name: 'claude' },
@@ -48,7 +47,7 @@ function setUp() {
     { pid: 200, ppid: 1, rss: 9 * GB, started: 'Mon', name: 'the user\'s own' },
   ];
   const told = () => h.events(thread.id).filter((e) => e.type === 'user.message' && e.origin === 'runner').map((e) => String(e.text));
-  return { h, thread, clis, experiment, probe, check, told };
+  return { h, thread, clis, probe, check, told };
 }
 
 test('a program using more memory than the computer has is stopped by itself, and its thread told', async () => {
@@ -61,35 +60,22 @@ test('a program using more memory than the computer has is stopped by itself, an
   assert.match(told()[0], /- node, process 102\b/);
 });
 
-test('with the experiment off nothing is listed, measured or stopped, and turning it on needs no restart', async () => {
-  const { experiment, probe, check } = setUp();
-  probe.used = new Map([[102, 187 * GB]]);
-  experiment.on = false;
-  await check.sweep();
-  assert.equal(probe.listed, 0);
-  assert.deepEqual(probe.killed, []);
-  experiment.on = true;
-  await check.sweep();
-  assert.deepEqual(probe.killed, [102]);
-});
-
-test('start() looks every 15 seconds until stopped, so the experiment can be switched on later', { skip: process.platform !== 'darwin' }, async () => {
-  const { h, experiment, probe, check } = setUp();
+test('start() looks every 15 seconds until stopped', { skip: process.platform !== 'darwin' }, async () => {
+  const { h, probe, check } = setUp();
   probe.used = new Map([[102, 187 * GB]]);
   const wait15s = async () => {
     h.clock.advance(15_000);
     await new Promise((r) => setImmediate(r));
   };
-  experiment.on = false;
   check.start();
-  await wait15s();
   assert.deepEqual(probe.killed, []);
-  experiment.on = true;
   await wait15s();
   assert.deepEqual(probe.killed, [102]);
+  await wait15s();
+  assert.deepEqual(probe.killed, [102, 102]);
   check.stop();
   await wait15s();
-  assert.deepEqual(probe.killed, [102]);
+  assert.deepEqual(probe.killed, [102, 102]);
 });
 
 test('a program the threads did not start is never measured or stopped', async () => {
@@ -120,7 +106,6 @@ test("a thread's own CLI is not stopped", async () => {
 for (const [what, change] of [
   ['its number went to another program', (s: ReturnType<typeof setUp>) => (s.probe.procs = s.probe.procs.map((p) => (p.pid === 102 ? { ...p, started: 'Tue' } : p)))],
   ["the thread's CLI ended", (s: ReturnType<typeof setUp>) => void s.clis.pop()],
-  ['the experiment was switched off', (s: ReturnType<typeof setUp>) => (s.experiment.on = false)],
   ['the thread was archived', (s: ReturnType<typeof setUp>) => s.h.runner.update({ threadId: s.thread.id, archived: true })],
   // Its CLI is on its way out, and a message would wake it.
   ['the thread was hibernated', (s: ReturnType<typeof setUp>) => s.h.runner.update({ threadId: s.thread.id, snoozedUntil: new Date(s.h.clock.now() + 3_600_000).toISOString() })],
