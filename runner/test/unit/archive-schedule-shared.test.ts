@@ -308,6 +308,9 @@ test('with no Convex to send to: nothing is noted and tb status has nothing to s
     await ticked(c, false);
     c.sw.on = true;
     assert.equal(fs.existsSync(noteFile(c)), false);
+    // Started again only once the last writer has gone, which a slow machine takes a while over.
+    const { index, query } = c.s as unknown as Record<'index' | 'query', { ready: boolean }>;
+    await until(() => index.ready && query.ready, 'the index back');
     c.sw.sync = true;
     await c.uploaded(A);
     await until(() => c.reports.some((r) => r.report), 'said');
