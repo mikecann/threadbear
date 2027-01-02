@@ -41,7 +41,7 @@ export { parseWhen };
 import { RUNNER_VERSION, expandHome } from './config.ts';
 import { COUNCIL_ASK_FACTS, COUNCIL_STARTING, userAskedForCouncil } from './council.ts';
 import type { OpenPr } from './loose-ends.ts';
-import { archiveFromTool, askWhenFromTool, checksForReply, replyCheckNudge, replyCheckNudged, awayNudge, awayNudged, jobsNudge, jobsNudged, runsFromTool, waitForFromTool, heldNudge, heldNudged, droppedOpenLines, OPEN_GONE, ALREADY_ENDED, ARCHIVE_ADDED, MAX_UNTIL, MAX_WAIT_FOR, SNOOZE_ADDED, snoozeFromTool, endTurnDescription, endTurnForm, endTurnMisfit, endTurnTaken, strayAskFields, strayAskProblem, openCardsNote, ANSWER_DESCRIPTION_REQUIRED, END_TURN_TOOL, BULLETS_ONLY, ENDED, takenEndTurn, MAX_BYLINE, NARRATION_ONLY, NO_REPLY, needsFromTool, oneReplyAccepted, APPROVAL_CHOICES_REQUIRED, isMissingApprovalChoices, isMissingYesNoChoices, handsOverAStep, oneReplyAlreadyWritten, summaryFromTool, triedFirstNudged, tryFirstNudge, projectStepNudge, projectStepNudged, toldProjectStep, stepsToTry, openPrNudge, openPrNudged, unansweredItems, deadEndNudge, deadEndNudged, hasDeadEnd, handoffNudge, handoffNudged, settledElsewhereNudge, settledElsewhereNudged, settledHereNudge, settledHereNudged, KEEPS_ANSWER, threadsMikeLinked, scheduleHereNudge, scheduleHereNudged, plainCardNudge, plainCardNudged, wantsPlainCard, defersPicture, picksFromSeveral, turnReply, unreadMessageRefusal, type TurnReply, type UnreadRefusal } from './needs.ts';
+import { archiveFromTool, askWhenFromTool, checksForReply, replyCheckNudge, replyCheckNudged, awayNudge, awayNudged, jobsNudge, jobsNudged, runsFromTool, waitForFromTool, heldNudge, heldNudged, droppedOpenLines, OPEN_GONE, ALREADY_ENDED, ARCHIVE_ADDED, MAX_UNTIL, MAX_WAIT_FOR, SNOOZE_ADDED, snoozeFromTool, endTurnDescription, endTurnForm, endTurnMisfit, endTurnTaken, strayAskFields, strayAskProblem, openCardsNote, ANSWER_DESCRIPTION_REQUIRED, END_TURN_TOOL, BULLETS_ONLY, ENDED, takenEndTurn, MAX_BYLINE, NARRATION_ONLY, NO_REPLY, needsFromTool, oneReplyAccepted, ONE_REPLY_NEXT_ARG, APPROVAL_CHOICES_REQUIRED, isMissingApprovalChoices, isMissingYesNoChoices, handsOverAStep, oneReplyAlreadyWritten, summaryFromTool, triedFirstNudged, tryFirstNudge, projectStepNudge, projectStepNudged, toldProjectStep, stepsToTry, openPrNudge, openPrNudged, unansweredItems, deadEndNudge, deadEndNudged, hasDeadEnd, handoffNudge, handoffNudged, settledElsewhereNudge, settledElsewhereNudged, settledHereNudge, settledHereNudged, KEEPS_ANSWER, threadsMikeLinked, scheduleHereNudge, scheduleHereNudged, plainCardNudge, plainCardNudged, wantsPlainCard, defersPicture, picksFromSeveral, turnReply, unreadMessageRefusal, type TurnReply, type UnreadRefusal } from './needs.ts';
 
 // end_turn's needs, both forms: "done" meant this turn's step until 11 Nov
 // 2026, when thread 0222c475 said nothing with three draft PRs unmerged in
@@ -2142,7 +2142,7 @@ export function buildThreadbearTools(
           .max(10)
           .optional()
           .describe('Each thing the user has to do or decide, most blocking first. Usually one.'),
-        next: nextArg,
+        next: codex ? nextArg : nextArg.describe(ONE_REPLY_NEXT_ARG),
         nextPick: nextPickArg,
         nextSuggested: nextSuggestedArg,
         byline: z
@@ -3526,8 +3526,8 @@ export function pageProblemsNote(problems: ReviewPageProblem[] | undefined): str
 // AGENTS.md, which those threads read, and other people's threads don't
 // get it (30 Oct).
 export const SHOWING_THE_USER =
-  "When the user is choosing between things they'd see, hear or watch happen (layouts, menus, screens, looks, sounds, how a feature would behave for them), make a rough version of each, or a worked example of what they'd see, and put them in front of them with show_options (a review window where they compare them, pick any or none, mark them up and reply), not as pins, before you ask: never describe them in words and offer to mock up their pick. Their answer comes back as a message. Options that are only words (names, wording, plans, architecture) go in your reply. " +
-  "For a single file or link they should look at (a doc, a screenshot, a preview URL, a PR), use pin, with show: true to open it in Threadbear's side pane rather than running `open`. " +
+  "When the user is choosing between things they'd see, hear or watch happen (layouts, menus, screens, looks, sounds, how a feature would behave for them), make a rough version of each, or a worked example, and put them in front of them with show_options (a window where they compare them, pick any or none, mark them up and reply), not as pins, before you ask: never describe them in words and offer to mock up their pick. Their answer comes back as a message. Options that are only words (names, wording, plans, architecture) go in your reply. " +
+  "For a single file or link they should look at (a doc, a screenshot, a preview URL, a PR), use pin (show: true opens it in Threadbear's side pane), not `open`. " +
   "To put one of Threadbear's own panels in front of them (this thread's Highlights, the Convex dashboard, a plugin's panel, Usage), use show_panel.";
 
 // The Mac and iPhone apps draw these fences as what they show, in a box
@@ -3541,7 +3541,7 @@ export const SHOWING_THE_USER =
 // described the Hibernate menu in words had it down as the Mac's own menu,
 // and found it wasn't on starting the mockup.
 export const RICH_BLOCKS_LINE =
-  'Threadbear draws a ```mermaid block in your reply as a diagram, a ```html block as a small static page (no scripts or network: inline CSS, SVG and data: images only), each with a switch to its source, and text to send elsewhere in a ```slack, ```email or ```draft block as a draft box with a Copy button (use <url|label> links in ```slack). When you explain something the user would look at (a menu, a screen, a layout, a flow, a before and after), sketch it in one, from the real code, rather than describing it in paragraphs.';
+  'Threadbear draws a ```mermaid block in your reply as a diagram, a ```html block as a small static page (no scripts or network: inline CSS, SVG and data: images only), each with a switch to its source, and text to send elsewhere in a ```slack, ```email or ```draft block as a draft box with a Copy button (use <url|label> links in ```slack). When you explain something the user would look at (a menu, a screen, a layout, a flow, a before and after), sketch it in one, from the real code, not in paragraphs.';
 
 // Live pages (docs/live-pages-design). Built 19 Nov, but in its first five
 // days the one page an agent showed was one the build thread asked for:
@@ -3555,7 +3555,7 @@ export const LIVE_PAGES_LINE =
 // for agents to know a page can live on the web and keep its own data, without
 // pushing them to make one: so this says what's there, not when to use it.
 export const WEB_PAGES_LINE =
-  'When the runner is connected to Convex, a page like this also gets a private web link (Open on web) the user can make public, and it can keep data such as RSVPs or votes in tables of its own (the guide\'s "Pages with data" says how).';
+  'With Convex connected, a page like this also gets a private web link (Open on web) the user can make public, and can keep data such as RSVPs or votes (the guide\'s "Pages with data" says how).';
 
 // Also in the instructions, for the same reason. The librarian files
 // threads by itself, but it only sees a summary and can miss one; the
@@ -3587,7 +3587,7 @@ export function guidePath(release: Pick<ReleaseJson, 'checkout'> | undefined = R
 export function guideLine(file = guidePath(), exists: (p: string) => boolean = fs.existsSync): string {
   if (!exists(file)) return '';
   return (
-    `For questions about how Threadbear works or how to use it, read its guide, ${file}; the rest of its docs and its code are in ${path.dirname(path.dirname(file))}. ` +
+    `For questions about how Threadbear works or how to use it, read its guide, ${file}; its other docs are beside it, its code in the folder above. ` +
     "Don't search the filesystem for Threadbear's files: that can set off folder permission prompts."
   );
 }
@@ -3601,7 +3601,7 @@ export function pluginsLine(guide = guidePath(), exists: (p: string) => boolean 
   if (!exists(how)) return '';
   return (
     'When the user asks for a button above the message box (to run a command or message you), a panel beside the thread (a web page or rows) or a check after your turns, for this folder or a project, or a section in the thread list, make it a Threadbear plugin: ' +
-    `\`tb plugin new .threadbear/plugins/<name>\` in that folder (a section: in ~/.threadbear/plugins), then as ${how} describes. See it with \`tb plugin preview\`. ` +
+    `\`tb plugin new .threadbear/plugins/<name>\` in that folder (a section: in ~/.threadbear/plugins), then as writing-plugins.md, beside Threadbear's guide, says. See it with \`tb plugin preview\`. ` +
     'Only the user can turn it on, in Plugins on the left bar: say it is there and what it can reach. Not a Claude Code plugin, hook, mod, slash command or pin.'
   );
 }
@@ -3622,8 +3622,8 @@ export function serverInstructions(selfId: string, o: { one: boolean; bulletRepl
     userLine() +
     (guide ? `${guide} ` : '') +
     (plugins ? `${plugins} ` : '') +
-    'These tools manage Threadbear itself: list and read threads, start new ones, message them, rename, snooze, archive, move and delete them, schedule messages for later (once or on a cron), and keep the user\'s projects (groupings above folders with goals, state and notes) up to date. ' +
-    'Use move_thread when the work belongs in another folder (for example a repo), so this thread runs there from the next turn. ' +
+    'These tools manage Threadbear itself: threads (list, read, start, message, rename, snooze, archive, move, delete), messages scheduled for later, and the user\'s projects (groupings above folders, with goals, state and notes). ' +
+    'Use move_thread when the work belongs in another folder, so this thread runs there from the next turn. ' +
     `${SHOWING_THE_USER} ` +
     `${RICH_BLOCKS_LINE} ` +
     `${LIVE_PAGES_LINE} ` +
@@ -3634,7 +3634,7 @@ export function serverInstructions(selfId: string, o: { one: boolean; bulletRepl
       ? 'End every turn by calling end_turn, then writing your reply straight after it: the reply is the only text the user sees from the turn.'
       : o.bulletReplies
         ? 'End every turn by calling end_turn, with a short summary of what you did (the user reads it first, as your reply) and anything they have to do.'
-        : 'End every turn by writing your reply as an ordinary message, then calling end_turn with a short summary of what you did (for previews and notifications) and anything they have to do.')
+        : 'End every turn by writing your reply as an ordinary message, then calling end_turn with a short summary (for previews and notifications) and anything they have to do.')
   );
 }
 

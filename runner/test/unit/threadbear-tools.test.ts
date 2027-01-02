@@ -12,7 +12,7 @@ import { FakeClock } from '../../src/clock.ts';
 import { Scheduler } from '../../src/schedules.ts';
 import { nullLogger } from '../../src/log.ts';
 import type { RemoteThreads } from '../../src/thread-index.ts';
-import { checksForReply, hasDeadEnd, HANDOFF_NUDGE, needsFromTool, PLAIN_CARD_NUDGE, REPLY_CHECK_NUDGE, SCHEDULE_HERE_NUDGE, SETTLED_ELSEWHERE_NUDGE, SETTLED_HERE_NUDGE, KEEPS_ANSWER, threadsMikeLinked, unreadMessageRefusal } from '../../src/needs.ts';
+import { checksForReply, hasDeadEnd, HANDOFF_NUDGE, needsFromTool, ONE_REPLY_NEXT_ARG, PLAIN_CARD_NUDGE, REPLY_CHECK_NUDGE, SCHEDULE_HERE_NUDGE, SETTLED_ELSEWHERE_NUDGE, SETTLED_HERE_NUDGE, KEEPS_ANSWER, threadsMikeLinked, unreadMessageRefusal } from '../../src/needs.ts';
 import { toPhoneAsk } from '../../src/sync.ts';
 import { CodexTools, type ToolDefinition } from '../../src/adapters/codex/tools.ts';
 import { AcpMcpServer } from '../../src/adapters/acp/mcp-http.ts';
@@ -2993,6 +2993,7 @@ test("end_turn lists only today's form, whichever forms it takes", async () => {
   assert.deepEqual((ask.properties.options.items as { required?: string[] }).required, ['label', 'does']);
   assert.match(ask.properties.question.description ?? '', /One sentence/);
   assert.match((one.inputSchema.properties.headline as { description: string }).description, /for the sidebar/);
+  assert.equal((one.inputSchema.properties.next as { description: string }).description, ONE_REPLY_NEXT_ARG);
   const bullets = await mcpClient(h, thread.id, false).endTurnShown();
   assert.ok('summary' in bullets.inputSchema.properties);
   assert.ok(!('headline' in bullets.inputSchema.properties));
@@ -3077,7 +3078,7 @@ test('the guide line names the guide and the repo, and is left out when the guid
   const { guideLine } = await import('../../src/threadbear-mcp.ts');
   const line = guideLine('/Users/someone/threadbear/docs/guide.md', () => true);
   assert.match(line, /\/Users\/someone\/threadbear\/docs\/guide\.md/);
-  assert.match(line, /code are in \/Users\/someone\/threadbear\./);
+  assert.match(line, /docs are beside it, its code in the folder above/);
   assert.match(line, /Don't search the filesystem/);
   assert.equal(guideLine('/nowhere/docs/guide.md', () => false), '');
 });
@@ -3085,7 +3086,7 @@ test('the guide line names the guide and the repo, and is left out when the guid
 test('the plugins line sends button, panel and check asks to a plugin, by the guide to writing one', async () => {
   const { pluginsLine, serverInstructions } = await import('../../src/threadbear-mcp.ts');
   const line = pluginsLine('/Users/someone/threadbear/docs/guide.md', () => true);
-  assert.ok(line.includes(path.join('/Users/someone/threadbear', 'docs', 'writing-plugins.md')), line);
+  assert.match(line, /writing-plugins\.md, beside Threadbear's guide, says/);
   assert.match(line, /Only the user can turn it on/);
   assert.match(line, /Not a Claude Code plugin, .* or pin\./);
   assert.equal(pluginsLine('/nowhere/docs/guide.md', () => false), '');

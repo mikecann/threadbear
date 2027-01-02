@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PersistedEvent } from '../../src/protocol.ts';
 import { AGENT_MESSAGE_PREFIX } from '../../src/protocol.ts';
-import { isMissingApprovalChoices, toldProjectStep, stepsToTry, EMPTY_STOP_NOTE, endTurnMessageStands, oneReplyAlreadyWritten, handsOverAStep, offersToTakeItBack, PLAIN_CARD_NUDGE, plainCardNudge, plainCardNudged, wantsPlainCard, defersPicture, picksFromSeveral, TRY_IT_FIRST, tryFirstNudge, archiveFromTool, snoozeFromTool, bylineFromTool, endedThisTurn, CODEX_END_TURN_DESCRIPTION, CODEX_ONE_REPLY_DESCRIPTION, END_TURN_DESCRIPTION, END_TURN_FULL_NAME, endTurnDescription, needsFromText, needsFromTool, ONE_REPLY_DESCRIPTION, replyAsks, replyAsksNudge, replyWithoutRepeat, splitReplySection, projectStepNudge, summaryFromTool, summaryMarkdown, turnReply, unansweredItems } from '../../src/needs.ts';
+import { isMissingApprovalChoices, toldProjectStep, stepsToTry, EMPTY_STOP_NOTE, endTurnMessageStands, oneReplyAlreadyWritten, handsOverAStep, offersToTakeItBack, PLAIN_CARD_NUDGE, plainCardNudge, plainCardNudged, wantsPlainCard, defersPicture, picksFromSeveral, TRY_IT_FIRST, tryFirstNudge, archiveFromTool, snoozeFromTool, bylineFromTool, endedThisTurn, CODEX_END_TURN_DESCRIPTION, CODEX_ONE_REPLY_DESCRIPTION, END_TURN_DESCRIPTION, END_TURN_FULL_NAME, endTurnDescription, needsFromText, needsFromTool, ONE_REPLY_DESCRIPTION, ONE_REPLY_NEXT_ARG, replyAsks, replyAsksNudge, replyWithoutRepeat, splitReplySection, projectStepNudge, summaryFromTool, summaryMarkdown, turnReply, unansweredItems } from '../../src/needs.ts';
 import { END_TURN_TOOL } from '../../src/needs.ts';
 import { SERVER_NAME } from '../../src/threadbear-mcp.ts';
 import { ClaudeNormalizer, fileContext } from '../../src/adapters/claude/normalize.ts';
@@ -584,11 +584,12 @@ test('one reply: a section repeating the card comes off the reply, and one sayin
 
 // Alex pressed ? on rows in the agent's shorthand, with no reason given
 // (~/code/misc/end-turn-eval/next-rows). Every form of end_turn has to say
-// how to write one, as agents are on all of them.
+// how to write one, as agents are on all of them: for Claude with one reply,
+// in its next argument, which Claude Code doesn't cut.
 test('every form of end_turn says how to write a follow-up row', () => {
   for (const provider of ['claude', 'codex'] as const) {
     for (const [bullets, oneReply] of [[true, false], [false, false], [false, true]] as const) {
-      const d = endTurnDescription(provider, bullets, oneReply);
+      const d = provider === 'claude' && oneReply ? ONE_REPLY_NEXT_ARG : endTurnDescription(provider, bullets, oneReply);
       assert.match(d, /with this thread forgotten/);
       assert.match(d, /No names from the code or your working/);
       // The reason goes in the row: its own grey line went on 23 Dec 2026.

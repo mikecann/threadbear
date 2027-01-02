@@ -120,3 +120,19 @@ test('the context budget counts every threadbear tool there is', () => {
   const counted = new Set(Object.keys(measure().perTool));
   assert.deepEqual([...new Set(written)].filter((name) => !counted.has(name)), [], 'not counted: turn them on in tools() above');
 });
+
+// Claude Code cuts a tool's description, and an MCP server's instructions, at
+// 4,096 characters: end_turn's had grown to 4,885, so no Claude agent read how
+// to write a follow-up (joealmond, 30 Dec 2026). Arguments aren't cut.
+const CLAUDE_CUTS_AT = 4096;
+test('Claude Code passes on every tool description and the server instructions whole', () => {
+  // Each form of the instructions, with everything on, a long path to the guide and a long name.
+  const handed: [string, string][] = [[true, true], [false, true], [false, false]].map(([one, bulletReplies]) => {
+    const text = norm(serverInstructions(SELF, { one, bulletReplies, projects: true, council: true }));
+    assert.ok(text.includes('/repo/docs/guide.md') && text.includes('writing-plugins.md'), 'the guide and plugins lines are in');
+    return [`server instructions, one reply ${one}, bullets ${bulletReplies}`, text.replaceAll('/repo', '/'.padEnd(120, 'p')) + (USER_NAME ? 'n'.repeat(30) : `The user is ${'n'.repeat(30)}. `)];
+  });
+  handed.push(...tools('claude', true).map((t): [string, string] => [t.name, norm(t.description)]));
+  const cut = handed.filter(([, text]) => text.length > CLAUDE_CUTS_AT).map(([name, text]) => `${name}: ${text.length} characters`);
+  assert.deepEqual(cut, [], `Claude Code cuts these at ${CLAUDE_CUTS_AT}. Shorten them, or move a rule to the argument it's about.`);
+});
